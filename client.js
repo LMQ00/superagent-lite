@@ -29,6 +29,13 @@ window.__ModuleLoader__.load({
         batchTasksTitle: 'Delete selected tasks',
         batchTasksHint: 'The selected task records will be removed from this panel. Running or queued workers are stopped first. Any worker branch and worktree are kept.',
         batchTasksDeleted: 'Selected tasks deleted.',
+        bulkDelete: 'Delete all',
+        bulkTasksTitle: 'Delete all listed tasks',
+        bulkTasksHint: 'Every task listed under the current filters is removed from this panel. Running or queued workers are stopped first; worker branches and worktrees are kept; tasks that are merging or publishing are skipped. This cannot be undone.',
+        bulkTasksCount: '{count} tasks',
+        bulkTasksSkipped: '{count} are merging or publishing and will stay',
+        bulkTasksDeleted: 'Listed tasks deleted.',
+        bulkTasksEmpty: 'No deletable task in the current list.',
         stop: 'Stop', stopTitle: 'Stop the worker and release its concurrency slot', stopDone: 'Task stopped; the worker was interrupted and its concurrency slot is free.',
         confirmMerge: 'Merge', confirmPublish: 'Send', confirmDelete: 'Delete', cancel: 'Cancel',
         working: 'Working…', dialogLoading: 'Loading…', actionFailed: 'The action failed.',
@@ -83,6 +90,12 @@ window.__ModuleLoader__.load({
         deleteBothHint: 'Removes this worktree and deletes its worker branch in one step. Commits on the branch that are not merged into the base branch are lost; this cannot be undone.',
         deleteBranchHint: 'Deletes this worker branch. Its worktree is already removed; the branch cannot be restored.',
         branchesDeleted: 'Done.', branchesDeleteFailed: 'Could not delete it.',
+        bulkBranchesTitle: 'Delete all listed worktrees and branches',
+        bulkBranchesHint: 'Every worktree and worker branch listed here is removed in one step. Commits that are not merged into the base branch are lost; this cannot be undone. Rows that cannot be deleted, such as running tasks, and rows whose deletion fails stay unchanged.',
+        bulkBranchesCount: '{count} objects',
+        bulkBranchesSkipped: '{count} cannot be deleted and will stay',
+        bulkBranchesDeleted: 'Listed worktrees and branches deleted.',
+        bulkBranchesEmpty: 'No deletable worktree or branch.',
         hostReadonlyTitle: 'Desktop runtime is read-only; task card patch unavailable',
         hostReadonlyBody: 'This DSH runs from a read-only app.asar, so the plugin cannot patch its bundled Chat client or subagent package. Dispatch, review and report messages will appear as plain text; tasks, reviews and delivery still work.',
         hostReadonlyDiagnostic: 'Diagnostic: runtime directory {dir}',
@@ -112,6 +125,13 @@ window.__ModuleLoader__.load({
         batchTasksTitle: '删除所选任务',
         batchTasksHint: '所选任务记录将从面板移除；运行中或排队中的 worker 会先被停止；worker 分支和工作树（如有）会保留。',
         batchTasksDeleted: '所选任务已删除。',
+        bulkDelete: '一键删除',
+        bulkTasksTitle: '一键删除任务',
+        bulkTasksHint: '当前筛选下列出的任务记录会全部从面板移除。运行中或排队中的 worker 会先被停止；worker 分支和工作树（如有）会保留；正在合并或发布的任务会跳过。此操作无法恢复。',
+        bulkTasksCount: '{count} 条任务',
+        bulkTasksSkipped: '{count} 条正在合并或发布，会保留',
+        bulkTasksDeleted: '列出的任务已删除。',
+        bulkTasksEmpty: '当前列表没有可删除的任务。',
         stop: '停止', stopTitle: '停止 worker 并释放并发名额', stopDone: '任务已停止；worker 已中断，并发名额已释放。',
         confirmMerge: '合并', confirmPublish: '提交', confirmDelete: '删除', cancel: '取消',
         working: '处理中…', dialogLoading: '正在加载…', actionFailed: '操作失败。',
@@ -165,6 +185,12 @@ window.__ModuleLoader__.load({
         deleteBothHint: '会同时移除这个 worktree 的检出并删除对应的 worker 分支；分支上尚未合并的提交会一并丢失，且无法恢复。',
         deleteBranchHint: '会删除这个 worker 分支；对应 worktree 已移除，分支删除后无法恢复。',
         branchesDeleted: '操作已完成。', branchesDeleteFailed: '无法删除，请重试。',
+        bulkBranchesTitle: '一键删除分支',
+        bulkBranchesHint: '当前列出的 worktree 和 worker 分支会一次全部删除；未合并到基础分支的提交会一并丢失，且无法恢复。运行中任务等不可删除对象和删除失败的对象会保留。',
+        bulkBranchesCount: '{count} 个对象',
+        bulkBranchesSkipped: '{count} 个不可删除，会保留',
+        bulkBranchesDeleted: '列出的 worktree 和分支已删除。',
+        bulkBranchesEmpty: '当前没有可删除的 worktree 或分支。',
         hostReadonlyTitle: '桌面版内置运行时只读，任务卡补丁不可用',
         hostReadonlyBody: '当前 DSH 从只读的 app.asar 运行，插件无法改写内置的 Chat 客户端和子代理包，派发、审查和报告消息会显示为普通文本；任务执行、审查和交付不受影响。',
         hostReadonlyDiagnostic: '诊断：运行时目录 {dir}',
@@ -625,6 +651,12 @@ window.__ModuleLoader__.load({
 
       const deletableTask = task => task.deletable !== false
       const selectedTaskRows = tasks.filter(task => selectedTasks.includes(task.id) && deletableTask(task))
+      const bulkTaskRows = shown.filter(deletableTask)
+      const bulkTaskSkipped = shown.length - bulkTaskRows.length
+      // One click removes every listed object that the branch tab can delete on
+      // its own: a worktree together with its branch, or a lone branch.
+      const bulkBranchRows = branches.filter(row => row.path ? row.canDeleteBoth : row.canDeleteBranch)
+      const bulkBranchSkipped = branches.length - bulkBranchRows.length
 
       const refresh = () => {
         active.current?.abort()
@@ -814,6 +846,48 @@ window.__ModuleLoader__.load({
         const { kind, row } = branchDialog
         setBranchPending(true)
         setBranchDialogError('')
+        setBranchError('')
+        if (kind === 'all') {
+          const removed = []
+          const failed = []
+          try {
+            for (const target of bulkBranchRows) {
+              const targetKind = target.path ? 'worktree-and-branch' : 'branch'
+              try {
+                const response = await fetch(branchDeleteUrl(targetKind, target), {
+                  method: 'DELETE', credentials: 'same-origin', cache: 'no-store',
+                })
+                let value
+                try {
+                  value = await response.json()
+                } catch {
+                  value = undefined
+                }
+                if (!response.ok) {
+                  throw new Error(typeof value?.error === 'string' && value.error ? value.error : t('branchesDeleteFailed'))
+                }
+                removed.push(target)
+              } catch (actionError) {
+                failed.push(typeof actionError?.message === 'string' && actionError.message
+                  ? actionError.message : t('branchesDeleteFailed'))
+              }
+            }
+            if (removed.length > 0) {
+              setBranches(current => current.filter(item => !removed.some(target => sameBranchRow(item, target))))
+              if (failed.length === 0) setBranchNotice(t('bulkBranchesDeleted'))
+            }
+            if (failed.length > 0) {
+              const message = [...new Set(failed)].join('; ')
+              setBranchError(message)
+              setBranchDialogError(message)
+            } else {
+              setBranchDialog(null)
+            }
+          } finally {
+            setBranchPending(false)
+          }
+          return
+        }
         try {
           const response = await fetch(branchDeleteUrl(kind, row), {
             method: 'DELETE', credentials: 'same-origin', cache: 'no-store',
@@ -887,11 +961,13 @@ window.__ModuleLoader__.load({
         if (!batch) return
         setBatchPending(true)
         setBatchError('')
-        if (batch === 'tasks') {
+        if (batch === 'tasks' || batch === 'tasks-all') {
+          const bulk = batch === 'tasks-all'
+          const targets = bulk ? bulkTaskRows : selectedTaskRows
           setError('')
           const removed = []
           const failed = []
-          for (const task of selectedTaskRows) {
+          for (const task of targets) {
             try {
               await removeTask(task.id)
               removed.push(task.id)
@@ -901,9 +977,10 @@ window.__ModuleLoader__.load({
           }
           if (removed.length > 0) {
             setTasks(current => current.filter(task => !removed.includes(task.id)))
-            setNotice(t('batchTasksDeleted'))
+            setSelectedTasks(current => current.filter(id => !removed.includes(id)))
+            if (failed.length === 0) setNotice(t(bulk ? 'bulkTasksDeleted' : 'batchTasksDeleted'))
           }
-          setSelectedTasks(failed.map(item => item.id))
+          if (!bulk) setSelectedTasks(failed.map(item => item.id))
           if (failed.length > 0) {
             const message = [...new Set(failed.map(item => item.message))].join('; ')
             setError(message)
@@ -1183,12 +1260,18 @@ window.__ModuleLoader__.load({
       }
       const batchDialog = () => {
         if (!batch) return null
-        const count = selectedTaskRows.length
+        const bulk = batch === 'tasks-all'
+        const targets = bulk ? bulkTaskRows : selectedTaskRows
+        const count = targets.length
+        const skipped = bulk ? bulkTaskSkipped : 0
         return h('div', { className: 'sl-modal-backdrop' },
-          h('div', { className: 'sl-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('batchTasksTitle') },
-            h('h2', null, t('batchTasksTitle')),
-            h('p', null, t('batchTasksHint')),
-            h('p', { className: 'sl-hint' }, `${t('selectedCount')} ${count}`),
+          h('div', { className: 'sl-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t(bulk ? 'bulkTasksTitle' : 'batchTasksTitle') },
+            h('h2', null, t(bulk ? 'bulkTasksTitle' : 'batchTasksTitle')),
+            h('p', null, t(bulk ? 'bulkTasksHint' : 'batchTasksHint')),
+            h('p', { className: 'sl-hint' }, bulk
+              ? `${t('bulkTasksCount', { count })}${
+                skipped > 0 ? ` · ${t('bulkTasksSkipped', { count: skipped })}` : ''}`
+              : `${t('selectedCount')} ${count}`),
             batchError && h('p', { role: 'alert', className: 'sl-error' }, batchError),
             h('div', { className: 'sl-modal__actions' },
               h('button', {
@@ -1230,6 +1313,18 @@ window.__ModuleLoader__.load({
         h('button', {
           type: 'button', className: 'sl-btn', disabled: batchPending, onClick: clearSelection,
         }, t('clearSelection')))
+      const bulkTasks = phase === 'ready' && shown.length > 0 && h('div', { className: 'sl-batch' },
+        h('span', { className: 'sl-hint' }, t('bulkTasksCount', { count: bulkTaskRows.length }),
+          bulkTaskSkipped > 0 && ` · ${t('bulkTasksSkipped', { count: bulkTaskSkipped })}`),
+        h('button', {
+          type: 'button', className: 'sl-btn sl-btn--outline sl-btn--danger',
+          disabled: batchPending || bulkTaskRows.length === 0,
+          title: bulkTaskRows.length === 0 ? t('bulkTasksEmpty') : t('bulkTasksHint'),
+          onClick: () => {
+            clearSelection()
+            openBatch('tasks-all')
+          },
+        }, icon('trash'), t('bulkDelete')))
       const list = shown.length > 0 && h('div', { className: 'sl-scroll' },
         h('div', { className: 'sl-groups' },
           ...groups.map(group => h('section', { key: group.key, className: 'sl-group' },
@@ -1531,6 +1626,20 @@ window.__ModuleLoader__.load({
         branchError && h('p', { className: 'sl-error', role: 'alert' }, branchError),
         branchNotice && h('p', { className: 'sl-notice', role: 'status' }, branchNotice),
         branchPhase === 'ready' && branches.length === 0 && h('p', { className: 'sl-hint', role: 'status' }, t('branchesEmpty')),
+        branchPhase === 'ready' && branches.length > 0 && h('div', { className: 'sl-batch' },
+          h('span', { className: 'sl-hint' }, t('bulkBranchesCount', { count: bulkBranchRows.length }),
+            bulkBranchSkipped > 0 && ` · ${t('bulkBranchesSkipped', { count: bulkBranchSkipped })}`),
+          h('button', {
+            type: 'button', className: 'sl-btn sl-btn--outline sl-btn--danger',
+            disabled: branchPending || bulkBranchRows.length === 0,
+            title: bulkBranchRows.length === 0 ? t('bulkBranchesEmpty') : t('bulkBranchesHint'),
+            onClick: () => {
+              setBranchError('')
+              setBranchNotice('')
+              setBranchDialogError('')
+              setBranchDialog({ kind: 'all' })
+            },
+          }, icon('trash'), t('bulkDelete'))),
         branchPhase === 'ready' && branches.length > 0 && h('div', { className: 'sl-scroll' },
           h('div', { className: 'sl-groups' },
             h('section', { className: 'sl-group' },
@@ -1540,14 +1649,19 @@ window.__ModuleLoader__.load({
       const branchDialogView = () => {
         if (!branchDialog) return null
         const { kind, row } = branchDialog
-        const title = kind === 'worktree' ? t('deleteWorktreeTitle')
-          : kind === 'worktree-and-branch' ? t('deleteBothTitle') : t('deleteBranchTitle')
+        const bulk = kind === 'all'
+        const title = bulk ? t('bulkBranchesTitle')
+          : kind === 'worktree' ? t('deleteWorktreeTitle')
+            : kind === 'worktree-and-branch' ? t('deleteBothTitle') : t('deleteBranchTitle')
         return h('div', { className: 'sl-modal-backdrop' },
           h('div', { className: 'sl-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
             h('h2', null, title),
-            h('p', null, t(kind === 'worktree' ? 'deleteWorktreeHint'
+            h('p', null, bulk ? t('bulkBranchesHint') : t(kind === 'worktree' ? 'deleteWorktreeHint'
               : kind === 'worktree-and-branch' ? 'deleteBothHint' : 'deleteBranchHint')),
-            h('p', null, h('code', null, kind === 'branch' ? row.branch : `${row.branch} · ${row.path ?? ''}`)),
+            bulk
+              ? h('p', { className: 'sl-hint' }, t('bulkBranchesCount', { count: bulkBranchRows.length }),
+                bulkBranchSkipped > 0 && ` · ${t('bulkBranchesSkipped', { count: bulkBranchSkipped })}`)
+              : h('p', null, h('code', null, kind === 'branch' ? row.branch : `${row.branch} · ${row.path ?? ''}`)),
             branchDialogError && h('p', { role: 'alert', className: 'sl-error' }, branchDialogError),
             h('div', { className: 'sl-modal__actions' },
               h('button', {
@@ -1558,7 +1672,8 @@ window.__ModuleLoader__.load({
                 },
               }, t('cancel')),
               h('button', {
-                type: 'button', className: 'sl-btn sl-btn--primary', disabled: branchPending,
+                type: 'button', className: 'sl-btn sl-btn--primary',
+                disabled: branchPending || (bulk && bulkBranchRows.length === 0),
                 onClick: () => void confirmBranchDelete(),
               }, t('confirmDelete')))))
       }
@@ -1609,6 +1724,7 @@ window.__ModuleLoader__.load({
                   h('p', { className: 'sl-alert__diagnostic' }, t('hostReadonlyDiagnostic', { dir: host.dshDir }))),
               filters,
               selection,
+              bulkTasks,
               phase === 'loading' && h('p', { className: 'sl-hint', role: 'status' }, t('loading')),
               phase === 'error' && h('p', { className: 'sl-error', role: 'alert' }, t('loadFailed')),
               openFailed && h('p', { className: 'sl-error', role: 'alert' }, t('openFailed')),

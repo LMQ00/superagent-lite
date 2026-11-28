@@ -1695,6 +1695,170 @@ test('the branches tab lists only plugin objects and deletes each kind in place'
   assert.ok(requests.filter(request => request.options.signal).every(request => request.options.signal.aborted))
 })
 
+test('deletes every listed task in one click and keeps tasks that cannot be deleted', async () => {
+  let tasks = [
+    task({ id: 'a', title: 'Task A', status: 'answer', mode: 'report' }),
+    task({ id: 'b', title: 'Task B', status: 'running' }),
+    task({ id: 'c', title: 'Task C', status: 'answer', mode: 'report', deletable: false }),
+  ]
+  const requests = []
+  const board = setup({
+    fetch: async (path, options = {}) => {
+      requests.push({ path, options })
+      if (path.startsWith('/superagent-lite/tasks?taskId=')) {
+        assert.equal(options.method, 'DELETE')
+        const removed = new URL(path, 'http://localhost').searchParams.get('taskId')
+        tasks = tasks.filter(item => item.id !== removed)
+        return { ok: true, json: async () => ({ deleted: removed }) }
+      }
+      if (path === '/superagent-lite/tasks') return { ok: true, json: async () => ({ tasks }) }
+      return { ok: true, json: async () => ({ records: [] }) }
+    },
+    language: 'zh',
+  })
+  board.render()
+  await flush()
+  let tree = board.render()
+  assert.match(text(tree), /2 条任务 · 1 条正在合并或发布，会保留/)
+  const settle = async () => {
+    for (let step = 0; step < 20; step += 1) {
+      board.render()
+      await flush()
+    }
+    return board.render()
+  }
+
+  // The one-click action follows the current status filter.
+  filterButton(tree, '运行中').props.onClick()
+  tree = board.render()
+  assert.match(text(tree), /1 条任务/)
+  assert.doesNotMatch(text(tree), /1 条正在合并或发布/)
+  button(tree, '一键删除').props.onClick()
+  tree = board.render()
+  assert.match(text(tree), /一键删除任务/)
+  assert.match(text(tree), /当前筛选下列出的任务记录会全部从面板移除/)
+  button(tree, '删除').props.onClick()
+  tree = await settle()
+  assert.doesNotMatch(text(tree), /Task B/)
+  assert.match(text(tree), /该状态下暂无任务/)
+
+  // Clearing the filter lets the same action remove the remaining deletable row
+  // while the non-deletable row stays.
+  filterButton(tree, '全部').props.onClick()
+  tree = board.render()
+  assert.match(text(tree), /Task A/)
+  assert.match(text(tree), /1 条任务 · 1 条正在合并或发布，会保留/)
+  button(tree, '一键删除').props.onClick()
+  tree = board.render()
+  assert.match(text(tree), /1 条任务/)
+  button(tree, '删除').props.onClick()
+  tree = await settle()
+  assert.doesNotMatch(text(tree), /Task A/)
+  assert.match(text(tree), /Task C/)
+  assert.match(text(tree), /列出的任务已删除/)
+  assert.equal(nodes(tree).filter(node => node.props?.role === 'dialog').length, 0)
+  assert.deepEqual(requests.filter(request => request.options.method === 'DELETE')
+    .map(request => request.path).sort(),
+  ['/superagent-lite/tasks?taskId=a', '/superagent-lite/tasks?taskId=b'])
+  assert.equal(requests.filter(request => request.path === '/superagent-lite/tasks').length, 1)
+  board.dispose()
+})
+
+test('the branches tab deletes every deletable object in one click and reports failures', async () => {
+  const requests = []
+  const rows = [
+    {
+      projectRoot: '/one', branch: 'sl-feature', path: '/one/.agents/worktrees/sl-feature',
+      task: { id: 'a', title: 'Task A', status: 'running', running: true },
+      canDeleteWorktree: false, worktreeReason: 'The task is still running; stop its worker before deleting the worktree',
+      canDeleteBoth: false, bothReason: 'The task is still running; stop its worker before deleting the worktree and branch',
+      canDeleteBranch: false, branchReason: 'The task is still running; stop its worker before deleting the branch',
+    },
+    {
+      projectRoot: '/one', branch: 'sl-delivered', path: '/one/.agents/worktrees/sl-delivered',
+      task: { id: 'b', title: 'Task B', status: 'unmerged', running: false },
+      canDeleteWorktree: true, canDeleteBoth: true, canDeleteBranch: false,
+    },
+    {
+      projectRoot: '/one', branch: 'sl-orphan',
+      canDeleteWorktree: false, canDeleteBoth: false, canDeleteBranch: true,
+    },
+    {
+      projectRoot: '/one', branch: 'sl-spare', path: '/one/.agents/worktrees/sl-spare',
+      canDeleteWorktree: true, canDeleteBoth: true, canDeleteBranch: false,
+    },
+  ]
+  let rejectOrphan = true
+  const board = setup({
+    fetch: async (path, options = {}) => {
+      requests.push({ path, options })
+      if (path === '/superagent-lite/tasks') return { ok: true, json: async () => ({ tasks: [task({ projectRoot: '/one' })] }) }
+      if (path === '/superagent-lite/worker-settings') return { ok: true, json: async () => ({ settings: {} }) }
+      if (path.startsWith('/superagent-lite/branches') && options.method === 'DELETE') {
+        const params = new URL(path, 'http://localhost').searchParams
+        const branch = params.get('branch')
+        if (branch === 'sl-orphan') {
+          if (rejectOrphan) {
+            rejectOrphan = false
+            return { ok: false, json: async () => ({ error: 'The worker branch sl-orphan is still checked out' }) }
+          }
+          return { ok: true, json: async () => ({ branch, deleted: true, message: 'Deleted the worker branch sl-orphan.' }) }
+        }
+        assert.equal(params.get('kind'), 'worktree-and-branch')
+        assert.ok(params.get('path'))
+        return { ok: true, json: async () => ({ branch, path: params.get('path'), deleted: true, worktreeDeleted: true, branchDeleted: true }) }
+      }
+      if (path === '/superagent-lite/branches') return { ok: true, json: async () => ({ branches: rows }) }
+      return { ok: true, json: async () => ({ records: [] }) }
+    },
+    language: 'zh',
+  })
+  board.render()
+  await flush()
+  board.render()
+  await flush()
+  let tree = board.render()
+  tab(tree, '分支 / worktree').props.onClick()
+  tree = board.render()
+  await flush()
+  tree = board.render()
+  assert.match(text(tree), /3 个对象 · 1 个不可删除，会保留/)
+  button(tree, '一键删除').props.onClick()
+  tree = board.render()
+  assert.match(text(tree), /一键删除分支/)
+  assert.match(text(tree), /当前列出的 worktree 和 worker 分支会一次全部删除/)
+  assert.match(text(tree), /3 个对象 · 1 个不可删除，会保留/)
+
+  button(tree, '删除').props.onClick()
+  for (let step = 0; step < 20; step += 1) {
+    board.render()
+    await flush()
+  }
+  tree = board.render()
+  assert.match(text(tree), /still checked out/)
+  assert.match(text(tree), /sl-orphan/)
+  assert.doesNotMatch(text(tree), /sl-delivered/)
+  assert.doesNotMatch(text(tree), /sl-spare/)
+  assert.match(text(tree), /sl-feature/)
+  assert.equal(nodes(tree).filter(node => node.props?.role === 'dialog').length, 1)
+
+  button(tree, '删除').props.onClick()
+  for (let step = 0; step < 20; step += 1) {
+    board.render()
+    await flush()
+  }
+  tree = board.render()
+  assert.doesNotMatch(text(tree), /sl-orphan/)
+  assert.match(text(tree), /sl-feature/)
+  assert.match(text(tree), /列出的 worktree 和分支已删除/)
+  assert.equal(nodes(tree).filter(node => node.props?.role === 'dialog').length, 0)
+  const deletes = requests.filter(request => request.options.method === 'DELETE')
+  assert.equal(deletes.length, 4)
+  assert.equal(requests.filter(request => request.path === '/superagent-lite/branches').length, 1)
+  board.dispose()
+})
+
+
 test('shows the read-only desktop runtime diagnostic in the task panel', async () => {
   const dshDir = 'C:\\Program Files\\DSH\\resources\\app.asar\\node_modules\\@deepseek-ai\\dsh'
   const board = setup({
