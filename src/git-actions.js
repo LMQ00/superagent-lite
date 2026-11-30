@@ -1,7 +1,7 @@
 import { readTask, updateTask, listTasks } from './task-store.js'
 import { runCommand, runProcess } from './process.js'
 import { githubRepository, publishGithub, pullRequestUrl } from './github.js'
-import { deleteWorkerBranch, deleteWorkerBranchOnly, deleteWorkerWorktreeAndBranch, mergeWorkerBranch, parseWorktrees, removeWorkerWorktree } from './merge.js'
+import { deleteWorkerBranch, deleteWorkerBranchOnly, deleteWorkerWorktreeAndBranch, mergeWorkerBranch, parseStatusV2, parseWorktrees, removeWorkerWorktree } from './merge.js'
 import { setLandingPullRequest, setLandingReview } from './landing.js'
 import { assertStillDeliverable, deliverableHead } from './delivery.js'
 import { runReview, worktreeHead } from './review.js'
@@ -65,8 +65,45 @@ function changedFiles(output) {
   })
 }
 
-function dirtyTargetLine(line) {
-  return line && line !== '?? .agents/worktrees/.gitignore'
+function pluginTarget(target, worktree) {
+  if (!PLUGIN_BRANCH.test(typeof target?.branch === 'string' ? target.branch : '')) {
+    throw new Error('This branch was not created by this plugin')
+  }
+  if (worktree) {
+    const root = String(target?.projectRoot ?? '').replace(/[\\/]+$/, '')
+    if (typeof target?.path !== 'string' || !target.path.startsWith(`${root}/${PLUGIN_WORKTREE}`)) {
+      throw new Error('This Worktree was not created by this plugin')
+    }
+  }
+}
+
+function recordForBranch(records, target) {
+  return records.find(record => record.projectRoot === target?.projectRoot &&
+    typeof record.worktree?.branch === 'string' && record.worktree.branch === target?.branch)
+}
+
+function pluginRow(projectRoot, branch, record) {
+  const task = record ? {
+    id: record.id,
+    title: typeof record.title === 'string' && record.title ? record.title : record.id,
+    status: panelStatus({
+      status: record.status,
+      mode: record.mode,
+      report: record.report,
+      git: record.git === false ? false : undefined,
+    }, { reviewed: record.review?.approved === true }),
+    running: false,
+  } : undefined
+  return {
+    projectRoot,
+    branch,
+    ...(task ? { task } : {}),
+    canDeleteWorktree: false,
+    worktreeReason: 'This branch has no worktree to delete',
+    canDeleteBoth: false,
+    bothReason: 'This branch has no worktree to delete',
+    canDeleteBranch: true,
+  }
 }
 
 export function createGitManager(ctx, dependencies = {}) {
@@ -119,26 +156,19 @@ export function createGitManager(ctx, dependencies = {}) {
     const { path, branch } = task.worktree ?? {}
     if (!path || !branch) return undefined
     try {
-      const head = await git(['rev-parse', '--verify', 'HEAD^{commit}'], path, signal)
-      const status = await git(['status', '--porcelain', '--untracked-files=all'], path, signal)
-      let current
-      try {
-        current = await git(['symbolic-ref', '--quiet', 'HEAD'], path, signal)
-      } catch {
-        current = undefined
-      }
-      const author = await git(['log', '-1', '--format=%an', head], path, signal).catch(() => undefined)
-      return { head, uncommitted: status.length > 0, onBranch: current === `refs/heads/${branch}`, author }
+      const facts = parseStatusV2(await git(['status', '--porcelain=v2', '--branch', '--untracked-files=all'], path, signal))
+      return { head: facts.head, uncommitted: facts.dirty, onBranch: facts.branch === branch }
     } catch {
       return undefined
     }
   }
 
-  async function isMerged(task, head, signal) {
+  async function isMerged(task, head, project, signal) {
     if (!head || head === task.baseCommit) return false
+    const tip = project.tips?.get(task.baseBranch)
+    if (!tip) return false
+    if (tip === head) return true
     try {
-      const tip = await git(['rev-parse', '--verify', `refs/heads/${task.baseBranch}^{commit}`], task.projectRoot, signal)
-      if (tip === head) return true
       await git(['merge-base', '--is-ancestor', head, tip], task.projectRoot, signal)
       return true
     } catch {
@@ -205,12 +235,23 @@ export function createGitManager(ctx, dependencies = {}) {
 
   async function checkoutFacts(root, signal) {
     try {
-      const status = await git(['status', '--porcelain', '--untracked-files=all'], root, signal)
-      const branch = await git(['symbolic-ref', '--quiet', '--short', 'HEAD'], root, signal).catch(() => undefined)
-      return { clean: !status.split('\n').some(dirtyTargetLine), branch }
+      const facts = parseStatusV2(await git(['status', '--porcelain=v2', '--branch', '--untracked-files=all'], root, signal))
+      return { clean: !facts.dirty, branch: facts.branch }
     } catch {
       return undefined
     }
+  }
+
+  // Merge-base checks need the tip of the task's base branch. Reading every
+  // local ref once per Project replaces one `rev-parse` per Task.
+  async function branchTipsFor(root, signal) {
+    const output = await git(['for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads/'], root, signal)
+    const tips = new Map()
+    for (const line of output.split('\n')) {
+      const separator = line.indexOf(' ')
+      if (separator > 0) tips.set(line.slice(0, separator), line.slice(separator + 1))
+    }
+    return tips
   }
 
   async function remotesFor(root, signal) {
@@ -278,7 +319,9 @@ export function createGitManager(ctx, dependencies = {}) {
   async function viewFor(record, project, signal, reviews) {
     let task = record
     let pr
-    if (task.prUrl) {
+    // A merged Task is terminal; re-reading GitHub every 30 seconds only adds a
+    // `gh` spawn to each panel load and cannot change the row.
+    if (task.prUrl && task.status !== 'merged') {
       pr = await syncPullRequest(task, signal)
       if (pr?.status) task = { ...task, status: pr.status }
     }
@@ -318,7 +361,7 @@ export function createGitManager(ctx, dependencies = {}) {
     // still enough to verify that the branch reached the base branch.
     const mergedHead = head ?? task.review?.head
     const merged = mergedInPr || task.status === 'merged' ||
-      (mergedHead !== undefined && mergedHead !== base && await isMerged(task, mergedHead, signal))
+      (mergedHead !== undefined && mergedHead !== base && await isMerged(task, mergedHead, project, signal))
     const closed = pr?.exact === true && pr.state === 'CLOSED'
     if (merged && DELIVERY_STATUSES.includes(task.status)) {
       task = await settle(task, { status: 'merged', ...(mergedInPr ? { prState: 'MERGED' } : {}) })
@@ -363,7 +406,6 @@ export function createGitManager(ctx, dependencies = {}) {
         unmerged: !merged && Boolean(head),
         uncommitted: facts?.uncommitted ?? false,
         onBranch: facts?.onBranch ?? false,
-        author: facts?.author,
         hasCommits,
         pr: pr ? {
           url: pr.url,
@@ -394,11 +436,12 @@ export function createGitManager(ctx, dependencies = {}) {
       let project = projects.get(record.projectRoot)
       if (!project) {
         project = record.git === false
-          ? Promise.resolve({ remotes: [], checkout: undefined })
+          ? Promise.resolve({ remotes: [], checkout: undefined, tips: new Map() })
           : Promise.all([
             remotesFor(record.projectRoot, signal).catch(() => []),
             checkoutFacts(record.projectRoot, signal),
-          ]).then(([remotes, checkout]) => ({ remotes, checkout }))
+            branchTipsFor(record.projectRoot, signal).catch(() => new Map()),
+          ]).then(([remotes, checkout, tips]) => ({ remotes, checkout, tips }))
         projects.set(record.projectRoot, project)
       }
       return [record.id, await viewFor(record, await project, signal, reviews)]
@@ -659,69 +702,68 @@ export function createGitManager(ctx, dependencies = {}) {
     return rows
   }
 
+  // Each delete validates only its own target instead of rebuilding the whole
+  // branch inventory (one `worktree list` plus one `for-each-ref` for every
+  // Project root). The Git helpers re-check the Worktree and branch they touch.
   async function removeWorktreeEntry(target, signal) {
+    pluginTarget(target, true)
     const records = store.listTasks ? await store.listTasks() : []
-    const rows = await inventory(records, signal)
-    const row = rows.find(candidate => candidate.projectRoot === target?.projectRoot &&
-      candidate.branch === target?.branch && candidate.path === target?.path)
-    if (!row || typeof row.path !== 'string') throw new Error('This Worktree was not created by this plugin')
-    if (!row.canDeleteWorktree) throw new Error(row.worktreeReason ?? 'The worktree cannot be deleted')
-    const record = row.task ? records.find(candidate => candidate.id === row.task.id) : undefined
+    const record = recordForBranch(records, target)
+    if (record && RUNNING_STATUSES.includes(record.status)) {
+      throw new Error('The task is still running; stop its worker before deleting the worktree')
+    }
     const removed = await removeWorkerWorktree(ctx, {
-      projectRoot: row.projectRoot, branch: row.branch, path: row.path, task: record,
+      projectRoot: target.projectRoot, branch: target.branch, path: target.path, task: record,
     }, signal)
-    const next = (await inventory(records, signal))
-      .find(candidate => candidate.projectRoot === row.projectRoot && candidate.branch === row.branch)
     return {
-      branch: row.branch,
-      path: row.path,
+      branch: removed.branch,
+      path: removed.path,
       deleted: removed.deleted,
-      ...(next ? { row: next } : {}),
+      row: pluginRow(target.projectRoot, target.branch, record),
       message: removed.deleted
-        ? `Deleted the worktree at ${row.path} for ${row.branch}.`
-        : `The worktree at ${row.path} no longer existed.`,
+        ? `Deleted the worktree at ${removed.path} for ${removed.branch}.`
+        : `The worktree at ${removed.path} no longer existed.`,
     }
   }
 
   async function removeBranchEntry(target, signal) {
+    pluginTarget(target, false)
     const records = store.listTasks ? await store.listTasks() : []
-    const rows = await inventory(records, signal)
-    const row = rows.find(candidate => candidate.projectRoot === target?.projectRoot && candidate.branch === target?.branch)
-    if (!row) throw new Error('This branch was not created by this plugin')
-    if (!row.canDeleteBranch) throw new Error(row.branchReason ?? 'The branch cannot be deleted')
-    const record = row.task ? records.find(candidate => candidate.id === row.task.id) : undefined
+    const record = recordForBranch(records, target)
+    if (record && RUNNING_STATUSES.includes(record.status)) {
+      throw new Error('The task is still running; stop its worker before deleting the branch')
+    }
     const removed = await deleteWorkerBranchOnly(ctx, {
-      projectRoot: row.projectRoot, branch: row.branch, task: record,
+      projectRoot: target.projectRoot, branch: target.branch, task: record,
     }, signal, store.updateTask)
     return {
-      branch: row.branch,
+      branch: removed.branch,
       deleted: removed.deleted,
       message: removed.deleted
-        ? `Deleted the worker branch ${row.branch}.`
-        : `The worker branch ${row.branch} no longer existed.`,
+        ? `Deleted the worker branch ${removed.branch}.`
+        : `The worker branch ${removed.branch} no longer existed.`,
     }
   }
 
   async function removeWorktreeAndBranchEntry(target, signal) {
+    pluginTarget(target, true)
     const records = store.listTasks ? await store.listTasks() : []
-    const rows = await inventory(records, signal)
-    const row = rows.find(candidate => candidate.projectRoot === target?.projectRoot &&
-      candidate.branch === target?.branch && candidate.path === target?.path)
-    if (!row || typeof row.path !== 'string') throw new Error('This Worktree was not created by this plugin')
-    if (!row.canDeleteBoth) throw new Error(row.bothReason ?? 'The worktree and branch cannot be deleted')
-    const record = row.task ? records.find(candidate => candidate.id === row.task.id) : undefined
+    const record = recordForBranch(records, target)
+    if (record && RUNNING_STATUSES.includes(record.status)) {
+      throw new Error('The task is still running; stop its worker before deleting the worktree and branch')
+    }
     const removed = await deleteWorkerWorktreeAndBranch(ctx, {
-      projectRoot: row.projectRoot, branch: row.branch, path: row.path, task: record,
+      projectRoot: target.projectRoot, branch: target.branch, path: target.path, task: record,
     }, signal, store.updateTask)
     return {
-      branch: row.branch,
-      path: row.path,
+      branch: removed.branch,
+      path: removed.path,
       deleted: removed.branchDeleted,
       worktreeDeleted: removed.worktreeDeleted,
       branchDeleted: removed.branchDeleted,
       message: removed.branchDeleted
-        ? `Deleted the worktree at ${row.path} and the worker branch ${row.branch}.`
-        : `Removed the worktree at ${row.path}; the worker branch ${row.branch} no longer existed.`,
+        ? `Deleted the worktree at ${removed.path} and the worker branch ${removed.branch}.`
+        : `Removed the worktree at ${removed.path}; the worker branch ${removed.branch} no longer existed.`,
     }
   }
 

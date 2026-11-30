@@ -6,6 +6,30 @@ function dirtyTargetLine(line) {
   return line && line !== '?? .agents/worktrees/.gitignore'
 }
 
+// One `git status --porcelain=v2 --branch` read replaces the separate
+// rev-parse, status and symbolic-ref calls the panel used to spawn per
+// Worktree. The porcelain status output also carries the current branch and
+// HEAD, which is everything the panel needs to derive its Git facts.
+export function parseStatusV2(output) {
+  let head
+  let branch
+  let dirty = false
+  for (const line of output.split('\n')) {
+    if (line.startsWith('# ')) {
+      if (line.startsWith('# branch.oid ')) {
+        const value = line.slice('# branch.oid '.length).trim()
+        if (/^[0-9a-f]{40,64}$/i.test(value)) head = value
+      } else if (line.startsWith('# branch.head ')) {
+        const value = line.slice('# branch.head '.length).trim()
+        if (value && value !== '(detached)') branch = value
+      }
+    } else if (line && line !== '? .agents/worktrees/.gitignore') {
+      dirty = true
+    }
+  }
+  return { head, branch, dirty }
+}
+
 function cleanMergeError(error) {
   if (error?.exitCode === 1) return new Error('Merge would conflict; the target was not changed')
   return error
@@ -119,8 +143,10 @@ export function parseWorktrees(output) {
 }
 
 // Delete the worker branch and its clean Worktree. The branch may be merged or
-// unmerged; a running Task, an uncommitted Worktree, a Worktree left behind by
-// removal, and a branch checked out by another Worktree are refused.
+// unmerged; a running Task, an uncommitted Worktree and a branch checked out by
+// another Worktree are refused. Branch deletion itself is left to `git branch
+// -D`, which refuses a branch another Worktree still holds; only that failure
+// path re-reads the listing to name the holder.
 export async function deleteWorkerBranch(ctx, task, signal, update = updateTask) {
   if (RUNNING.has(task.status)) throw new Error('The task is still running; stop its worker before deleting the branch')
   const { path, branch } = task.worktree ?? {}
@@ -131,41 +157,42 @@ export async function deleteWorkerBranch(ctx, task, signal, update = updateTask)
   const root = task.projectRoot
   return serializeByRoot(root, async () => {
     const git = args => runCommand(ctx, args, root, signal)
-    const exists = await git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]).then(() => true, () => false)
-    if (exists) {
-      const listed = parseWorktrees(await git(['worktree', 'list', '--porcelain']))
-      const own = typeof path === 'string' && path ? listed.find(entry => entry.path === path) : undefined
-      if (own && own.branch !== branch) {
-        throw new Error(`The worktree at ${path} is not on the worker branch ${branch}; remove it before deleting the branch`)
+    const listed = parseWorktrees(await git(['worktree', 'list', '--porcelain']))
+    const own = typeof path === 'string' && path ? listed.find(entry => entry.path === path) : undefined
+    if (own && own.branch !== branch) {
+      throw new Error(`The worktree at ${path} is not on the worker branch ${branch}; remove it before deleting the branch`)
+    }
+    const elsewhere = listed.find(entry => entry.branch === branch && entry.path !== path)
+    if (elsewhere) {
+      throw new Error(`The worker branch is still checked out in the worktree at ${elsewhere.path}; remove it before deleting the branch`)
+    }
+    if (own) {
+      const facts = await runCommand(ctx, ['status', '--porcelain=v2', '--branch', '--untracked-files=all'], own.path, signal)
+        .then(parseStatusV2, () => undefined)
+      if (facts?.dirty) {
+        throw new Error('The worker worktree has uncommitted changes; commit or remove them before deleting the branch')
       }
-      const elsewhere = listed.find(entry => entry.branch === branch && entry.path !== path)
-      if (elsewhere) {
-        throw new Error(`The worker branch is still checked out in the worktree at ${elsewhere.path}; remove it before deleting the branch`)
-      }
-      if (own) {
-        const dirty = await runCommand(ctx, ['status', '--porcelain', '--untracked-files=all'], own.path, signal)
-          .catch(() => '')
-        if (dirty.split('\n').some(dirtyTargetLine)) {
-          throw new Error('The worker worktree has uncommitted changes; commit or remove them before deleting the branch')
-        }
-        await git(['worktree', 'remove', own.path]).catch(error => {
-          throw new Error(`Could not remove the worker worktree at ${own.path}: ${error.message}`)
-        })
-        const remaining = parseWorktrees(await git(['worktree', 'list', '--porcelain']))
-        if (remaining.some(entry => entry.path === own.path)) {
-          throw new Error(`The worker worktree at ${own.path} still exists; remove it before deleting the branch`)
-        }
-        const holder = remaining.find(entry => entry.branch === branch)
+      await git(['worktree', 'remove', own.path]).catch(error => {
+        throw new Error(`Could not remove the worker worktree at ${own.path}: ${error.message}`)
+      })
+    }
+    let deleted = true
+    try {
+      await git(['branch', '-D', branch])
+    } catch (error) {
+      const exists = await git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]).then(() => true, () => false)
+      if (exists) {
+        const holder = parseWorktrees(await git(['worktree', 'list', '--porcelain']).catch(() => ''))
+          .find(entry => entry.branch === branch)
         if (holder) {
           throw new Error(`The worker branch is still checked out in the worktree at ${holder.path}; remove it before deleting the branch`)
         }
-      }
-      await git(['branch', '-D', branch]).catch(error => {
         throw new Error(`Could not delete the worker branch ${branch}: ${error.message}`)
-      })
+      }
+      deleted = false
     }
     await update(task.id, { worktree: undefined, branchDeletedAt: new Date().toISOString() })
-    return { branch, deleted: exists }
+    return { branch, deleted }
   })
 }
 
@@ -176,23 +203,17 @@ export async function removeWorkerWorktree(ctx, { projectRoot, branch, path, tas
   if (RUNNING.has(task?.status)) throw new Error('The task is still running; stop its worker before deleting the worktree')
   return serializeByRoot(projectRoot, async () => {
     const git = args => runCommand(ctx, args, projectRoot, signal)
-    const listed = parseWorktrees(await git(['worktree', 'list', '--porcelain']))
-    const own = listed.find(entry => entry.path === path)
-    if (!own) throw new Error(`The worktree at ${path} no longer exists`)
-    if (own.branch !== branch) throw new Error(`The worktree at ${path} is not on the worker branch ${branch}`)
-    const dirty = await runCommand(ctx, ['status', '--porcelain', '--untracked-files=all'], own.path, signal)
-      .catch(() => '')
-    if (dirty.split('\n').some(dirtyTargetLine)) {
+    const facts = await runCommand(ctx, ['status', '--porcelain=v2', '--branch', '--untracked-files=all'], path, signal)
+      .then(parseStatusV2, () => undefined)
+    if (!facts) throw new Error(`The worktree at ${path} no longer exists`)
+    if (facts.branch !== branch) throw new Error(`The worktree at ${path} is not on the worker branch ${branch}`)
+    if (facts.dirty) {
       throw new Error('The worker worktree has uncommitted changes; commit or remove them before deleting the worktree')
     }
-    await git(['worktree', 'remove', own.path]).catch(error => {
-      throw new Error(`Could not remove the worker worktree at ${own.path}: ${error.message}`)
+    await git(['worktree', 'remove', path]).catch(error => {
+      throw new Error(`Could not remove the worker worktree at ${path}: ${error.message}`)
     })
-    const remaining = parseWorktrees(await git(['worktree', 'list', '--porcelain']))
-    if (remaining.some(entry => entry.path === own.path)) {
-      throw new Error(`The worker worktree at ${own.path} still exists; remove it manually`)
-    }
-    return { branch, path: own.path, deleted: true }
+    return { branch, path, deleted: true }
   })
 }
 
@@ -206,34 +227,33 @@ export async function deleteWorkerWorktreeAndBranch(ctx, { projectRoot, branch, 
   if (RUNNING.has(task?.status)) throw new Error('The task is still running; stop its worker before deleting the worktree and branch')
   return serializeByRoot(projectRoot, async () => {
     const git = args => runCommand(ctx, args, projectRoot, signal)
-    const listed = parseWorktrees(await git(['worktree', 'list', '--porcelain']))
-    const own = listed.find(entry => entry.path === path)
-    if (!own) throw new Error(`The worktree at ${path} no longer exists`)
-    if (own.branch !== branch) throw new Error(`The worktree at ${path} is not on the worker branch ${branch}`)
-    const dirty = await runCommand(ctx, ['status', '--porcelain', '--untracked-files=all'], own.path, signal)
-      .catch(() => '')
-    if (dirty.split('\n').some(dirtyTargetLine)) {
+    const facts = await runCommand(ctx, ['status', '--porcelain=v2', '--branch', '--untracked-files=all'], path, signal)
+      .then(parseStatusV2, () => undefined)
+    if (!facts) throw new Error(`The worktree at ${path} no longer exists`)
+    if (facts.branch !== branch) throw new Error(`The worktree at ${path} is not on the worker branch ${branch}`)
+    if (facts.dirty) {
       throw new Error('The worker worktree has uncommitted changes; commit or remove them before deleting the branch')
     }
-    await git(['worktree', 'remove', own.path]).catch(error => {
-      throw new Error(`Could not remove the worker worktree at ${own.path}: ${error.message}`)
+    await git(['worktree', 'remove', path]).catch(error => {
+      throw new Error(`Could not remove the worker worktree at ${path}: ${error.message}`)
     })
-    const remaining = parseWorktrees(await git(['worktree', 'list', '--porcelain']))
-    if (remaining.some(entry => entry.path === own.path)) {
-      throw new Error(`The worker worktree at ${own.path} still exists; remove it before deleting the branch`)
-    }
-    const holder = remaining.find(entry => entry.branch === branch)
-    if (holder) {
-      throw new Error(`The worktree at ${own.path} was removed, but the worker branch ${branch} is still checked out in the worktree at ${holder.path}; remove it before deleting the branch`)
-    }
-    const exists = await git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]).then(() => true, () => false)
-    if (exists) {
-      await git(['branch', '-D', branch]).catch(error => {
-        throw new Error(`The worktree at ${own.path} was removed, but the worker branch ${branch} could not be deleted and still exists: ${error.message}`)
-      })
+    let branchDeleted = true
+    try {
+      await git(['branch', '-D', branch])
+    } catch (error) {
+      const exists = await git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]).then(() => true, () => false)
+      if (exists) {
+        const holder = parseWorktrees(await git(['worktree', 'list', '--porcelain']).catch(() => ''))
+          .find(entry => entry.branch === branch && entry.path !== path)
+        if (holder) {
+          throw new Error(`The worktree at ${path} was removed, but the worker branch ${branch} is still checked out in the worktree at ${holder.path}; remove it before deleting the branch`)
+        }
+        throw new Error(`The worktree at ${path} was removed, but the worker branch ${branch} could not be deleted and still exists: ${error.message}`)
+      }
+      branchDeleted = false
     }
     if (task) await update(task.id, { worktree: undefined, branchDeletedAt: new Date().toISOString() })
-    return { branch, path: own.path, worktreeDeleted: true, branchDeleted: exists }
+    return { branch, path, worktreeDeleted: true, branchDeleted }
   })
 }
 
@@ -241,16 +261,16 @@ export async function deleteWorkerBranchOnly(ctx, { projectRoot, branch, task },
   if (RUNNING.has(task?.status)) throw new Error('The task is still running; stop its worker before deleting the branch')
   return serializeByRoot(projectRoot, async () => {
     const git = args => runCommand(ctx, args, projectRoot, signal)
-    const exists = await git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]).then(() => true, () => false)
-    if (!exists) return { branch, deleted: false }
-    const listed = parseWorktrees(await git(['worktree', 'list', '--porcelain']))
-    const holder = listed.find(entry => entry.branch === branch)
-    if (holder) {
-      throw new Error(`The worker branch is still checked out in the worktree at ${holder.path}; delete that worktree first`)
-    }
-    await git(['branch', '-D', branch]).catch(error => {
+    try {
+      await git(['branch', '-D', branch])
+    } catch (error) {
+      const exists = await git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]).then(() => true, () => false)
+      if (!exists) return { branch, deleted: false }
+      const holder = parseWorktrees(await git(['worktree', 'list', '--porcelain']).catch(() => ''))
+        .find(entry => entry.branch === branch)
+      if (holder) throw new Error(`Delete the worktree at ${holder.path} before deleting its branch`)
       throw new Error(`Could not delete the worker branch ${branch}: ${error.message}`)
-    })
+    }
     if (task) await update(task.id, { worktree: undefined, branchDeletedAt: new Date().toISOString() })
     return { branch, deleted: true }
   })
