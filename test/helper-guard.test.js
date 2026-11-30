@@ -172,8 +172,9 @@ test('a real Session log accepts the memory helper read-only override', { skip: 
   assert.match(check({ name: 'write' }), /Read-only helpers cannot use/)
 })
 
-test('the reviewer guard only refuses write/edit tools', () => {
+test('the reviewer guard only refuses write/edit tools outside ./tmp', () => {
   const scope = {
+    worktree: '/repo',
     commands: [],
     checkCommand(command) {
       this.commands.push(command)
@@ -185,8 +186,15 @@ test('the reviewer guard only refuses write/edit tools', () => {
   const { appends, check } = registerReviewer(scope)
   assert.deepEqual(appends, [], 'the reviewer keeps the inherited sandbox')
   for (const name of ['write', 'edit', 'apply_patch', 'str_replace_editor']) {
-    assert.match(check({ name }), /may not use/, name)
+    assert.match(check({ name }), /may only write files under \.\/tmp/, name)
   }
+  assert.equal(check({ name: 'write', arguments: { file_path: '/repo/tmp/note.txt' } }), undefined)
+  assert.equal(check({ name: 'write', arguments: { file_path: 'tmp/note.txt' } }), undefined)
+  assert.equal(check({ name: 'edit', arguments: { file_path: '/repo/tmp/nested/x.js' } }), undefined)
+  assert.match(check({ name: 'write', arguments: { file_path: '/repo/src/app.js' } }), /may only write files under \.\/tmp/)
+  assert.match(check({ name: 'edit', arguments: { file_path: '/repo/tmp/../src/app.js' } }), /may only write files under \.\/tmp/)
+  assert.match(check({ name: 'write', arguments: { file_path: '/tmp/other.txt' } }), /may only write files under \.\/tmp/)
+  assert.match(check({ name: 'apply_patch', arguments: { input: '*** Begin Patch\n*** Add File: tmp/x.js\n+x\n*** End Patch' } }), /may only write files under \.\/tmp/)
   for (const name of [
     'read', 'read_image', 'glob', 'grep', 'read_page', 'web_fetch', 'web_search',
     'x_search', 'job_output', 'job_list', 'job_kill', 'present', 'skill',

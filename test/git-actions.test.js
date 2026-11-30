@@ -254,6 +254,30 @@ test('a dirty project checkout disables merge and explains why', async () => {
   assert.equal(clean.git.canMerge, true)
 })
 
+test('an untracked tmp scratch folder does not make the checkout or worktree dirty', async () => {
+  const facts = await setupRepo()
+  await mkdir(join(facts.repo, 'tmp'), { recursive: true })
+  await writeFile(join(facts.repo, 'tmp', 'scratch.txt'), 'scratch\n')
+  await mkdir(join(facts.worktree, 'tmp'), { recursive: true })
+  await writeFile(join(facts.worktree, 'tmp', 'review.txt'), 'scratch\n')
+  const record = recordFor(facts)
+  const view = (await managerFor(taskStore([record])).list([record], signal)).get(taskId)
+  assert.equal(view.git.uncommitted, false)
+  assert.equal(view.git.canMerge, true)
+  assert.equal(view.git.mergeReason, undefined)
+})
+
+test('deleting a worker branch ignores untracked tmp files left by the reviewer', async () => {
+  const facts = await setupRepo()
+  const record = recordFor(facts)
+  const store = taskStore([record])
+  await mkdir(join(facts.worktree, 'tmp'), { recursive: true })
+  await writeFile(join(facts.worktree, 'tmp', 'review.txt'), 'scratch\n')
+  const removed = await managerFor(store).perform(taskId, 'delete-branch', {}, signal)
+  assert.equal(removed.deleted, true)
+  await assert.rejects(git(['rev-parse', '--verify', 'refs/heads/sl-feature'], facts.repo))
+})
+
 test('a detached project checkout disables merge with a clear reason', async () => {
   const facts = await setupRepo()
   await git(['checkout', '--detach'], facts.repo)

@@ -9,6 +9,7 @@ import { interruptWorker } from './worker-control.js'
 import { imageBlocksFromReferences } from './message-images.js'
 import { runCommand } from './process.js'
 import { startActivation } from './subagent-start.js'
+import { ensureTmpFolder } from './tmp-write.js'
 
 // Worker launches beyond the configured limit wait as `queued` Task records.
 // The queue is serialized per data root so two dispatches cannot claim the same slot.
@@ -139,6 +140,11 @@ async function launch(ctx, task) {
   const latest = await readTask(task.id)
   if (!latest || (latest.status !== 'starting' && latest.status !== 'resuming')) return true
   task = await adoptGitTask(latest)
+  try {
+    await ensureTmpFolder(task.projectRoot)
+  } catch (error) {
+    ctx.logger?.warn(`superagent-lite worker tmp folder: ${error instanceof Error ? error.message : String(error)}`)
+  }
   try {
     await startActivation(ctx.subagents, {
       provider: 'spawn',

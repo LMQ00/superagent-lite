@@ -92,6 +92,20 @@ test('a merge worker merges only a recorded target into its assigned worktree br
   )
 })
 
+test('an untracked tmp scratch file does not block a merge', async () => {
+  const facts = await fixture('tmp-scratch')
+  const target = 'sl-target-tmp-scratch'
+  git(facts.repo, ['branch', target])
+  await mkdir(join(facts.worktree, 'tmp'), { recursive: true })
+  await writeFile(join(facts.worktree, 'tmp', 'review.txt'), 'scratch\n')
+  const { id, agent } = await taskFor('1000000000000004', facts, [target])
+  const tool = createMergeTool(ctx, agent, id)
+  assert.match(
+    await tool.execute({ branch: target }, { agent, signal: new AbortController().signal }),
+    /already contained/,
+  )
+})
+
 test('a merge conflict is left in the worktree for the worker to resolve and commit', async () => {
   const facts = await fixture('conflict')
   const branch = 'sl-conflict-target'

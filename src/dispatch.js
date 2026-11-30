@@ -8,6 +8,7 @@ import { deleteWorkerBranch, deleteWorkerBranchOnly, deleteWorkerWorktreeAndBran
 import { runCommand } from './process.js'
 import { validateDispatchArguments } from './validation.js'
 import { imageBlocks, imagesParameter } from './message-images.js'
+import { isUntrackedTmpChange } from './tmp-write.js'
 
 const TASK_ID = /^[a-f0-9]{16}$/
 const ACTIVE_MERGE_STATUSES = new Set(['starting', 'running', 'resuming'])
@@ -143,7 +144,7 @@ async function resolveProject(ctx, cwd, signal) {
   const baseCommit = await runCommand(ctx, ['rev-parse', '--verify', 'HEAD^{commit}'], projectRoot, signal)
   const baseBranch = await runCommand(ctx, ['symbolic-ref', '--quiet', '--short', 'HEAD'], projectRoot, signal)
   const dirty = await runCommand(ctx, ['status', '--porcelain', '--untracked-files=all'], projectRoot, signal)
-  if (dirty.split('\n').some(line => line && line !== '?? .agents/worktrees/.gitignore')) {
+  if (dirty.split('\n').some(line => line && line !== '?? .agents/worktrees/.gitignore' && !isUntrackedTmpChange(line))) {
     throw new Error('Project checkout has uncommitted changes; commit or stash them before dispatching workers')
   }
   return { projectRoot, git: true, baseCommit, baseBranch }
