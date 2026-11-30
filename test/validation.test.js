@@ -5,9 +5,10 @@ import { validateDispatchArguments } from '../src/validation.js'
 
 const project = resolve('projects', 'alpha')
 
-test('mode=answer answers directly and needs no title, project, task, or reason', () => {
+test('mode=answer answers directly and takes no project', () => {
   assert.deepEqual(validateDispatchArguments({ mode: 'answer' }), { delegate: false, mode: 'answer' })
   assert.deepEqual(validateDispatchArguments({ mode: 'answer', title: 'ignored' }), { delegate: false, mode: 'answer' })
+  assert.throws(() => validateDispatchArguments({ mode: 'answer', project }), /project is only accepted/)
 })
 
 test('mode is required and limited to change, report, answer, merge, and remove', () => {

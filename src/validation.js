@@ -50,6 +50,7 @@ export function validateDispatchArguments(args) {
   const images = validateImagePaths(args?.images)
   if (mode === 'answer') {
     if (images.length > 0) throw new TypeError('images need a worker message; mode=answer sends none')
+    if (args.project !== undefined) throw new TypeError('project is only accepted for change, report, merge, or remove tasks')
     return { delegate: false, mode }
   }
   if (mode === 'remove') {

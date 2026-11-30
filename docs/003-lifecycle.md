@@ -151,7 +151,7 @@ Router 可以用 `stop_worker` 停止运行中或排队中的 Task，安装 owne
 
 面板的「删除分支」不要求 Task 已合并。它只在一个 Task 仍有 worker 分支时出现；运行中的 Task 不能删除分支。删除先移除该 Task 登记且干净的工作树，再删除分支，记录 `branchDeletedAt` 并清空 `worktree`；工作树有未提交改动、移除失败或分支仍被其他工作树检出时拒绝。删除后非失败的 Task 显示为已完成，失败 Task 保持失败（`src/merge.js:145-196`、`src/git-actions.js:338-343`）。Router 的 `mode=remove` 复用同一组删除函数和限制：Task ID 按记录找到分支，直接给分支名时只接受本插件创建的 `sl-*` 分支或 `.agents/worktrees/` 下的 Worktree（`src/dispatch.js:174-245`）。
 
-不需要 Worker 的输入不是 Task：`dispatch_worker` 收到 `mode=answer` 时直接返回未委派，不建 Worktree、不建 Task、不写 Task 记录，回合直接回答；`mode=remove` 同样不建 Task 或 Worker，但会删除指定的 worker 分支和干净 Worktree（`src/dispatch.js:174-245`、`src/dispatch.js:306-311`）。
+不需要 Worker 的输入不是 Task：`dispatch_worker` 收到 `mode=answer` 时直接返回未委派，不建 Worktree、不建 Task、不写 Task 记录，也不接受 `project`，回合直接回答；`mode=remove` 同样不建 Task 或 Worker，但会删除指定的 worker 分支和干净 Worktree（`src/dispatch.js:174-245`、`src/dispatch.js:303-309`）。
 
 ## 失败与恢复
 
