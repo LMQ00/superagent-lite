@@ -4,10 +4,12 @@ import test from 'node:test'
 import { createContinueTool } from '../src/continue.js'
 import { createDispatchTool } from '../src/dispatch.js'
 import { createWorkerStatusTool } from '../src/worker-status.js'
+import { createStopTool } from '../src/worker-stop.js'
 
 const dispatch = createDispatchTool({})
 const followUp = createContinueTool({})
 const status = createWorkerStatusTool()
+const stop = createStopTool({})
 
 test('both routing tools keep a different business goal out of continue_worker', () => {
   for (const description of [dispatch.description, followUp.description]) {
@@ -94,4 +96,14 @@ test('the router persona routes status questions to worker_status and treats not
   assert.match(persona, /or worker_status when the input only asks about worker or task state/)
   assert.match(persona, /Call worker_status when the input asks whether a task is queued, running, delivered, or cancelled/)
   assert.match(persona, /A task stopped from the panel or a queued worker that starts arrives as a background worker-status notice, not a new request/)
+})
+
+test('the router persona groups stop_worker with continue_worker as the worker management tools', async () => {
+  const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  assert.match(persona, /continue_worker or stop_worker to manage an already dispatched worker/)
+  assert.match(persona, /continue_worker and stop_worker are the management tools for an existing worker/)
+  assert.match(persona, /stop_worker directly ends its current execution and the panel then counts the task as failed/)
+  assert.equal(stop.name, 'stop_worker')
+  assert.match(stop.description, /This input's routing decision|It is this input's routing decision/)
+  assert.match(stop.description, /directly ends the worker's current execution/)
 })

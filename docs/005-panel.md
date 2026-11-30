@@ -91,7 +91,7 @@
 
 ### 停止任务
 
-运行中或排队中的 Task 行显示「停止」，其他状态没有这个按钮。点击后不打开确认弹窗，直接向 `/superagent-lite/tasks` 发送 `POST`，body 为 `{"taskId":"<id>","action":"stop"}`；成功后该行保留在列表里，状态按 Host 返回的 `cancelled` 就地更新为「失败」分组并加上「已取消」标签，显示「任务已停止；worker 已中断，并发名额已释放。」，不刷新页面、不重新加载列表；在「排队中」筛选下操作后该行离开排队列表，筛选显示空状态。服务端只接受 owner，在 Task 锁内把 `queued`、`starting`、`running` 或 `resuming` 写成 `cancelled`，调用 `ctx.subagents.interrupt` 中断 Worker 当前执行，并立即触发启动队列；已经取消的 Task 重复停止返回 200，不会报错。停止不删除记录、Session 映射、worker 分支或 Worktree，也不会恢复已停止的 Task（`client.js:921-953`、`client.js:1176-1180`、`src/board.js:23-69`、`src/task-store.js:126-146`、`src/worker-stop.js`、`src/worker-control.js:5-20`）。
+运行中或排队中的 Task 行显示「停止」，其他状态没有这个按钮。点击后不打开确认弹窗，直接向 `/superagent-lite/tasks` 发送 `POST`，body 为 `{"taskId":"<id>","action":"stop"}`；成功后该行保留在列表里，状态按 Host 返回的 `cancelled` 就地更新为「失败」分组并加上「已取消」标签，显示「任务已停止；worker 已中断，并发名额已释放。」，不刷新页面、不重新加载列表；在「排队中」筛选下操作后该行离开排队列表，筛选显示空状态。服务端只接受 owner，在 Task 锁内把 `queued`、`starting`、`running` 或 `resuming` 写成 `cancelled`，调用 `ctx.subagents.interrupt` 中断 Worker 当前执行，并立即触发启动队列；已经取消的 Task 重复停止返回 200，不会报错。Router 直接说停止时走 `stop_worker`，与面板共用同一停止路径。停止不删除记录、Session 映射、worker 分支或 Worktree，也不会恢复已停止的 Task（`client.js:921-953`、`client.js:1176-1180`、`src/board.js:23-69`、`src/task-store.js:126-146`、`src/worker-stop.js`、`src/worker-control.js:5-20`）。
 
 「已取消」是明确的用户停止终态，不是 worker 回合失败：停止写入 `cancelled` 和 `cancelledAt`，没有失败原因，也不会自动恢复；worker 失败（`failed`）和交付阻塞（`delivery-blocked`、`merge-conflict`）由回合或交付事件写入并保留失败原因。
 

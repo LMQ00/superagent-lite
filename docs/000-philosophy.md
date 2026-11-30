@@ -6,8 +6,8 @@ Superagent 轻量版把项目工作拆成一条固定链路：用户输入先在
 
 | 原则 | 判定 |
 | --- | --- |
-| 每次输入一个路由决定 | Router Session 在回答前调用一次 `dispatch_worker` 或 `continue_worker`；只询问 worker 或任务状态时调用 `worker_status`，不派发工作。`dispatch_worker` 必须写明 `mode=change`（改项目文件）、`mode=report`（只查证并交回结论，可联网检索）、`mode=answer`（直接回答，不派 worker）、`mode=merge`（新 worker 合并已交付分支）或 `mode=remove`（直接删除 worker 分支和 worktree，不派 worker、不建 Task）。完成回合没有成功决定时，插件最多插入 2 次提醒（`src/turn-guard.js:63-127`、`src/worker-status.js`）。 |
-| Router 不直接做项目工作 | 文件修改、命令执行和仓库检查发生在 Worker Session。Router 只派发、追问或查询已派发任务的状态；用户授权合并时，它派发 merge worker：没有运行中的 merge worker 就新建，有就把请求追加给正在合并的那个，而不是续派原任务的 worker。唯一例外是用户明确要求的 `mode=remove`：Router 直接走已有的分支删除路径清理 worker 分支和干净 Worktree，不创建 Task 或 Worker、不写项目文件（`cordis.patch.yml:21-49`、`src/dispatch.js:88-141`、`src/dispatch.js:167-233`）。 |
+| 每次输入一个路由决定 | Router Session 在回答前调用一次 `dispatch_worker`、`continue_worker` 或 `stop_worker`；只询问 worker 或任务状态时调用 `worker_status`，不派发工作。`dispatch_worker` 必须写明 `mode=change`（改项目文件）、`mode=report`（只查证并交回结论，可联网检索）、`mode=answer`（直接回答，不派 worker）、`mode=merge`（新 worker 合并已交付分支）或 `mode=remove`（直接删除 worker 分支和 worktree，不派 worker、不建 Task）；`continue_worker` 和 `stop_worker` 是已有 worker 的管理工具，一个追加要求，一个直接终止当前执行。完成回合没有成功决定时，插件最多插入 2 次提醒（`src/turn-guard.js:63-127`、`src/worker-status.js`）。 |
+| Router 不直接做项目工作 | 文件修改、命令执行和仓库检查发生在 Worker Session。Router 只派发、追问、停止或查询已派发任务的状态；`stop_worker` 只中断该任务的 worker，不写项目文件、不删除分支或 Worktree。用户授权合并时，它派发 merge worker：没有运行中的 merge worker 就新建，有就把请求追加给正在合并的那个，而不是续派原任务的 worker。唯一例外是用户明确要求的 `mode=remove`：Router 直接走已有的分支删除路径清理 worker 分支和干净 Worktree，不创建 Task 或 Worker、不写项目文件（`cordis.patch.yml:21-49`、`src/dispatch.js:88-141`、`src/dispatch.js:167-233`）。 |
 | 一个 Task 固定一组关系 | 一个 Task 属于一个 Router Session、一个 Team、一个 Project 和一个 Worker Session。Team 与 Project 一经绑定不得改配（`src/task-store.js:74-79`、`src/task-store.js:167-188`）。 |
 | 改动只落在分配的工作区 | Git 项目的 change worker 除 `create_worktree`、只读的 `knowledge_query` / `knowledge_get` 和用于上报 BLOCKED 的 `message_router` 外的工具只有在工作目录等于分配的 Worktree 时才放行（`index.js:228-247`）；非 Git 项目直接以项目根为工作区，不建 Worktree。报告任务在项目 checkout 内使用检查工具，也可使用 checkout 之外的只读检索工具，结束前不得改变 checkout（`src/report-tool.js:28-33`）。 |
 | 交付对象是审查过的 HEAD；非 Git 项目是审查过的工作区 | Git 项目的合并与发送 PR 都要求 `review.approved === true` 且分支 HEAD 等于 `review.head`（`src/git-actions.js:170-181`）。非 Git 项目没有 commit，Review 记录工作区标识，审查通过即完成。Worker 的总结和面板状态都不构成交付许可。 |
@@ -17,7 +17,7 @@ Superagent 轻量版把项目工作拆成一条固定链路：用户输入先在
 
 ## 对功能的约束
 
-- **新工具落进已有阶段。** 派发、执行、审查、交付四段之外不加工具；`worker_status` 只读查询派发阶段产生的任务状态，不新增阶段。一个工具只做一段内的事。
+- **新工具落进已有阶段。** 派发、执行、审查、交付四段之外不加工具；`worker_status` 只读查询派发阶段产生的任务状态，`continue_worker` 和 `stop_worker` 只管理已派发的 worker（追加要求或终止当前执行），不新增阶段。一个工具只做一段内的事。
 - **同一状态只有一个写者。** 存储状态由任务生命周期代码写；面板状态在读取时由任务、分支和审查事实推导（`src/status.js:6-37`），没有第二套状态系统（`src/board.js:129-146`）。
 - **权限由代码判定。** 工具身份、任务归属、Worktree 路径、审查 HEAD、文件策略都在代码里检查，提示词只说明用法。
 - **项目与团队的关系写在 Task 记录里。** 不设全局团队配置。
