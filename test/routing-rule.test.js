@@ -29,6 +29,16 @@ test('the router persona states the new-work rule with both examples', async () 
   assert.match(persona, /changing how dispatch messages are shaped is a new task/)
 })
 
+test('management tools scope the decision to their task, not the whole input', () => {
+  for (const description of [followUp.description, stop.description]) {
+    assert.match(description, /It is this task's routing decision/)
+    assert.match(description, /do not also dispatch/)
+    assert.match(description, /the same work/)
+  }
+  assert.doesNotMatch(followUp.description, /It is this input's routing decision/)
+  assert.doesNotMatch(stop.description, /It is this input's routing decision/)
+})
+
 test('dispatch_worker sends overlapping work to its own worker instead of folding it in', () => {
   assert.match(dispatch.description, /files a running worker is changing/)
   assert.match(dispatch.description, /worktrees keep the edits separate/)
@@ -121,6 +131,6 @@ test('the router persona groups stop_worker with continue_worker as the worker m
   assert.match(persona, /continue_worker and stop_worker are the management tools for an existing worker/)
   assert.match(persona, /stop_worker directly ends its current execution and the panel then counts the task as failed/)
   assert.equal(stop.name, 'stop_worker')
-  assert.match(stop.description, /This input's routing decision|It is this input's routing decision/)
+  assert.match(stop.description, /It is this task's routing decision; do not also dispatch or continue the same work/)
   assert.match(stop.description, /directly ends the worker's current execution/)
 })

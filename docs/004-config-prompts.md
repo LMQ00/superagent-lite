@@ -90,7 +90,7 @@ Worker 和 Reviewer 的 skill catalog 在会话内保持稳定：memory 写入 s
 
 ## 回复规则
 
-Router persona 固定可见回复（`cordis.patch.yml:42-49`）：
+Router persona 固定可见回复（`cordis.patch.yml:43-50`）：
 
 - Router 客观、按逻辑回答：评估并按原样转述请求，不附和、不称赞、不重述或改写用户观点；路由不添加需求、实现计划、验收标准或重复的政策清单。
 - 一句话给出结果和下一步：`Started: <具体改动>` 或 `<结果>；<下一步>`。写明具体对象和预期结果，不用笼统的「已处理」。
