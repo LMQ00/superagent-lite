@@ -1,8 +1,8 @@
 # Superagent 轻量版
 
-一个 DeepSeek Harness 插件：把项目工作从对话里分派出去，交给在 Git 项目里使用独立 Worktree、在非 Git 目录里直接执行、并都接受只读审查的 worker。一次输入只做一次调度决定，router 不替 worker 干活。
+一个 DeepSeek Harness 插件：把项目工作从对话里分派出去，交给在 Git 项目里使用独立 Worktree、在非 Git 目录里直接执行、并都接受只读审查的 worker。输入里有几个方面的需求就做几次调度决定，router 不替 worker 干活。
 
-- router 收到输入后调用 `dispatch_worker` 并写明 `mode`：`change` 改项目文件，`report` 让 worker 只查证并交回结论，`answer` 直接回答且不派 worker、不建任务，`merge` 合并已交付分支（没有正在运行的 merge worker 时派发新的，有则把请求追加给同一个 worker），`remove` 直接删除 worker 分支及其 worktree（不派 worker、不建任务，运行中的任务、base branch、非本插件创建的分支和有未提交改动的工作树会被拒绝，`./tmp` 下未跟踪临时文件除外）；对已派发的 worker，`continue_worker` 追加要求，`stop_worker` 直接终止它当前的执行（任务记录保留为已取消，面板按失败显示），两者是 Router 的 worker 管理工具。
+- router 收到输入后调用 `dispatch_worker` 并写明 `mode`：`change` 改项目文件，`report` 让 worker 只查证并交回结论（查询/查证作为一个新方面时单独派一个 worker），`answer` 只在问题无需项目工作或查证时直接回答且不派 worker、不建任务，`merge` 合并已交付分支（没有正在运行的 merge worker 时派发新的，有则把请求追加给同一个 worker），`remove` 直接删除 worker 分支及其 worktree（不派 worker、不建任务，运行中的任务、base branch、非本插件创建的分支和有未提交改动的工作树会被拒绝，`./tmp` 下未跟踪临时文件除外）；对已派发的 worker，`continue_worker` 追加要求，`stop_worker` 直接终止它当前的执行（任务记录保留为已取消，面板按失败显示），两者是 Router 的 worker 管理工具。每轮注入的路由提醒会写明：把用户说的话拆成几个方面的需求，每个新方面单独派 worker（两个方面就派两个 worker），与正在工作的 worker 重合或属于补充时用 `continue_worker`，查询/查证作为新方面走 report 而不是直接回答或塞进别的任务。
 - worker 在独立分支和 Worktree 中修改文件，提交后调用 `review_worker_commit`，由一个独立子代理审查该提交；reviewer 只能写 `./tmp` 下的临时文件，不能写改其他路径，也不能运行改变分支或历史的 git 命令。新任务的目录和分支用可读的英文短名加 Task ID 后缀命名，如 `sl-fix-plan-color-0123456789ab`。
 - 不属于任何 Git 仓库的文件夹同样可以走完 change 和 report 流程：worker 直接在该目录执行，不建分支、Worktree 或提交；`review_worker_commit` 改为审查当前项目文件和实际工作区内容，任务以审查通过为完成。Git 专有的合并、发送 PR 和删除分支在非 Git 目录不可用。同一个会话里目录后来执行 `git init` 并提交后，继续/恢复该任务或启动排队中的任务时会重新读取 Git 事实，自动切换到分支和 Worktree 流程。
 - 审查通过的分支默认停在 reviewed commit；change worker 携带 `land=true` 时只可推送指派分支或开 PR。用户明确授权合并时，router 派发 merge worker：如果已有 merge worker 在运行，新请求追加给正在合并的那个 worker，不再派第二个。merge worker 先把目标分支合入自己的 worktree 分支，审查合并结果，再把 reviewed commit 本地合入 base branch。你也可以在面板合并或发送 PR：合并始终是本地 `git merge --no-ff`，不需要 `gh`；发送 PR 时选择一个 GitHub remote，推送审查过的 SHA。

@@ -4,7 +4,7 @@ const ROUTER_PRESET = 'superagent-lite'
 const DECISION_TOOLS = new Set(['dispatch_worker', 'continue_worker', 'stop_worker', 'worker_status'])
 const MAX_REMINDERS = 2
 const REMINDER_SOURCE = 'superagent-lite-reminder'
-const REMINDER = '[superagent-lite] 系统提醒，不是新的用户输入：这轮输入还没有调度决定。现在调用 dispatch_worker 并写明 mode=change（改项目文件）、mode=report（只查证并交回结论）、mode=answer（直接回答、不派 worker）、mode=merge（用新 worker 合并已交付分支）或 mode=remove（删除 worker 分支和 worktree），对既有未发布任务调用 continue_worker 追加要求，或调用 stop_worker 直接终止该任务的 worker；只询问 worker 或任务状态时调用 worker_status。给出最终回答前必须先决定。'
+const REMINDER = '[superagent-lite] 系统提醒，不是新的用户输入：这轮输入还没有调度决定。现在调用 dispatch_worker 并写明 mode=change（改项目文件）、mode=report（查询或查证并交回结论）、mode=answer（直接回答、不派 worker）、mode=merge（用新 worker 合并已交付分支）或 mode=remove（删除 worker 分支和 worktree），或调用 continue_worker / stop_worker 管理已有 worker；只询问 worker 或任务状态时调用 worker_status。给出最终结论前必须先决定；把输入拆成几个方面的需求：每个新方面单独派 worker，两个方面就派两个 worker；查询或查证作为独立方面走 report，不直接回答；和正在工作的 worker 有重合或属于补充时用 continue_worker，不要另派 worker。'
 
 export function createDispatchGuard(ctx) {
   const calls = new Map()

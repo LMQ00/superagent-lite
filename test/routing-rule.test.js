@@ -14,6 +14,7 @@ const stop = createStopTool({})
 test('both routing tools keep a different business goal out of continue_worker', () => {
   for (const description of [dispatch.description, followUp.description]) {
     assert.match(description, /same deliverable and goal/)
+    assert.match(description, /overlaps with/)
     assert.match(description, /just adds to or corrects it/)
     assert.match(description, /different business goal/)
     assert.match(description, /looks related/)
@@ -26,6 +27,16 @@ test('the router persona states the new-work rule with both examples', async () 
   assert.match(persona, /a different business goal is new work even if it looks related/)
   assert.match(persona, /another prompt-wording change continues that task/)
   assert.match(persona, /changing how dispatch messages are shaped is a new task/)
+})
+
+test('management tools scope the decision to their task, not the whole input', () => {
+  for (const description of [followUp.description, stop.description]) {
+    assert.match(description, /It is this task's routing decision/)
+    assert.match(description, /do not also dispatch/)
+    assert.match(description, /the same work/)
+  }
+  assert.doesNotMatch(followUp.description, /It is this input's routing decision/)
+  assert.doesNotMatch(stop.description, /It is this input's routing decision/)
 })
 
 test('dispatch_worker sends overlapping work to its own worker instead of folding it in', () => {
@@ -47,13 +58,14 @@ test('dispatch_worker makes answer, report, change, merge, and remove first-clas
   assert.deepEqual(dispatch.parameters.properties.mode.enum, ['change', 'report', 'answer', 'merge', 'remove'])
   assert.deepEqual(dispatch.parameters.required, ['mode'])
   assert.match(dispatch.description, /mode=change when the request needs project files changed/)
-  assert.match(dispatch.description, /report when answering requires a worker to inspect the repository/)
+  assert.match(dispatch.description, /mode=report for a query or investigation/)
   assert.match(dispatch.description, /search the web and read pages/)
-  assert.match(dispatch.parameters.properties.mode.description, /report: a worker verifies read-only, including web lookup/)
+  assert.match(dispatch.parameters.properties.mode.description, /report: a worker handles a query or investigation and verifies read-only, including web lookup/)
   assert.match(dispatch.description, /mode=answer when the input only asks something you can answer/)
+  assert.match(dispatch.description, /no worker, worktree, or task is created/)
+  assert.match(dispatch.parameters.properties.mode.description, /answer: answer directly without a worker or task when no project work or verification is needed/)
   assert.match(dispatch.description, /mode=merge when the user explicitly authorizes merging delivered worker branches/)
   assert.match(dispatch.description, /when a merge worker is already running for this project, dispatch appends the request to it instead of starting a second merge worker/)
-  assert.match(dispatch.description, /no worker, worktree, or task is created/)
   assert.match(dispatch.description, /Merge requests are new work/)
   assert.match(dispatch.description, /mode=remove only when the user explicitly asks to delete worker branches or worktrees/)
   assert.match(dispatch.description, /refuses the base branch, a running task, a branch this plugin did not create, and a worktree with uncommitted changes/)
@@ -63,11 +75,21 @@ test('dispatch_worker makes answer, report, change, merge, and remove first-clas
   assert.equal(dispatch.parameters.properties.reason, undefined)
 })
 
-test('the router persona names all five modes and defaults merges to a new worker', async () => {
+test('dispatch_worker parses the request into aspects and splits them into separate workers', () => {
+  assert.match(dispatch.description, /Parse the user's words into the distinct aspects of the request and route each one/)
+  assert.match(dispatch.description, /every new aspect gets its own dispatch_worker call and its own worker, so two aspects mean two workers/)
+  assert.match(dispatch.description, /send that aspect with continue_worker instead of starting another worker/)
+  assert.match(dispatch.description, /A query or investigation that needs work or verification is its own report task/)
+  assert.match(dispatch.description, /never fold one aspect into another worker's task/)
+  assert.match(dispatch.description, /use mode=answer only for an input that asks something the conversation or your knowledge already answers/)
+})
+
+test('the router persona names all five modes, splits tasks, and defaults merges to a new worker', async () => {
   const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  assert.match(persona, /Make one routing call per aspect of the input: dispatch_worker for each new aspect of the request—two aspects mean two workers—or for a direct answer when the whole input needs no worker/)
   assert.match(persona, /Set dispatch_worker mode by need: answer/)
-  assert.match(persona, /answer when the user only asks and the conversation already answers it/)
-  assert.match(persona, /report when the answer needs read-only repository inspection or commands/)
+  assert.match(persona, /answer when the input only asks something the conversation or your knowledge already answers/)
+  assert.match(persona, /report for a query or investigation that needs work or verification, including read-only repository inspection or commands/)
   assert.match(persona, /or a read-only web lookup/)
   assert.match(persona, /report workers may search the web and read pages/)
   assert.match(persona, /change when project files must change/)
@@ -78,6 +100,11 @@ test('the router persona names all five modes and defaults merges to a new worke
   assert.match(persona, /continue_worker land=true authorizes only pushing or a pull request, not merging/)
   assert.match(persona, /remove when the user explicitly asks to delete worker branches or worktrees/)
   assert.match(persona, /A remove request is its own routing call/)
+  assert.match(persona, /Parse the user's words into the distinct aspects of the request: each new aspect gets its own dispatch_worker call and its own worker, so two aspects mean two workers/)
+  assert.match(persona, /if an aspect overlaps with the task a working worker already owns, or just adds to or corrects it, send that aspect with continue_worker and start no second worker/)
+  assert.match(persona, /A query or investigation that needs work or verification is its own report task and must not be folded into another worker's task/)
+  assert.match(persona, /use mode=answer only when the whole input asks something the conversation or your knowledge already answers/)
+  assert.match(persona, /Continue a task only when it owns the same deliverable and goal and the input overlaps with it or just adds to or corrects it/)
 })
 
 test('worker_status names every router-visible task state and one optional task', () => {
@@ -93,7 +120,7 @@ test('worker_status names every router-visible task state and one optional task'
 
 test('the router persona routes status questions to worker_status and treats notices as background', async () => {
   const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
-  assert.match(persona, /or worker_status when the input only asks about worker or task state/)
+  assert.match(persona, /worker_status answers an input that only asks about worker or task state/)
   assert.match(persona, /Call worker_status when the input asks whether a task is queued, running, delivered, or cancelled/)
   assert.match(persona, /A task stopped from the panel or a queued worker that starts arrives as a background worker-status notice, not a new request/)
 })
@@ -104,6 +131,6 @@ test('the router persona groups stop_worker with continue_worker as the worker m
   assert.match(persona, /continue_worker and stop_worker are the management tools for an existing worker/)
   assert.match(persona, /stop_worker directly ends its current execution and the panel then counts the task as failed/)
   assert.equal(stop.name, 'stop_worker')
-  assert.match(stop.description, /This input's routing decision|It is this input's routing decision/)
+  assert.match(stop.description, /It is this task's routing decision; do not also dispatch or continue the same work/)
   assert.match(stop.description, /directly ends the worker's current execution/)
 })
