@@ -1,6 +1,7 @@
 import { taskForSession, updateTask } from './task-store.js'
 import { runCommand } from './process.js'
 import { imageBlocks, imagesParameter } from './message-images.js'
+import { isUntrackedTmpChange } from './tmp-write.js'
 
 export const reportToolName = 'report_task'
 
@@ -29,7 +30,7 @@ export function createReportTool(ctx, agent, taskId, admit, onReported) {
         const head = await runCommand(ctx, ['rev-parse', '--verify', 'HEAD^{commit}'], task.projectRoot, exec.signal)
         if (head !== task.baseCommit) throw new Error('Report-only tasks must not commit or move HEAD')
         const dirty = await runCommand(ctx, ['status', '--porcelain', '--untracked-files=all'], task.projectRoot, exec.signal)
-        if (dirty.split('\n').some(line => line && line !== '?? .agents/worktrees/.gitignore')) {
+        if (dirty.split('\n').some(line => line && line !== '?? .agents/worktrees/.gitignore' && !isUntrackedTmpChange(line))) {
           throw new Error('Report-only tasks must leave the project checkout unchanged')
         }
       }

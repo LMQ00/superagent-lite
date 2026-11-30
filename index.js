@@ -12,6 +12,7 @@ import { createGitManager } from './src/git-actions.js'
 import { createDispatchGuard } from './src/turn-guard.js'
 import { createMessageRouterTool } from './src/message-router.js'
 import { createReportTool } from './src/report-tool.js'
+import { isTmpWrite } from './src/tmp-write.js'
 import { createSettingsPanelHandler } from './src/settings-panel.js'
 import { createMemoryPanelHandler } from './src/memory-panel.js'
 import { createBranchesPanelHandler } from './src/branches-panel.js'
@@ -240,7 +241,8 @@ export async function apply(ctx) {
         }
         if (name === 'report_task' || externalReadTools.has(name) ||
             (inspectingProject() && inspectionTools.has(name))) return
-        return 'Report-only tasks inspect the checkout and external sources read-only and end with report_task.'
+        if ((name === 'write' || name === 'edit') && isTmpWrite(task.projectRoot, input?.file_path)) return
+        return 'Report-only tasks inspect the checkout and external sources read-only, may write only under ./tmp, and end with report_task.'
       }
       if (name !== 'create_worktree' && !preWorktreeTools.has(name) && !inCheckout()) {
         return 'Create the assigned project worktree before using any other tool.'

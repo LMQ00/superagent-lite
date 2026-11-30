@@ -20,7 +20,7 @@ beforeEach(async () => {
 
 async function taskFixture(id, status = 'running') {
   await createTask({
-    id, title: 'Task', teamId: 'team', task: 'Do the work.', parentSessionId: 'router',
+    id, title: 'Task', task: 'Do the work.', parentSessionId: 'router',
     projectRoot: home, baseCommit: 'abc', baseBranch: 'main', workerSessionId: 'worker',
     status, createdAt: new Date().toISOString(),
   })
@@ -107,14 +107,16 @@ test('a finished task has no current execution to stop', async () => {
   assert.equal((await readTask(id)).status, 'review-required')
 })
 
-test('stop_worker refuses a task owned by another project of this router Session', async () => {
-  const { ctx } = context()
+test('stop_worker manages a task in another project of this router Session', async () => {
+  const { ctx, interrupted } = context()
   const id = 'a100000000000005'
   await taskFixture(id)
   const other = join(home, '..', 'stop-tool-other-project')
   const tool = createStopTool({ ...ctx, workingDirectory: { get: () => other } })
-  await assert.rejects(tool.execute({ taskId: id }, exec), /does not belong to this router Session and project/)
-  assert.equal((await readTask(id)).status, 'running')
+  const text = await tool.execute({ taskId: id }, exec)
+  assert.match(text, /task is cancelled/)
+  assert.equal((await readTask(id)).status, 'cancelled')
+  assert.deepEqual(interrupted, [{ id: 'worker', authority: { kind: 'user' } }])
 })
 
 test('stop_worker refuses another router Session and a malformed task ID', async () => {
@@ -124,7 +126,7 @@ test('stop_worker refuses another router Session and a malformed task ID', async
   const tool = createStopTool(ctx)
   await assert.rejects(
     tool.execute({ taskId: id }, { agent: { id: 'another-router', session: { id: 'another-router' } } }),
-    /does not belong to this router Session and project/,
+    /does not belong to this router Session/,
   )
   await assert.rejects(tool.execute({ taskId: 'not-a-task-id' }, exec), /16-character lowercase hexadecimal task ID/)
   await assert.rejects(tool.execute({}, exec), /16-character lowercase hexadecimal task ID/)

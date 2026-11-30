@@ -67,7 +67,6 @@ test('merge and review tools appear before the worktree and refuse the call expl
   await createTask({
     id: taskId,
     title: 'Merge delivered branches',
-    teamId: 'team-visibility',
     task: 'Merge the delivered branches.',
     mode: 'merge',
     land: true,

@@ -53,7 +53,6 @@ async function taskFor(id, facts, branches) {
   await createTask({
     id,
     title: 'Merge delivered branches',
-    teamId: `team-${id}`,
     task: `Merge ${branches.join(', ')}`,
     mode: 'merge',
     land: true,
@@ -89,6 +88,20 @@ test('a merge worker merges only a recorded target into its assigned worktree br
   await assert.rejects(
     tool.execute({ branch: 'main' }, { agent, signal: new AbortController().signal }),
     /recorded in this task/,
+  )
+})
+
+test('an untracked tmp scratch file does not block a merge', async () => {
+  const facts = await fixture('tmp-scratch')
+  const target = 'sl-target-tmp-scratch'
+  git(facts.repo, ['branch', target])
+  await mkdir(join(facts.worktree, 'tmp'), { recursive: true })
+  await writeFile(join(facts.worktree, 'tmp', 'review.txt'), 'scratch\n')
+  const { id, agent } = await taskFor('1000000000000004', facts, [target])
+  const tool = createMergeTool(ctx, agent, id)
+  assert.match(
+    await tool.execute({ branch: target }, { agent, signal: new AbortController().signal }),
+    /already contained/,
   )
 })
 

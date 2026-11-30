@@ -175,7 +175,7 @@ test('dispatch gives new workers the configured model and queues tasks beyond th
   })
 
   const first = await dispatch.execute({
-    mode: 'change', title: 'First', teamId: 'team-queue', task: 'First change', worktreeName: 'first-worker',
+    mode: 'change', title: 'First', project: repo, task: 'First change', worktreeName: 'first-worker',
   }, exec('first'))
   assert.equal(first.status, 'starting')
   assert.equal(activations.length, 1)
@@ -184,7 +184,7 @@ test('dispatch gives new workers the configured model and queues tasks beyond th
   })
 
   const second = await dispatch.execute({
-    mode: 'change', title: 'Second', teamId: 'team-queue', task: 'Second change', worktreeName: 'second-worker',
+    mode: 'change', title: 'Second', project: repo, task: 'Second change', worktreeName: 'second-worker',
   }, exec('second'))
   assert.equal(second.status, 'queued')
   assert.equal((await readTask(second.taskId)).status, 'queued')
@@ -199,7 +199,7 @@ test('dispatch gives new workers the configured model and queues tasks beyond th
   })
 
   const third = await dispatch.execute({
-    mode: 'change', title: 'Third', teamId: 'team-queue', task: 'Third change', worktreeName: 'third-worker',
+    mode: 'change', title: 'Third', project: repo, task: 'Third change', worktreeName: 'third-worker',
   }, exec('third'))
   assert.equal(third.status, 'queued')
   assert.equal((await stopTask(third.taskId)).task.status, 'cancelled')
@@ -214,7 +214,7 @@ test('a blank worker model needs no override and reviews consume no extra slot',
   const ctx = dispatchContext(repo, activations)
   await saveWorkerSettings({ workerModel: null, maxWorkers: 2 })
   const dispatched = await createDispatchTool(ctx).execute({
-    mode: 'report', title: 'Inspect', teamId: 'team-blank', task: 'Inspect the repository',
+    mode: 'report', title: 'Inspect', project: repo, task: 'Inspect the repository',
   }, exec('blank'))
   assert.equal(dispatched.status, 'starting')
   assert.equal(activations[0].agentOptions, undefined)

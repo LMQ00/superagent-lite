@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import { taskForSession, updateTask } from './task-store.js'
 import { setLandingWorktree } from './landing.js'
 
@@ -15,9 +16,8 @@ export function createWorktreeTool(ctx, agent, taskId, releaseGuard) {
           branch: { type: 'string' },
           baseCommit: { type: 'string' },
           projectRoot: { type: 'string' },
-          teamId: { type: 'string' },
         },
-        required: ['path', 'branch', 'baseCommit', 'projectRoot', 'teamId'],
+        required: ['path', 'branch', 'baseCommit', 'projectRoot'],
       },
       render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
     },
@@ -35,15 +35,15 @@ export function createWorktreeTool(ctx, agent, taskId, releaseGuard) {
           branch: task.worktree.branch,
           baseCommit: task.worktree.baseCommit,
           projectRoot: task.worktree.repositoryRoot,
-          teamId: task.teamId,
         }
       }
 
-      // Tasks recorded before readable names were added keep their old name when a worktree is first created.
-      const team = task.teamId.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'project'
+      // Tasks recorded before readable names were added fall back to the
+      // project directory name when their worktree is first created.
+      const project = basename(task.projectRoot).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'project'
       const name = task.worktreeName
         ? `sl-${task.worktreeName}-${taskId.slice(0, 12)}`
-        : `sl-${team}-${taskId}`
+        : `sl-${project}-${taskId}`
       const worktree = await ctx.worktrees.create(agent, { name, from: task.baseCommit }, exec.signal)
       try {
         const saved = {
@@ -61,7 +61,6 @@ export function createWorktreeTool(ctx, agent, taskId, releaseGuard) {
           branch: saved.branch,
           baseCommit: saved.baseCommit,
           projectRoot: saved.repositoryRoot,
-          teamId: task.teamId,
         }
       } catch (error) {
         throw new Error(`Worktree created at ${worktree.path}, but task metadata could not be saved: ${error instanceof Error ? error.message : String(error)}`)

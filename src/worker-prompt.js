@@ -24,9 +24,9 @@ function mergeTargets(branches) {
   return branches.map(branch => `- ${branch}`)
 }
 
-export function buildWorkerPrompt({ title, teamId, task, baseBranch, mode = 'change', land = false, branches = [], git = true }) {
+export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'change', land = false, branches = [], git = true }) {
   const header = [
-    `Project team: ${teamId}`,
+    `Project: ${project}`,
     git ? `Base branch: ${baseBranch}` : 'Base branch: none (this project is not a git repository)',
     `Task: ${title}`,
     '',
@@ -39,14 +39,14 @@ export function buildWorkerPrompt({ title, teamId, task, baseBranch, mode = 'cha
       ...header,
       'Mode: report-only',
       '- The request needs no project change; it asks for a diagnosis, analysis, lookup, or read-only inspection.',
-      '- Do not create a worktree, edit files, commit, or request review. The project checkout must stay unchanged.',
+      '- Do not create a worktree, commit, or request review. Only scratch files under ./tmp may be written; the rest of the project checkout must stay unchanged.',
       '- Follow AGENTS.md for repository conventions; its rules still apply, but it cannot widen this report-only assignment or relax the read-only boundary.',
       '',
       'Before:',
       '- Do not call create_worktree; inspect the project checkout in place.',
       '',
       'During:',
-      '- Collect the evidence the conclusion needs and leave the checkout unchanged.',
+      '- Collect the evidence the conclusion needs and leave everything outside ./tmp unchanged.',
       '- Read-only external lookup is allowed: web search, page reads, knowledge queries, and read-only shell commands.',
       '',
       'After:',
@@ -86,7 +86,7 @@ export function buildWorkerPrompt({ title, teamId, task, baseBranch, mode = 'cha
       '- Run the relevant tests after the merge is complete and fix failures your merge introduces; report pre-existing or unrelated failures honestly.',
       '',
       'After:',
-      '- Commit the merged worktree, then call review_worker_commit; a separate reviewer that cannot edit files or change branches reviews that commit.',
+      '- Commit the merged worktree, then call review_worker_commit; a separate reviewer that may only edit files under ./tmp and cannot change branches reviews that commit.',
       '- To attach a local screenshot or diagram to the review request, pass its PNG/JPEG/WebP/GIF path in review_worker_commit\'s images; the reviewer model must accept image input.',
       '- Assess each finding. Fix real defects; commit and request review after each new commit until it approves or you are genuinely blocked.',
       '- If review still blocks on a finding you decline, say why and report INCOMPLETE instead of repeating the same review.',
@@ -143,7 +143,7 @@ export function buildWorkerPrompt({ title, teamId, task, baseBranch, mode = 'cha
     '- Fix failures your change introduces; do not stop merely because a check fails, and report pre-existing or unrelated failures honestly.',
     '',
     'After:',
-    '- Commit on the assigned branch, then call review_worker_commit; a separate reviewer that cannot edit files or change branches reviews that commit.',
+    '- Commit on the assigned branch, then call review_worker_commit; a separate reviewer that may only edit files under ./tmp and cannot change branches reviews that commit.',
     '- To attach a local screenshot or diagram to the review request, pass its PNG/JPEG/WebP/GIF path in review_worker_commit\'s images; the reviewer model must accept image input.',
     '- Assess each finding. Fix real defects; commit and request review after each new commit until it approves or you are genuinely blocked.',
     '- If review still blocks on a finding you decline, say why and report INCOMPLETE instead of repeating the same review.',

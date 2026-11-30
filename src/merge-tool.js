@@ -1,5 +1,6 @@
 import { readTask } from './task-store.js'
 import { runCommand } from './process.js'
+import { isUntrackedTmpChange } from './tmp-write.js'
 
 const BRANCH_NAME = /^[A-Za-z0-9._/-]{1,200}$/
 
@@ -39,7 +40,8 @@ export function createMergeTool(ctx, agent, taskId) {
       if (checkedOut !== current) {
         throw new Error('Worker is no longer on its assigned worktree branch')
       }
-      if (await runCommand(ctx, ['status', '--porcelain', '--untracked-files=all'], path, exec.signal)) {
+      const dirty = await runCommand(ctx, ['status', '--porcelain', '--untracked-files=all'], path, exec.signal)
+      if (dirty.split('\n').some(line => line && !isUntrackedTmpChange(line))) {
         throw new Error('Commit or remove uncommitted changes before merging another branch')
       }
       if (await runCommand(ctx, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'], path, exec.signal).catch(() => undefined)) {

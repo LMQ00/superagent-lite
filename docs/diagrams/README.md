@@ -4,7 +4,7 @@ Raw reference diagrams supplied by the user, kept in order. The numbered documen
 
 | No. | File | Content |
 | --- | --- | --- |
-| 001 | [Terms and main flow](001-terms-and-flow.md) | Router, worker and team terminology; question/task flow; business panel and worker freeze |
+| 001 | [Terms and main flow](001-terms-and-flow.md) | Router, worker and project terminology; question/task flow; business panel and worker freeze |
 | 002 | [Preset flow](002-preset-flow.md) | The DSH preset: router decides question or task, worker runs in a new conversation |
 | 003 | [Memory system](003-memory-system.md) | Global and project memory, skills, the knowledge base, the memory role and the raw archive |
 

@@ -3,6 +3,7 @@ import { clearHelperExpectation, expectHelper, takeHelperEvidence } from './help
 import { setLandingReview } from './landing.js'
 import { memoryPromptForProject } from './memory.js'
 import { createReviewScope } from './review-scope.js'
+import { isUntrackedTmpChange, ensureTmpFolder } from './tmp-write.js'
 import { runCommand } from './process.js'
 import { imageBlocks, imagesParameter } from './message-images.js'
 import { startActivation } from './subagent-start.js'
@@ -50,7 +51,8 @@ export async function worktreeHead(ctx, task, signal) {
       await runCommand(ctx, ['symbolic-ref', '--quiet', 'HEAD'], path, signal) !== `refs/heads/${branch}`) {
     throw new Error('Worker is no longer on its assigned worktree branch')
   }
-  if (await runCommand(ctx, ['status', '--porcelain', '--untracked-files=all'], path, signal)) {
+  const dirty = await runCommand(ctx, ['status', '--porcelain', '--untracked-files=all'], path, signal)
+  if (dirty.split('\n').some(line => line && !isUntrackedTmpChange(line))) {
     throw new Error('Commit or remove uncommitted changes before requesting review')
   }
   return runCommand(ctx, ['rev-parse', '--verify', 'HEAD^{commit}'], path, signal)
@@ -58,7 +60,7 @@ export async function worktreeHead(ctx, task, signal) {
 
 function reviewPrompt({ task, followUps, baseCommit, head, worktree, memory }) {
   return `Review the committed change against the requirements.
-The diff is not included. Inspect it yourself: run \`git diff ${baseCommit}..${head}\` (or \`git show ${head}\`) and read the changed files you rely on before deciding. You may read any file, run commands and tests, and use the rest of your tools as you see fit. The only limits are that the file write/edit tools are unavailable and that git commands changing branches or history (commit, merge, rebase, and the like) are refused. A verdict returned without inspecting the change is rejected.
+The diff is not included. Inspect it yourself: run \`git diff ${baseCommit}..${head}\` (or \`git show ${head}\`) and read the changed files you rely on before deciding. You may read any file, run commands and tests, and use the rest of your tools as you see fit. The only limits are that file write/edit tools may only write files under ./tmp and that git commands changing branches or history (commit, merge, rebase, and the like) are refused. A verdict returned without inspecting the change is rejected.
 The change under review is commits ${baseCommit}..${head} in the worktree at ${worktree}; use that as the subject even when you look elsewhere.
 Direction:
 - Judge whether the committed change satisfies the requirements. Uncommitted local changes and assumptions about the repository are not part of the change.
@@ -73,7 +75,7 @@ ${memory ? `${memory}\n` : ''}${JSON.stringify({ requirements: task.task, follow
 
 function workspaceReviewPrompt({ task, followUps, projectRoot, memory }) {
   return `Review the current project change against the requirements.
-This project is not a git repository, so there is no commit and no diff. Inspect the current project files yourself: read the files that implement the change and run commands and tests as you see fit. You may read any file and use the rest of your tools, with two limits: the file write/edit tools are unavailable, and commands that create or change version-control state are refused. A verdict returned without inspecting the project files is rejected.
+This project is not a git repository, so there is no commit and no diff. Inspect the current project files yourself: read the files that implement the change and run commands and tests as you see fit. You may read any file and use the rest of your tools, with two limits: file write/edit tools may only write files under ./tmp, and commands that create or change version-control state are refused. A verdict returned without inspecting the project files is rejected.
 The change under review is the current content of the project folder at ${projectRoot}; use that as the subject even when you look elsewhere.
 Direction:
 - Judge whether the current project content satisfies the requirements. The working tree is the change: there is no commit list and no base revision.
@@ -115,6 +117,11 @@ export async function runReview(ctx, agent, task, signal, images = []) {
     scope = createReviewScope({ worktree: root, workspace: true })
   }
   expectHelper(agent.session.id, scope, 'review', { projectRoot: task.projectRoot })
+  try {
+    await ensureTmpFolder(root)
+  } catch (error) {
+    ctx.logger?.warn(`superagent-lite review tmp folder: ${error instanceof Error ? error.message : String(error)}`)
+  }
   const memory = await memoryPromptForProject(task.projectRoot).catch(() => '')
   let activation
   try {

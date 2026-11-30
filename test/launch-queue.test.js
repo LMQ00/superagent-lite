@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { after, beforeEach } from 'node:test'
@@ -74,7 +74,6 @@ function task({ status = 'queued', updatedAt = new Date().toISOString(), parentS
   return {
     id: suffix,
     title: `Task ${suffix}`,
-    teamId: 'team',
     task: 'Do the work',
     mode: 'change',
     parentSessionId,
@@ -112,6 +111,18 @@ test('a stale starting or resuming task without a worker no longer reserves a sl
     { status: 'running', workerSessionId: 'live-worker' },
     { status: 'running', workerSessionId: 'dead-running' },
   ], now), 3)
+})
+
+test('starting a worker creates the project tmp folder', async () => {
+  const project = join(home, 'tmp-project')
+  await mkdir(project)
+  const queued = task({ status: 'queued', mode: 'report', git: false, projectRoot: project })
+  assert.equal(await createTask(queued), true)
+
+  await pumpWorkers(context([]))
+
+  assert.equal((await readTask(queued.id)).status, 'starting')
+  assert.equal((await stat(join(project, 'tmp'))).isDirectory(), true)
 })
 
 test('pumping reclaims a stuck resuming task and gives its slot to the queue', async () => {
@@ -193,7 +204,7 @@ test('a stale running record with a reviewed matching HEAD lands in awaiting-mer
   const fixture = await reviewableFixture('reviewed-zombie')
   const stale = task({
     status: 'running', updatedAt: staleAt(), title: 'Reviewed zombie',
-    projectRoot: fixture.repo, teamId: 'git-team', baseCommit: fixture.baseCommit,
+    projectRoot: fixture.repo, baseCommit: fixture.baseCommit,
     worktree: { path: fixture.worktree, branch: fixture.branch },
     review: { approved: true, head: fixture.head },
   })
@@ -212,7 +223,7 @@ test('a stale running record whose worktree HEAD moved past the review is failed
   const fixture = await reviewableFixture('moved-zombie')
   const stale = task({
     status: 'running', updatedAt: staleAt(), title: 'Moved zombie',
-    projectRoot: fixture.repo, teamId: 'git-team', baseCommit: fixture.baseCommit,
+    projectRoot: fixture.repo, baseCommit: fixture.baseCommit,
     worktree: { path: fixture.worktree, branch: fixture.branch },
     review: { approved: true, head: fixture.head },
   })
@@ -232,7 +243,7 @@ test('a stale running record whose worker branch is gone is failed', async () =>
   const fixture = await reviewableFixture('missing-branch-zombie')
   const stale = task({
     status: 'running', updatedAt: staleAt(), title: 'Missing branch zombie',
-    projectRoot: fixture.repo, teamId: 'git-team', baseCommit: fixture.baseCommit,
+    projectRoot: fixture.repo, baseCommit: fixture.baseCommit,
     worktree: { path: fixture.worktree, branch: fixture.branch },
     review: { approved: true, head: fixture.head },
   })

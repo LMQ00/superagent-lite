@@ -76,7 +76,6 @@ async function runningTask(id, changes = {}) {
   await createTask({
     id,
     title: 'Image task',
-    teamId: `team-${id}`,
     task: 'Attach an image.',
     mode: 'change',
     git: false,
@@ -159,11 +158,12 @@ test('image path validation rejects non-string, empty, and overlong entries', ()
 
 test('dispatch validation accepts image paths and refuses them without a worker message', () => {
   const args = {
-    mode: 'change', worktreeName: 'change-notes', teamId: 'team', title: 't', task: 'do it',
+    mode: 'change', worktreeName: 'change-notes', project: home, title: 't', task: 'do it',
   }
   assert.deepEqual(validateDispatchArguments({ ...args, images: ['shot.png'] }).images, ['shot.png'])
   assert.equal('images' in validateDispatchArguments(args), false)
   assert.throws(() => validateDispatchArguments({ mode: 'answer', images: ['shot.png'] }), /mode=answer/)
+  assert.throws(() => validateDispatchArguments({ mode: 'remove', images: ['shot.png'], branches: ['sl-branch'] }), /mode=remove/)
 })
 
 test('message_router delivers the report text followed by its images', async () => {

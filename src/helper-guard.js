@@ -1,3 +1,5 @@
+import { isTmpWrite } from './tmp-write.js'
+
 const pending = new Map()
 const helpers = new Map()
 const claimed = new Map()
@@ -22,7 +24,8 @@ const READ_ONLY_TOOLS = new Set([
 const SHELL_TOOLS = ['bash', 'pwsh']
 
 // A reviewer inherits the worker composition. Its only tool limits are the file
-// write/edit tools; everything else it needs to inspect the change stays open.
+// write/edit tools outside ./tmp; everything else it needs to inspect the change
+// stays open.
 const WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor'])
 
 export function expectHelper(parentSessionId, reviewScope, kind = reviewScope ? 'review' : 'memory', context = {}) {
@@ -113,13 +116,14 @@ export function registerReadOnlyGuard(agent) {
 }
 
 // A reviewer may inspect the repository and run commands as it sees fit. The
-// only limits are file write/edit tools and git commands that move branches or
-// history; the change evidence recorded here gates the verdict. The global
-// knowledge base stays read-only for reviewers.
+// only limits are file write/edit tools outside ./tmp and git commands that move
+// branches or history; the change evidence recorded here gates the verdict. The
+// global knowledge base stays read-only for reviewers.
 export function registerReviewGuard(agent, reviewScope) {
   agent.ctx.tools.guard(({ name, arguments: input }) => {
     if (WRITE_TOOLS.has(name)) {
-      return `Reviewers may not use the "${name}" tool.`
+      if ((name === 'write' || name === 'edit') && isTmpWrite(reviewScope.worktree, input?.file_path)) return undefined
+      return `Reviewers may only write files under ./tmp; the "${name}" tool is unavailable here.`
     }
     if (name === 'knowledge_write') {
       return 'Only the memory role may write knowledge.'
