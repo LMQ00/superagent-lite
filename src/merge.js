@@ -15,12 +15,14 @@ export function parseStatusV2(output) {
   let branch
   let dirty = false
   for (const line of output.split('\n')) {
-    if (line.startsWith('# branch.oid ')) {
-      const value = line.slice('# branch.oid '.length).trim()
-      if (/^[0-9a-f]{40,64}$/i.test(value)) head = value
-    } else if (line.startsWith('# branch.head ')) {
-      const value = line.slice('# branch.head '.length).trim()
-      if (value && value !== '(detached)') branch = value
+    if (line.startsWith('# ')) {
+      if (line.startsWith('# branch.oid ')) {
+        const value = line.slice('# branch.oid '.length).trim()
+        if (/^[0-9a-f]{40,64}$/i.test(value)) head = value
+      } else if (line.startsWith('# branch.head ')) {
+        const value = line.slice('# branch.head '.length).trim()
+        if (value && value !== '(detached)') branch = value
+      }
     } else if (line && line !== '? .agents/worktrees/.gitignore') {
       dirty = true
     }

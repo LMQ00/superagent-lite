@@ -204,6 +204,23 @@ test('reading the task list uses one status read per Worktree', async () => {
   assert.deepEqual(calls.filter(([cwd]) => cwd === facts.worktree).map(([, command]) => command), ['status'])
 })
 
+test('a clean checkout and Worktree that track upstream branches are not dirty', async () => {
+  const facts = await setupRepo()
+  await git(['config', 'branch.main.remote', 'origin'], facts.repo)
+  await git(['config', 'branch.main.merge', 'refs/heads/main'], facts.repo)
+  await git(['update-ref', 'refs/remotes/origin/main', facts.baseCommit], facts.repo)
+  await git(['config', 'branch.sl-feature.remote', 'origin'], facts.repo)
+  await git(['config', 'branch.sl-feature.merge', 'refs/heads/sl-feature'], facts.repo)
+  await git(['update-ref', 'refs/remotes/origin/sl-feature', facts.workerHead], facts.repo)
+  const status = await git(['status', '--porcelain=v2', '--branch', '--untracked-files=all'], facts.repo)
+  assert.match(status, /# branch\.upstream origin\/main/)
+  const record = recordFor(facts)
+  const view = (await managerFor(taskStore([record])).list([record], signal)).get(taskId)
+  assert.equal(view.git.uncommitted, false)
+  assert.equal(view.git.canMerge, true)
+  assert.equal(view.git.mergeReason, undefined)
+})
+
 test('a reviewed current head is unmerged with merge and publish actions', async () => {
   const facts = await setupRepo()
   const record = recordFor(facts)
