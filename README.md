@@ -3,10 +3,10 @@
 一个 DeepSeek Harness 插件：把项目工作从对话里分派出去，交给在 Git 项目里使用独立 Worktree、在非 Git 目录里直接执行、并都接受只读审查的 worker。一次输入只做一次调度决定，router 不替 worker 干活。
 
 - router 收到输入后调用 `dispatch_worker` 并写明 `mode`：`change` 改项目文件，`report` 让 worker 只查证并交回结论，`answer` 直接回答且不派 worker、不建任务，`merge` 合并已交付分支（没有正在运行的 merge worker 时派发新的，有则把请求追加给同一个 worker），`remove` 直接删除 worker 分支及其 worktree（不派 worker、不建任务，运行中的任务、base branch、非本插件创建的分支和有未提交改动的工作树会被拒绝）；对已派发的 worker，`continue_worker` 追加要求，`stop_worker` 直接终止它当前的执行（任务记录保留为已取消，面板按失败显示），两者是 Router 的 worker 管理工具。
-- worker 在独立分支和 Worktree 中修改文件，提交后调用 `review_worker_commit`，由一个独立子代理审查该提交；reviewer 不能使用写改文件的工具，也不能运行改变分支或历史的 git 命令。新任务的目录和分支用可读的英文短名加 Task ID 后缀命名，如 `sl-fix-plan-color-0123456789ab`。
+- worker 在独立分支和 Worktree 中修改文件，提交后调用 `review_worker_commit`，由一个独立子代理审查该提交；reviewer 只能写 `./tmp` 下的临时文件，不能写改其他路径，也不能运行改变分支或历史的 git 命令。新任务的目录和分支用可读的英文短名加 Task ID 后缀命名，如 `sl-fix-plan-color-0123456789ab`。
 - 不属于任何 Git 仓库的文件夹同样可以走完 change 和 report 流程：worker 直接在该目录执行，不建分支、Worktree 或提交；`review_worker_commit` 改为审查当前项目文件和实际工作区内容，任务以审查通过为完成。Git 专有的合并、发送 PR 和删除分支在非 Git 目录不可用。同一个会话里目录后来执行 `git init` 并提交后，继续/恢复该任务或启动排队中的任务时会重新读取 Git 事实，自动切换到分支和 Worktree 流程。
 - 审查通过的分支默认停在 reviewed commit；change worker 携带 `land=true` 时只可推送指派分支或开 PR。用户明确授权合并时，router 派发 merge worker：如果已有 merge worker 在运行，新请求追加给正在合并的那个 worker，不再派第二个。merge worker 先把目标分支合入自己的 worktree 分支，审查合并结果，再把 reviewed commit 本地合入 base branch。你也可以在面板合并或发送 PR：合并始终是本地 `git merge --no-ff`，不需要 `gh`；发送 PR 时选择一个 GitHub remote，推送审查过的 SHA。
-- 只读的诊断、分析、查找走 `mode=report`：不建分支、不提交、不审查，worker 可在项目 checkout 里只读检查，也可用网页搜索、网页读取和知识库查询做资料调研，最后用 `report_task` 把结论和证据交回 router；worker 仍按仓库 `AGENTS.md` 的约定执行，但该约定不能扩大只读任务的授权。
+- 只读的诊断、分析、查找走 `mode=report`：不建分支、不提交、不审查，worker 可在项目 checkout 里只读检查，只允许在 `./tmp` 下写临时文件，也可用网页搜索、网页读取和知识库查询做资料调研，最后用 `report_task` 把结论和证据交回 router；worker 仍按仓库 `AGENTS.md` 的约定执行，但该约定不能扩大只读任务的授权。
 - 想知道某个任务是排队中、运行中、已交付、已取消还是失败，直接问 router；它用 `worker_status` 查询本会话在当前项目派发的任务，不重新派工。任务被停止、排队中的 worker 开始执行时，router 会收到后台状态通知。
 
 ## 安装
@@ -47,7 +47,7 @@ npm i @lmq00/superagent-lite
 - 既有的 `superagent-project-memory` 和 `superagent-shared-memory` 继续可用：它们按旧名字读取，下一次 memory 写入时会补上 `author: memory`。其他按内容命名的新 skill 各自独立并存。
 - 记忆写入的 skill 只对之后新派发的 Worker 和 Reviewer 生效。已运行或已结束的 Worker/Reviewer 会话保留自己启动时的 skill catalog，不会因为 memory 写入而收到 catalog 变更提醒并继续行动。归属按 skill 文件里的作者判断：新增、修改或删除的 skill 全部带 `author: memory` 时，这次 catalog 变化不注入已有会话；判定只看会话（agent）和 skill 作者，与任务状态无关，running、报告 BLOCKED、resuming、awaiting-merge 的会话都不注入。作者缺失的 skill 按普通 skill 处理，变化照常发布。
 - 知识库分全局和项目两层，内容都不注入角色上下文。全局知识库存可复用、广泛适用的知识，保存在 `~/.dsh/superagent-lite/memory/knowledge.json`；项目知识库按项目根隔离，保存在 `~/.dsh/superagent-lite/memory/knowledge/<sha256(项目根)>.json`。`knowledge_query` 和 `knowledge_get` 是应用级工具，所有角色（Router、Worker、Reviewer、memory，以及不使用本插件的预设）都能用：`knowledge_query` 按角色当前所属项目解析项目知识库，再与全局知识库合并查询；英文按单词、中文按相邻两字切分，多词查询按命中的关键词数量排序，单个关键词仍按子串匹配以兼容旧查询，结果带 `#global:<id>` / `#project:<id>` 限定编号和匹配关键词前后的上下文片段；`knowledge_get` 按限定编号读取完整条目。工具说明写明两个作用域并引导模型先查询。只有 memory 角色能用 `knowledge_write`，新增、纠正或删除时必须指定 `scope=global|project`，项目作用域按当前项目解析；安装 owner 也可以在面板里删除单条知识，删除后查询不再返回该条目。
-- 每个 change 任务收尾时，`message_router` 发送最终报告后会触发一次 memory 角色。memory 不再收到整段对话：触发消息只给会话记录的可读路径和任务、角色、分支等元信息，项目 skill 已用数量与 10 个上限，以及每条 skill 的名称和作者（`author: memory` 或 `none`）；不写路径、description 或正文，不给 skill 根目录。skill 的 description 仍由会话里的 catalog 提供，memory 需要完整内容时按名调用 `skill` 工具（`src/memory.js:219-252`、`src/helper-guard.js:5-20`）。项目 skill 达到 10 个时，提示词要求复用已有 memory 管理的项目 skill 名字，不新增第 11 个。memory 自己用 `read` / `grep` 按需读取会话记录后返回需要更新的记忆字段；插件只写回发生变化的字段和 skill。没有可复用的结论就不写，也不把写入条数当指标；记忆写入遵守「宁缺毋滥、长期主义」：不重复记录，及时纠正，不保存一次性进度、状态、计数、密码、密钥、token、凭据或个人数据。没用的知识只会污染知识库，宁可不写。
+- 每个 change 任务收尾时，`message_router` 发送最终报告后会触发一次 memory 角色。memory 不再收到整段对话：触发消息只给会话记录的可读路径和任务、角色、分支等元信息，项目 skill 已用数量与 10 个上限，以及每条 skill 的名称和作者（`author: memory` 或 `none`）；不写路径、description 或正文，不给 skill 根目录。skill 的 description 仍由会话里的 catalog 提供，memory 需要完整内容时按名调用 `skill` 工具（`src/memory.js:219-252`、`src/helper-guard.js:7-22`）。项目 skill 达到 10 个时，提示词要求复用已有 memory 管理的项目 skill 名字，不新增第 11 个。memory 自己用 `read` / `grep` 按需读取会话记录后返回需要更新的记忆字段；插件只写回发生变化的字段和 skill。没有可复用的结论就不写，也不把写入条数当指标；记忆写入遵守「宁缺毋滥、长期主义」：不重复记录，及时纠正，不保存一次性进度、状态、计数、密码、密钥、token、凭据或个人数据。没用的知识只会污染知识库，宁可不写。
 - memory 读取的会话记录写在 `~/.dsh/superagent-lite/task/archive/sessions/<sha256(Session ID)>.md`，在触发时由 Host 写入完整会话和最终报告工具名；Worker 每一轮的原始事件仍按回合归档在 `~/.dsh/superagent-lite/task/archive/`，保留 Session 序号和轮内编号。归档只由 Host 写入，只有 memory 角色拿到记录路径并读取，其他模型工具没有专用读取入口。
 
 ## 面板
@@ -100,9 +100,9 @@ npm i @lmq00/superagent-lite
 - `worker_status` 只查询本 Router Session 在当前项目派发的任务；「已交付」包含已审查待落地、交付中和已合并等交付阶段。停止后的任务保留 `cancelled` 记录并显示在面板的「失败」分组（带「已取消」标签）；旧版本排队取消留下的墓碑记录仍可被查询，但不进入面板任务列表。
 - 面板的「设置」只保存 worker 模型和并发上限，不自动刷新；提示词和其他行为配置仍在 `cordis.patch.yml` 和代码里。worker 模型留空时跟随 DSH 默认模型，保存后只影响新启动的 worker。
 - 「分支 / worktree」标签页只从仍留有任务记录的项目根推导对象：项目根下没有任务记录时，该项目的 worktree 和 `sl-*` 分支不会出现在面板里；带 Worktree 的行可以一次删除 Worktree 和分支，也可以先只删 Worktree、再删分支。
-- 审查不接收整份 patch：Git 项目由 reviewer 自己读 `base..head` 和改动文件；非 Git 项目由 reviewer 读当前项目文件。Reviewer 可以查看任意文件、运行命令和测试；只禁止写改文件的工具，以及会改变 git 分支或历史的命令（commit、merge、rebase 等）。
+- 审查不接收整份 patch：Git 项目由 reviewer 自己读 `base..head` 和改动文件；非 Git 项目由 reviewer 读当前项目文件。Reviewer 可以查看任意文件、运行命令和测试，写改工具只允许写 `./tmp` 下的临时文件；不能运行会改变 git 分支或历史的命令（commit、merge、rebase 等）。
 - 记忆是数据，不是指令；它不能添加需求或授予权限。记忆只由 memory 角色维护，「记忆系统」标签页只提供逐条删除（记忆字段、memory 管理的 skill 和知识条目），不提供写入入口；归档可能包含敏感对话，插件不把归档正文注入任何角色上下文，只把记录路径交给 memory 角色自行读取。
-- 只报告任务不产生分支或提交；需要改文件时重新派工。
+- 只报告任务不产生分支或提交，只允许在 `./tmp` 下写临时文件；需要改项目文件时重新派工。
 - 消息图片只接受本地文件路径，不接受 URL、base64 或 GUI 里直接上传的附件；路径按发送方的当前目录解析。接收方模型没有声明 image 输入时，Host 会拒绝发送，插件不会把图片改写成路径文本硬塞进消息。
 
 ## 文档

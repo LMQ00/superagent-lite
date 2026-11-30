@@ -142,6 +142,11 @@ test('a report-only task completes through report_task without a branch, commit,
   assert.match(guard({ name: 'bash', arguments: { command: 'git merge HEAD' } }), /Landing is not authorized/)
   assert.match(guard({ name: 'write' }), /Report-only tasks/)
   assert.match(guard({ name: 'edit' }), /Report-only tasks/)
+  assert.equal(guard({ name: 'write', arguments: { file_path: join(repo, 'tmp', 'scratch.txt') } }), undefined)
+  assert.equal(guard({ name: 'edit', arguments: { file_path: join(repo, 'tmp', 'nested', 'x.js') } }), undefined)
+  assert.match(guard({ name: 'write', arguments: { file_path: join(repo, 'notes.txt') } }), /Report-only tasks/)
+  assert.match(guard({ name: 'write', arguments: { file_path: join(repo, 'tmp', '..', 'notes.txt') } }), /Report-only tasks/)
+  assert.match(guard({ name: 'apply_patch' }), /Report-only tasks/)
   assert.match(guard({ name: 'create_worktree' }), /Report-only tasks/)
   assert.equal(registered.get('create_worktree').options.when(), false)
   assert.equal(registered.get('review_worker_commit').options.when(), false)
@@ -172,6 +177,27 @@ test('a report-only task completes through report_task without a branch, commit,
   await waitFor()
   assert.equal((await readTask(taskId)).status, 'completed')
   assert.deepEqual(ghCalls(env.commands), [])
+})
+
+test('a report-only task may write scratch files under ./tmp', async () => {
+  const { repo, baseCommit } = await createRepo('report-scratch')
+  const env = harness(repo)
+  await apply(env.ctx)
+  const taskId = '0123456789abcdf0'
+  await createRunningTask({ id: taskId, workerSessionId: 'worker-scratch', repo, baseCommit, mode: 'report', teamId: 'team-scratch' })
+  const { worker, registered } = await createWorker(env.agents, 'worker-scratch')
+  await env.listeners.get('agent/created')({ agent: worker })
+
+  await mkdir(join(repo, 'tmp'), { recursive: true })
+  await writeFile(join(repo, 'tmp', 'scratch.txt'), 'evidence\n')
+  const result = await registered.get('report_task').tool.execute(
+    { report: '结论：只写 ./tmp。' },
+    { agent: worker, signal: new AbortController().signal },
+  )
+  assert.match(result, /Report delivered/)
+  assert.equal((await readTask(taskId)).status, 'completed')
+  assert.equal(git(repo, ['rev-parse', 'HEAD']), baseCommit)
+  assert.equal(git(repo, ['status', '--porcelain', '--untracked-files=all']), '?? tmp/scratch.txt')
 })
 
 test('a report-only task cannot report after committing', async () => {

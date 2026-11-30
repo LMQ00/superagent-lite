@@ -90,7 +90,7 @@ function resumingPrompt(record, text, replayRequirements, land, git = record.git
       '',
       'Rules:',
       '- Apply this follow-up only within the task\'s existing goal. If it is a different task or conflicts with an existing constraint, do not apply it and report BLOCKED with the mismatch instead of requesting another review.',
-      '- Inspect the project read-only; do not create a worktree, edit files, commit, or move HEAD, and do not call review_worker_commit.',
+      '- Inspect the project without changing it; only scratch files under ./tmp may be written. Do not create a worktree, commit, or move HEAD, and do not call review_worker_commit.',
       '- Read-only external lookup is allowed: web search, page reads, knowledge queries, and read-only shell commands.',
       '- Do not redo completed work or repeat the dispatch setup phases. When the follow-up is answered, call report_task once with the conclusion and evidence.',
       '- Claim only results you observed; stay in this project.',

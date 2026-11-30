@@ -44,7 +44,7 @@ async function setupRepo() {
   return { repo, baseCommit, head }
 }
 
-function harness({ baseCommit, head, repo, attachments, evidence = 'diff', verdict = '通过' }) {
+function harness({ baseCommit, head, repo, attachments, evidence = 'diff', verdict = '通过', scratch = false }) {
   const activations = []
   const ctx = {
     workingDirectory: { get: () => repo },
@@ -91,6 +91,10 @@ function harness({ baseCommit, head, repo, attachments, evidence = 'diff', verdi
           emit(result('read'))
         }
         if (verdict != null) await submit.execute({ content: verdict }, { agent: reviewer })
+        if (scratch) {
+          await mkdir(join(repo, 'tmp'), { recursive: true })
+          await writeFile(join(repo, 'tmp', 'scratch.txt'), 'evidence\n')
+        }
         return { childId: 'reviewer', result: Promise.resolve({ stopReason: 'completed' }) }
       },
     },
@@ -136,7 +140,7 @@ test('the reviewer prompt carries scope and the worktree instead of the diff', a
   assert.ok(text.includes(baseCommit), 'base commit is in the prompt')
   assert.ok(text.includes(head), 'head commit is in the prompt')
   assert.match(text, /Inspect it yourself/)
-  assert.match(text, /write\/edit tools are unavailable/)
+  assert.match(text, /write\/edit tools may only write files under \.\/tmp/)
   assert.match(text, /changing branches or history/)
   assert.match(text, /cite the file and line/)
   assert.match(text, /submit_review/)
@@ -147,6 +151,12 @@ test('the reviewer prompt carries scope and the worktree instead of the diff', a
   assert.equal((await readTask(id)).review.head, head)
   assert.equal((await readTask(id)).review.reviewerSessionId, 'reviewer')
   assert.equal((await readTask(id)).review.approved, true)
+})
+
+test('a reviewer may leave scratch files under ./tmp without failing the head check', async () => {
+  const { id, head, worker, review } = await fixture({ scratch: true })
+  assert.match(await review.execute({}, { agent: worker, signal: new AbortController().signal }), /^Approved for /)
+  assert.equal((await readTask(id)).review.head, head)
 })
 
 test('the review request carries local images after the prompt text', async () => {

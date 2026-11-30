@@ -87,7 +87,7 @@ test('installed DSH schemas, dispatched worktree and reviewed commit', {
         assert.equal(spec.agentPreset, undefined)
         assert.deepEqual(spec.promptSource, { kind: 'agent-message', form: 'relay', senderSessionId: worker.id })
         assert.match(spec.prompt[0].text, /Inspect it yourself/)
-        assert.match(spec.prompt[0].text, /file write\/edit tools are unavailable/)
+        assert.match(spec.prompt[0].text, /write\/edit tools may only write files under \.\/tmp/)
         assert.match(spec.prompt[0].text, /Uncommitted local changes and assumptions about the repository are not part of the change/)
         assert.match(spec.prompt[0].text, /Follow-ups are context only: they can explain additional changes/)
         assert.match(spec.prompt[0].text, /"followUps":\["Add a changelog entry"\]/)
