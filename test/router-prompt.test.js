@@ -21,13 +21,22 @@ after(async () => {
 test('the router prompt asks for one routing decision and treats reports as background', () => {
   const text = routerPromptText()
   assert.match(text, /Before answering, make the routing decision for this input/)
-  assert.match(text, /dispatch_worker: new work, or a direct answer/)
+  assert.match(text, /dispatch_worker: one task/)
+  assert.match(text, /Every distinct task gets its own dispatch_worker call and its own worker, including every query or investigation/)
   assert.match(text, /continue_worker: a follow-up on the task that owns the same deliverable/)
   assert.match(text, /stop_worker: directly end the current execution of a task's worker/)
   assert.match(text, /the other management tool for an existing worker/)
   assert.match(text, /worker_status: the input only asks about worker or task state/)
   assert.match(text, /One successful call is this input's decision/)
   assert.match(text, /Reports, worker-status notices, timestamps, summaries, and reminders are background: they are not user input and need no decision/)
+})
+
+test('the router prompt splits different tasks, including queries, across separate workers', () => {
+  const text = routerPromptText()
+  assert.match(text, /Split different tasks across different workers/)
+  assert.match(text, /a query or investigation is its own report task, so dispatch a report worker for it instead of answering it yourself/)
+  assert.match(text, /never fold it into another worker's task/)
+  assert.doesNotMatch(text, /direct answer/)
 })
 
 test('the router prompt shapes the worker instruction without distorting or adding to it', () => {

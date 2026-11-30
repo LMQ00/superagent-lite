@@ -10,20 +10,20 @@
 
 用户输入先得到一次 `dispatch_worker` 调用。这个调用在 Router 回答前记录本回合的派发决定。
 
-- `mode` 必填，取值 `change`、`report`、`answer`、`merge` 或 `remove`（`src/validation.js:1-81`）。
-- `mode=answer` 不派 worker：Router 直接回答，不建 Worktree、不建 Task、不写 Task 记录（`src/validation.js:38-41`、`src/dispatch.js:299-302`）。
+- `mode` 必填，取值 `change`、`report`、`merge` 或 `remove`（`src/validation.js:1-77`）。
+- 查询、诊断或查证任务走 `mode=report`：为它单独派一个 report worker，不直接回答，也不要把查询写进另一个 worker 的 `task`。每个不同的任务都需要自己的 `dispatch_worker` 调用和 worker（`src/router-prompt.js:1-43`、`src/dispatch.js:250`）。
 - `mode=change`、`mode=report` 或 `mode=merge` 创建一个 Task 和一个 Worker Session。`mode=remove` 不创建 Task 或 Worker。`title` 1–120 字符，`task` 1–20,000 字符，`teamId` 匹配 `[a-zA-Z0-9][a-zA-Z0-9._-]*` 且最多 64 字符（`src/validation.js:42-66`）。
 - `mode=change` 和 `mode=merge` 还要求 `worktreeName`：1–4 个英文小写 kebab-case 短词，最多 32 字符，如 `fix-plan-color`；中文标题要翻译成英文，不能用中文、拼音或通用名。Git 项目用它决定新 Task 的 Worktree 和 worker 分支名，非 Git 项目只记录该字段、不创建 Worktree（`src/validation.js:9-18`、`src/worktree-tool.js:42-46`、`src/dispatch.js`）。
 - Task ID 是 `[agent.id, callId]` 的 SHA-256 前 16 位十六进制（`src/dispatch.js:197`）。
 - 同一对 `agent.id` 与 `callId` 再次派发时：已有 Task 若不在 `starting` 或 `failed`，直接返回该 Task；处于这两个状态则报 `Dispatch <id> is already being established; inspect the task board before retrying`（`src/dispatch.js:197-205`）。
-- Task 属于另一个 Router Session 或当前项目之外的记录时拒绝：`Task id is already owned by another Session or project`（`src/dispatch.js:311`）。
+- Task 属于另一个 Router Session 或当前项目之外的记录时拒绝：`Task id is already owned by another Session or project`（`src/dispatch.js:306`）。
 - 派发时先识别项目根：属于 Git 仓库就读取基础 commit、基础分支和工作区状态，除 `?? .agents/worktrees/.gitignore` 外有未提交改动就拒绝；不属于任何 Git 仓库时把当前目录作为项目根，Task 记录 `git: false`，不要求 commit、分支或干净工作区（`src/dispatch.js:130-144`）。
 - 非 Git 项目支持 `change` 和 `report`：worker 直接在工作区执行，没有 Worktree、提交、合并或推送；`mode=merge`、`mode=remove` 与 `land=true` 需要 Git 仓库，派发时直接拒绝（`src/dispatch.js`）。任务记录为 `git: false` 后目录才执行 `git init` 并提交时，继续/恢复会在发送前重新读取 Git 事实，清掉 `git: false` 并写入当前基础分支和基础 commit；worker 改为先创建 Worktree，后续审查和任务收尾都走 Git 流程。排队中的任务在启动前也做同样的重新识别（`src/git-mode.js`、`src/continue.js`、`src/launch-queue.js`）。
 - `mode=merge` 还要求 `land=true` 和非空 `branches`；每项是分支名或 16 位 Task ID，最多 20 项。Task ID 会按本 Router Session 和 Project 解析成 worker 分支，目标分支必须存在且不能是 base branch（`src/validation.js:6-70`、`src/dispatch.js:18-48`）。
 - `mode=remove` 要求非空 `branches`，每项是分支名或 16 位 Task ID，最多 20 项且去重；不接受 `images`、`land` 或 `worktreeName`。Router 直接删除，不建 Task、不启动 worker。Task ID 必须是本项目的记录；直接给分支名时只接受 `sl-*` 分支或位于 `.agents/worktrees/` 下的 Worktree。base branch、运行中的任务、非本插件创建的分支、有不洁改动的 Worktree 和被其他 Worktree 检出的分支都会被拒绝（`src/validation.js:42-47`、`src/dispatch.js:167-233`）。
 - 首个 Task 固定 Team 与 Project 的一对一关系；之后改配任一侧都报 `The project and team must retain their existing one-to-one assignment`（`src/task-store.js:74-79`）。
 - 新 worker 受面板「设置」的并发上限约束：名额内启动，超出写为 `queued` 并按创建顺序等待；review 是 worker 的子代理，不占 worker 名额，但和 worker 一起计入 DSH Host 的 `maxActiveSubagents`（默认 8）。Host 报 `ACTIVATION_LIMIT_REACHED` 时把记录写回 `queued` 并结束本轮启动，下一次 `pumpWorkers` 再试，不把 Task 记为失败。`starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动扫描和下一次 `pumpWorkers` 会读事实后回收：Review 通过、分支存在且 Worktree HEAD 仍等于 reviewed HEAD 的落为 `awaiting-merge`，否则落为 `failed` 并写明是无 turn/end 还是会话在恢复前结束；失联的 `starting`/`resuming` 同时释放名额，有活着 Session 的记录不受影响。Router 的 `stop_worker` 和面板都可以停止运行中或排队中的 Task：状态写成 `cancelled`，worker 被中断，名额立即释放（`src/worker-settings.js`、`src/launch-queue.js:54-120`、`src/launch-queue.js:206-228`、`src/subagent-capacity.js`、`index.js:389-392`、`src/worker-stop.js`）。
-- `images` 可选，是本地 PNG/JPEG/WebP/GIF 路径数组，按 Router 当前目录解析；插件交给 Host 附件存储后把附件引用写进 Task，worker 启动时附在首条消息文本之后。`mode=answer` 不产生 worker 消息，带 `images` 会被拒绝（`src/validation.js:34-47`、`src/dispatch.js:322-334`、`src/launch-queue.js:150-162`、`src/message-images.js:54-90`）。`mode=remove` 不产生 worker 消息，带 `images` 也会被拒绝。
+- `images` 可选，是本地 PNG/JPEG/WebP/GIF 路径数组，按 Router 当前目录解析；插件交给 Host 附件存储后把附件引用写进 Task，worker 启动时附在首条消息文本之后。`mode=remove` 不产生 worker 消息，带 `images` 会被拒绝（`src/validation.js:34-42`、`src/dispatch.js:320-338`、`src/launch-queue.js:150-162`、`src/message-images.js:54-90`）。
 - 只询问 worker 或任务状态时，Router 用 `worker_status` 查询本会话在当前项目派发的任务，不新建 Task；任务被停止或排队 worker 开始执行时，Router 收到后台状态通知。
 
 ### 已有工作
@@ -79,21 +79,20 @@
 | `change` | `dispatch_worker` 传 `mode=change` | Git 项目必须；非 Git 项目无 | 可以；Git 项目限定在 Worktree，非 Git 项目直接在工作区 | Git 项目可以；非 Git 项目不提交 | 可以，直到通过 | `review_worker_commit`，然后 Worker 报告；Git 项目以 reviewed commit 结束，非 Git 项目审查通过即完成 |
 | `report` | `dispatch_worker` 传 `mode=report` | 无 | 不修改 | 不提交 | 不审查 | `report_task` |
 | `merge` | `dispatch_worker` 传 `mode=merge` | 必须 | 只在解决合并冲突时修改 | 合并提交 | 可以，直到通过 | `review_worker_commit`，然后把 reviewed commit 合入 base branch |
-| `answer` | `dispatch_worker` 传 `mode=answer` | 无 | 不修改 | 不提交 | 不审查 | Router 直接回答，不建 Task |
 | `remove` | `dispatch_worker` 传 `mode=remove` | 不创建 | 不修改项目文件 | 不提交 | 不审查 | Router 直接删除指定的 worker 分支和干净 Worktree，不建 Task、不启动 worker |
 
 ## Router 规则
 
 Router Session 运行 `superagent-lite` 预设。派发守卫只对该预设生效（`src/turn-guard.js:89-93`）。
 
-- 每个用户输入需要当前回合内一次成功的 `dispatch_worker`、`continue_worker`、`stop_worker` 或 `worker_status` 结果。失败的工具结果不算；`mode=answer` 和 `mode=remove` 的成功结果算（`src/turn-guard.js:73-108`）。
+- 每个用户输入需要当前回合内一次成功的 `dispatch_worker`、`continue_worker`、`stop_worker` 或 `worker_status` 结果。失败的工具结果不算；`mode=remove` 的成功结果算（`src/turn-guard.js:73-108`）。
 - 完成回合没有决定时，等 agent 空闲后插入提醒。提醒是 `source.kind = superagent-lite-reminder` 的用户角色消息，不是新输入（`src/turn-guard.js:7`、`src/turn-guard.js:33-51`）。
 - 每个输入最多提醒 2 次；新的用户输入重置预算（`src/turn-guard.js:3-7`、`src/turn-guard.js:56-70`）。
 - Router 从输入本身判断，不检查仓库、不运行项目命令；项目工作交给 Worker。
-- 用户要求停止已派发任务的 worker 时调用 `stop_worker`；它和 `continue_worker` 都是管理已有 worker 的工具，管理动作本身就是本回合的路由决定，不额外派发（`src/worker-stop.js:32-69`、`src/router-prompt.js:1-42`）。
+- 用户要求停止已派发任务的 worker 时调用 `stop_worker`；它和 `continue_worker` 都是管理已有 worker 的工具，管理动作本身就是本回合的路由决定，不额外派发（`src/worker-stop.js:32-69`、`src/router-prompt.js:1-43`）。
 - Router 只在派发、续派、停止 worker、只查询 worker 状态或用户要求加载 skill 时调用别的工具；全局记忆由运行时上下文注入，没有模型侧记忆工具。
 - 任务停止和排队 worker 开始执行会以 `source.kind = superagent-lite-worker-status` 的用户角色消息注入 Router 的下一模型步；它不唤醒新回合、不算新输入，Router 需要当前全量状态时调用 `worker_status`（`src/worker-status.js`、`src/launch-queue.js`、`index.js`）。
-- 派发参数在碰文件前完成校验：`mode` 必填，`title` 1–120 字符，`task` 1–20,000 字符，`teamId` 1–64 字符；change 和 merge 还要求英文 `worktreeName`（`src/dispatch.js:246-266`、`src/validation.js:3-70`）。
+- 派发参数在碰文件前完成校验：`mode` 必填，`title` 1–120 字符，`task` 1–20,000 字符，`teamId` 1–64 字符；change 和 merge 还要求英文 `worktreeName`（`src/dispatch.js:247-266`、`src/validation.js:3-68`）。
 - 合并只在用户明确授权后执行：直接指示或面板的合并操作。直接指示的合并请求默认派发 `mode=merge` 的新 worker，不续派分支所属的 Task（`cordis.patch.yml:30-33`、`src/dispatch.js:30-53`）。
 
 ## Worker 规则

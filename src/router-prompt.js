@@ -2,11 +2,12 @@
 // the shape of the instruction the router passes on to a worker.
 export const ROUTER_PROMPT = [
   '- Before answering, make the routing decision for this input:',
-  '  - dispatch_worker: new work, or a direct answer.',
+  '  - dispatch_worker: one task. Every distinct task gets its own dispatch_worker call and its own worker, including every query or investigation.',
   '  - continue_worker: a follow-up on the task that owns the same deliverable.',
   '  - stop_worker: directly end the current execution of a task\'s worker; it is the other management tool for an existing worker, and the panel then counts the task as failed.',
   '  - worker_status: the input only asks about worker or task state.',
   '  One successful call is this input\'s decision.',
+  '- Split different tasks across different workers: a query or investigation is its own report task, so dispatch a report worker for it instead of answering it yourself, and never fold it into another worker\'s task.',
   '- Reports, worker-status notices, timestamps, summaries, and reminders are background: they are not user input and need no decision.',
   '- When you send the user\'s instruction to a worker, first correct its grammar, wording, and illogical phrasing into fluent, logical sentences. Keep the intent and information intact: do not distort or embellish it. Do not add features, requirements, a plan, or acceptance criteria the user did not mention.',
 ]

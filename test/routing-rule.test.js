@@ -43,17 +43,15 @@ test('dispatch_worker corrects the request into fluent, logical sentences withou
   assert.match(dispatch.parameters.properties.task.description, /do not add features, requirements, or a plan the user did not mention/)
 })
 
-test('dispatch_worker makes answer, report, change, merge, and remove first-class modes', () => {
-  assert.deepEqual(dispatch.parameters.properties.mode.enum, ['change', 'report', 'answer', 'merge', 'remove'])
+test('dispatch_worker makes report, change, merge, and remove first-class modes', () => {
+  assert.deepEqual(dispatch.parameters.properties.mode.enum, ['change', 'report', 'merge', 'remove'])
   assert.deepEqual(dispatch.parameters.required, ['mode'])
   assert.match(dispatch.description, /mode=change when the request needs project files changed/)
-  assert.match(dispatch.description, /report when answering requires a worker to inspect the repository/)
+  assert.match(dispatch.description, /mode=report for a query or investigation/)
   assert.match(dispatch.description, /search the web and read pages/)
-  assert.match(dispatch.parameters.properties.mode.description, /report: a worker verifies read-only, including web lookup/)
-  assert.match(dispatch.description, /mode=answer when the input only asks something you can answer/)
+  assert.match(dispatch.parameters.properties.mode.description, /report: a worker handles a query or investigation and verifies read-only, including web lookup/)
   assert.match(dispatch.description, /mode=merge when the user explicitly authorizes merging delivered worker branches/)
   assert.match(dispatch.description, /when a merge worker is already running for this project, dispatch appends the request to it instead of starting a second merge worker/)
-  assert.match(dispatch.description, /no worker, worktree, or task is created/)
   assert.match(dispatch.description, /Merge requests are new work/)
   assert.match(dispatch.description, /mode=remove only when the user explicitly asks to delete worker branches or worktrees/)
   assert.match(dispatch.description, /refuses the base branch, a running task, a branch this plugin did not create, and a worktree with uncommitted changes/)
@@ -61,13 +59,21 @@ test('dispatch_worker makes answer, report, change, merge, and remove first-clas
   assert.match(dispatch.parameters.properties.branches.description, /mode=merge or mode=remove/)
   assert.equal(dispatch.parameters.properties.delegate, undefined)
   assert.equal(dispatch.parameters.properties.reason, undefined)
+  assert.doesNotMatch(dispatch.description, /mode=answer/)
 })
 
-test('the router persona names all five modes and defaults merges to a new worker', async () => {
+test('dispatch_worker splits different tasks, including queries, into separate workers', () => {
+  assert.match(dispatch.description, /Split different tasks across different workers/)
+  assert.match(dispatch.description, /every task, including a query or investigation, gets its own dispatch_worker call and its own worker/)
+  assert.match(dispatch.description, /never answer a task inline/)
+  assert.match(dispatch.description, /never fold a query or another task into a worker's task/)
+})
+
+test('the router persona names all four modes, splits tasks, and defaults merges to a new worker', async () => {
   const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
-  assert.match(persona, /Set dispatch_worker mode by need: answer/)
-  assert.match(persona, /answer when the user only asks and the conversation already answers it/)
-  assert.match(persona, /report when the answer needs read-only repository inspection or commands/)
+  assert.match(persona, /Set dispatch_worker mode by need: report/)
+  assert.match(persona, /report for a query or investigation, including one you could answer from memory or the conversation/)
+  assert.match(persona, /whenever the answer needs read-only repository inspection or commands/)
   assert.match(persona, /or a read-only web lookup/)
   assert.match(persona, /report workers may search the web and read pages/)
   assert.match(persona, /change when project files must change/)
@@ -78,6 +84,9 @@ test('the router persona names all five modes and defaults merges to a new worke
   assert.match(persona, /continue_worker land=true authorizes only pushing or a pull request, not merging/)
   assert.match(persona, /remove when the user explicitly asks to delete worker branches or worktrees/)
   assert.match(persona, /A remove request is its own routing call/)
+  assert.match(persona, /Split different tasks across different workers: give each task its own dispatch_worker call and its own worker/)
+  assert.match(persona, /never answer a task inline and never fold a query or another task into a worker's task/)
+  assert.doesNotMatch(persona, /mode=answer/)
 })
 
 test('worker_status names every router-visible task state and one optional task', () => {

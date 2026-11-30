@@ -10,7 +10,7 @@ process.env.HOME = root
 after(() => rm(root, { recursive: true, force: true }))
 
 const { apply } = await import('../index.js')
-const { createTask, linkWorkerSession, readTask, listTasks } = await import('../src/task-store.js')
+const { createTask, linkWorkerSession, readTask } = await import('../src/task-store.js')
 const { createDispatchTool } = await import('../src/dispatch.js')
 
 function git(cwd, args) {
@@ -288,19 +288,4 @@ test('dispatch stores the report mode and builds a report-only prompt', async ()
   assert.match(env.activations[0].prompt[0].text, /Follow AGENTS\.md for repository conventions/)
   assert.match(env.activations[0].prompt[0].text, /Call report_task once with the conclusion and evidence/)
   assert.match(env.activations[0].prompt[0].text, /Do not call create_worktree/)
-})
-
-test('mode=answer answers without creating a task, worktree, command, or worker', async () => {
-  const { repo } = await createRepo('dispatch-answer')
-  const env = harness(repo)
-  const dispatch = createDispatchTool(env.ctx)
-  const exec = { agent: { id: 'router', session: { id: 'router' } }, callId: 'answer', signal: new AbortController().signal }
-  const before = await listTasks()
-
-  assert.deepEqual(await dispatch.execute({ mode: 'answer' }, exec), { delegated: false, mode: 'answer' })
-  assert.equal((await listTasks()).length, before.length)
-  assert.deepEqual(env.activations, [])
-  assert.deepEqual(env.worktrees, [])
-  assert.deepEqual(env.commands, [])
-  assert.deepEqual(env.delivered, [])
 })
