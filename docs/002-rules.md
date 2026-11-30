@@ -22,8 +22,8 @@
 - `mode=merge` 还要求 `land=true` 和非空 `branches`；每项是分支名或 16 位 Task ID，最多 20 项。Task ID 会按本 Router Session 和 Project 解析成 worker 分支，目标分支必须存在且不能是 base branch（`src/validation.js:6-70`、`src/dispatch.js:18-48`）。
 - `mode=remove` 要求非空 `branches`，每项是分支名或 16 位 Task ID，最多 20 项且去重；不接受 `images`、`land` 或 `worktreeName`。Router 直接删除，不建 Task、不启动 worker。Task ID 必须是本项目的记录；直接给分支名时只接受 `sl-*` 分支或位于 `.agents/worktrees/` 下的 Worktree。base branch、运行中的任务、非本插件创建的分支、有不洁改动的 Worktree 和被其他 Worktree 检出的分支都会被拒绝（`src/validation.js:42-47`、`src/dispatch.js:167-233`）。
 - 首个 Task 固定 Team 与 Project 的一对一关系；之后改配任一侧都报 `The project and team must retain their existing one-to-one assignment`（`src/task-store.js:74-79`）。
-- 新 worker 受面板「设置」的并发上限约束：名额内启动，超出写为 `queued` 并按创建顺序等待；review 是 worker 的子代理，不占 worker 名额，但和 worker 一起计入 DSH Host 的 `maxActiveSubagents`（默认 8）。Host 报 `ACTIVATION_LIMIT_REACHED` 时把记录写回 `queued` 并结束本轮启动，下一次 `pumpWorkers` 再试，不把 Task 记为失败。`starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动扫描和下一次 `pumpWorkers` 会读事实后回收：Review 通过、分支存在且 Worktree HEAD 仍等于 reviewed HEAD 的落为 `awaiting-merge`，否则落为 `failed` 并写明是无 turn/end 还是会话在恢复前结束；失联的 `starting`/`resuming` 同时释放名额，有活着 Session 的记录不受影响。Router 的 `stop_worker` 和面板都可以停止运行中或排队中的 Task：状态写成 `cancelled`，worker 被中断，名额立即释放（`src/worker-settings.js`、`src/launch-queue.js:54-120`、`src/launch-queue.js:206-228`、`src/subagent-capacity.js`、`index.js:391-394`、`src/worker-stop.js`）。
-- `images` 可选，是本地 PNG/JPEG/WebP/GIF 路径数组，按 Router 当前目录解析；插件交给 Host 附件存储后把附件引用写进 Task，worker 启动时附在首条消息文本之后。`mode=answer` 不产生 worker 消息，带 `images` 会被拒绝（`src/validation.js:34-47`、`src/dispatch.js:322-334`、`src/launch-queue.js:150-162`、`src/message-images.js:54-90`）。`mode=remove` 不产生 worker 消息，带 `images` 也会被拒绝。
+- 新 worker 受面板「设置」的并发上限约束：名额内启动，超出写为 `queued` 并按创建顺序等待；review 是 worker 的子代理，不占 worker 名额，但和 worker 一起计入 DSH Host 的 `maxActiveSubagents`（默认 8）。Host 报 `ACTIVATION_LIMIT_REACHED` 时把记录写回 `queued` 并结束本轮启动，下一次 `pumpWorkers` 再试，不把 Task 记为失败。`starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动扫描和下一次 `pumpWorkers` 会读事实后回收：Review 通过、分支存在且 Worktree HEAD 仍等于 reviewed HEAD 的落为 `awaiting-merge`，否则落为 `failed` 并写明是无 turn/end 还是会话在恢复前结束；失联的 `starting`/`resuming` 同时释放名额，有活着 Session 的记录不受影响。Router 的 `stop_worker` 和面板都可以停止运行中或排队中的 Task：状态写成 `cancelled`，worker 被中断，名额立即释放（`src/worker-settings.js`、`src/launch-queue.js:55-121`、`src/launch-queue.js:212-234`、`src/subagent-capacity.js`、`index.js:391-394`、`src/worker-stop.js`）。
+- `images` 可选，是本地 PNG/JPEG/WebP/GIF 路径数组，按 Router 当前目录解析；插件交给 Host 附件存储后把附件引用写进 Task，worker 启动时附在首条消息文本之后。`mode=answer` 不产生 worker 消息，带 `images` 会被拒绝（`src/validation.js:34-47`、`src/dispatch.js:322-334`、`src/launch-queue.js:156-168`、`src/message-images.js:54-90`）。`mode=remove` 不产生 worker 消息，带 `images` 也会被拒绝。
 - 只询问 worker 或任务状态时，Router 用 `worker_status` 查询本会话在当前项目派发的任务，不新建 Task；任务被停止或排队 worker 开始执行时，Router 收到后台状态通知。
 
 ### 已有工作
@@ -104,22 +104,22 @@ Router Session 运行 `superagent-lite` 预设。派发守卫只对该预设生�
 - Worker 的 subagent 结束时冻结，之后不能用任何工具，包括消息工具（`index.js:280-283`、`index.js:191`）。
 - Worker 的 `bash`/`pwsh` 在工具守卫里检查落地命令：未授权时 `git push`、`gh pr create`、`gh pr merge`、`git merge` 被拒；change worker 授权后仍只允许指派分支、reviewed HEAD 和本任务记录的 PR。`git merge` 只对 `mode=merge` 的 Task 开放，且只允许把本任务的 reviewed commit 从项目 checkout 合入 base branch；merge worker 用 `merge_branch` 把目标分支合入自己的 worktree 分支，不经过 shell 合并（`index.js:229-249`、`src/landing.js:374-388`、`src/merge-tool.js:13-64`）。
 - `review_worker_commit`、`merge_branch` 和 `message_router` 在 Worker 活跃时就注册，不再等 Worktree：首个 step 就能看到它们。`message_router` 与只读知识库工具在 Worktree 之前也被守卫放行，建 Worktree 失败时 Worker 仍能上报 BLOCKED；`review_worker_commit` / `merge_branch` 在缺 Worktree、状态不符或目标不在 `task.mergeBranches` 时由 execute 明确拒绝。非 Git 项目的工作区就是项目根。`report_task` 只对活跃的 report 任务可用（`index.js:250-279`、`index.js:229-249`）。
-- report worker 在项目 checkout 中可使用 `read`、`glob`、`grep`、`read_image`、`bash`、`pwsh`、`todo_write`、`skill`，并可用 `write` / `edit` 写项目根 `./tmp` 下的临时文件；在 checkout 之外可使用只读检索工具 `web_search`、`web_fetch`、`read_page`、`x_search`、`job_output`、`job_list`、`knowledge_query`、`knowledge_get`，并以 `report_task` 结束；写 `./tmp` 以外的文件、创建 Worktree 等其他工具被拒绝（`index.js:229-249`、`src/tmp-write.js:1-15`）。
+- report worker 在项目 checkout 中可使用 `read`、`glob`、`grep`、`read_image`、`bash`、`pwsh`、`todo_write`、`skill`，并可用 `write` / `edit` 写项目根 `./tmp` 下的临时文件（worker 启动时项目根没有 `./tmp` 会自动创建）；在 checkout 之外可使用只读检索工具 `web_search`、`web_fetch`、`read_page`、`x_search`、`job_output`、`job_list`、`knowledge_query`、`knowledge_get`，并以 `report_task` 结束；写 `./tmp` 以外的文件、创建 Worktree 等其他工具被拒绝（`index.js:229-249`、`src/tmp-write.js:1-24`）。
 - report worker 的任务消息要求按仓库 `AGENTS.md` 的约定执行，但该约定不能扩大 report 的只读授权，也不能放宽不建 Worktree、不修改 `./tmp` 以外的项目文件、不提交和不审查的边界（`src/worker-prompt.js:37-63`）。
-- Git 项目的 `report_task` 要求 HEAD 仍等于基础 commit，且 checkout 除 `?? .agents/worktrees/.gitignore` 和 `./tmp` 下的未跟踪临时文件外没有改动；`./tmp` 里已被跟踪的文件改动仍算改动（`src/report-tool.js:24-34`、`src/tmp-write.js:13-15`）。非 Git 项目没有 HEAD 和工作区状态可校验，`report_task` 直接交付结论。
+- Git 项目的 `report_task` 要求 HEAD 仍等于基础 commit，且 checkout 除 `?? .agents/worktrees/.gitignore` 和 `./tmp` 下的未跟踪临时文件外没有改动；`./tmp` 里已被跟踪的文件改动仍算改动（`src/report-tool.js:24-34`、`src/tmp-write.js:22-24`）。非 Git 项目没有 HEAD 和工作区状态可校验，`report_task` 直接交付结论。
 - `report_task.images` 可选，是 worker 当前目录下的本地图片路径；插件保存附件后把它们附在结论文本之后发给 Router（`src/report-tool.js:12-18`、`src/report-tool.js:38-39`）。
 - `message_router` 的报告 1–4,000 字符；Worker 在工作结束时发一次，不发过程进度；报告和审查请求都可以携带本地图片。`COMPLETED` 只用于已审查且相关检查通过的实现，需要等待的任务不能报 `COMPLETED`（`src/message-router.js:7-28`、`src/message-images.js`）。
 - 不属于本 Task 的 follow-up 不执行，并在最终报告里说明。运行中的 Task 仍然完整时报告 `COMPLETED` 并带上未应用的 follow-up；恢复后的 Task 的 follow-up 不属于本 Task 时报告 `BLOCKED`（`src/worker-prompt.js:63-70`）。
 
 ## Review 规则
 
-- Git 项目的 `review_worker_commit` 要求 Task 处于 `running`、已有 Worktree、工作区干净、HEAD 不是基础 commit、基础 commit 是 HEAD 的祖先，且 base..head 有净改动；非 Git 项目只要求 Task 处于 `running` 和项目根存在（`src/review.js:172-191`、`src/review.js:93-168`）。
-- Reviewer 是独立子代理，标签 `Independent code review`，工作目录为 Worktree（非 Git 项目为项目根），delivery 为 `caller`，深度 2（`src/review.js:93-143`）。
+- Git 项目的 `review_worker_commit` 要求 Task 处于 `running`、已有 Worktree、工作区干净、HEAD 不是基础 commit、基础 commit 是 HEAD 的祖先，且 base..head 有净改动；非 Git 项目只要求 Task 处于 `running` 和项目根存在（`src/review.js:177-196`、`src/review.js:93-173`）。
+- Reviewer 是独立子代理，标签 `Independent code review`，工作目录为 Worktree（非 Git 项目为项目根），delivery 为 `caller`，深度 2（`src/review.js:93-148`）。
 - Git 项目 Reviewer 收到保存的需求、follow-up 文本、项目 + 全局记忆、base 与 head commit、Worktree 路径；**diff 不放进提示词**，Reviewer 自己读 `base..head` 和改动文件（`src/review.js:61-91`）。非 Git 项目收到需求、follow-up、项目 + 全局记忆和项目根，提示词说明没有 commit/diff，Reviewer 读取当前项目文件和工作区内容。
-- `review_worker_commit.images` 可选，按 Worker 当前目录解析成本地图片，附在审查提示词文本之后；附件失败时本次审查不启动（`src/review.js:172-185`、`src/review.js:93-143`）。
+- `review_worker_commit.images` 可选，按 Worker 当前目录解析成本地图片，附在审查提示词文本之后；附件失败时本次审查不启动（`src/review.js:177-190`、`src/review.js:93-148`）。
 - 审查针对已提交的 diff，或非 Git 项目的当前工作区内容；follow-up 只作上下文；只有具体的正确性、回归或缺少测试问题才阻止通过，风格偏好不阻止（`src/review.js:61-91`）。
 - Reviewer 用 `submit_review` 记录裁决：内容「通过」是通过，其他内容记为审查意见。只有已认领的 Reviewer 能调用它，且一个审查只能提交一次（`src/review.js:18-40`）。Reviewer 可以用 `knowledge_query` 和 `knowledge_get` 查询全局和当前项目知识，但不能写入。
-- 工具拿到裁决后，还要确认 Reviewer 实际读过改动（Git 项目为 diff 或改动文件，非 Git 项目为项目文件）、Git 项目 Worker HEAD 没有移动，才写入 `review.head`、`review.reviewerSessionId` 和 `review.approved`；非 Git 项目写入工作区标识 `workspace`（`src/review.js:153-168`、`src/review.js:184-186`）。
+- 工具拿到裁决后，还要确认 Reviewer 实际读过改动（Git 项目为 diff 或改动文件，非 Git 项目为项目文件）、Git 项目 Worker HEAD 没有移动，才写入 `review.head`、`review.reviewerSessionId` 和 `review.approved`；非 Git 项目写入工作区标识 `workspace`（`src/review.js:158-173`、`src/review.js:189-191`）。
 - 面板的 `review` 动作对 `unreviewed` 的 Git Task 运行同一审查，要求 Worker Session 仍活着；通过写 `awaiting-merge`，有意见写 `review-required`。非 Git Task 没有分支，面板不提供该动作（`src/git-actions.js:446-468`）。
 - 通过的审查属于它的 commit。同一 Project 的另一个 Task 当前 HEAD 就是该 commit 时，面板读取可以采纳这条审查（`src/git-actions.js:300-317`、`src/git-actions.js:336-348`）。
 - 审查没有通过不直接改 Task 状态；Worker 修完再提交（非 Git 项目则继续改文件）、再次请求审查。Worker 结束时仍未通过，Task 才落到 `review-required`；非 Git 项目审查通过后结束时落到 `completed`（`index.js:358-366`）。
@@ -153,18 +153,18 @@ Router Session 运行 `superagent-lite` 预设。派发守卫只对该预设生�
 
 ### 审查限制
 
-Reviewer 可以查看任意文件、运行命令和测试；只有两条限制：写改工具只允许写 Worktree（非 Git 项目为项目根）下 `./tmp` 里的临时文件，不能创建或改变 git 分支、历史或仓库状态。以下规则由 `src/helper-guard.js` 和 `src/review-scope.js` 执行。
+Reviewer 可以查看任意文件、运行命令和测试；只有两条限制：写改工具只允许写 Worktree（非 Git 项目为项目根）下 `./tmp` 里的临时文件，不能创建或改变 git 分支、历史或仓库状态。审查启动前如果 `./tmp` 不存在会自动创建。以下规则由 `src/helper-guard.js` 和 `src/review-scope.js` 执行。
 
 | 项目 | 放行 | 拒绝 |
 | --- | --- | --- |
-| 工具 | 除写改工具限制外的全部继承工具，包括 `submit_review`、`read`、`read_image`、`glob`、`grep`、`bash`、`pwsh`、网络与 job 工具（`src/helper-guard.js:122-135`） | `write` / `edit` 写 `./tmp` 以外的路径，`apply_patch`、`str_replace_editor`（`src/helper-guard.js:29`、`src/tmp-write.js:1-11`） |
+| 工具 | 除写改工具限制外的全部继承工具，包括 `submit_review`、`read`、`read_image`、`glob`、`grep`、`bash`、`pwsh`、网络与 job 工具（`src/helper-guard.js:122-135`） | `write` / `edit` 写 `./tmp` 以外的路径，`apply_patch`、`str_replace_editor`（`src/helper-guard.js:29`、`src/tmp-write.js:6-11`） |
 | Git 子命令 | 读取与检查类命令，如 `diff`、`show`、`log`、`status`、`blame` | `init`、`commit`、`merge`、`rebase`、`cherry-pick`、`revert`、`reset`、`checkout`、`switch`、`branch`、`tag`、`stash`、`push`、`fetch`、`pull`、`am`、`update-ref`、`symbolic-ref`、`worktree`、`filter-branch`、`replace`、`commit-tree`（`src/review-scope.js:15-19`、`src/review-scope.js:123-130`） |
 | 命令形态 | 任意 shell 命令，包括管道、重定向、引号、后台运行、任意 workdir 和沙箱参数；`sh -c`、`bash -lc`、`pwsh -Command`、`env`、`sudo`、`xargs` 等包装中的命令同样检查 | 包装或分段后出现的被禁 git 子命令 |
 | 路径 | Worktree（非 Git 项目为项目根）内外均可，绝对路径、符号链接和 `.git` 不再额外拦截 | 由写改工具完成的、`./tmp` 以外的文件写入 |
-| 证据 | 必须实际读过改动：Git 项目为一次 `git diff base..head`、带 patch 的 `git log base..head`、`git show <head>`，或对改动文件的 `read`、`read_image`、`grep` 调用；非 Git 项目为对项目根内任意文件的 `read`、`read_image`、`grep`（`src/review-scope.js:260-281`） | 没有证据的裁决被拒绝：Git 项目为 `The reviewer did not inspect the committed change; read the base..head diff or a changed file before deciding`，非 Git 项目为 `The reviewer did not inspect the project files; read a file in the project folder before deciding`（`src/review.js:122`） |
+| 证据 | 必须实际读过改动：Git 项目为一次 `git diff base..head`、带 patch 的 `git log base..head`、`git show <head>`，或对改动文件的 `read`、`read_image`、`grep` 调用；非 Git 项目为对项目根内任意文件的 `read`、`read_image`、`grep`（`src/review-scope.js:260-281`） | 没有证据的裁决被拒绝：Git 项目为 `The reviewer did not inspect the committed change; read the base..head diff or a changed file before deciding`，非 Git 项目为 `The reviewer did not inspect the project files; read a file in the project folder before deciding`（`src/review.js:164-166`） |
 
 - 命令检查会跳过 git 的全局选项（如 `-c`、`-C`、`--git-dir`、`--work-tree`）再取子命令，所以 `git -C <path> commit` 同样被拒。
-- 审查结束后仍会复核 Worktree 的分支、干净工作区和 HEAD；未跟踪的 `./tmp` 临时文件不算脏，HEAD 变动时审查失败并需重跑（`src/review.js:124`、`src/review.js:48-58`）。
+- 审查结束后仍会复核 Worktree 的分支、干净工作区和 HEAD；未跟踪的 `./tmp` 临时文件不算脏，HEAD 变动时审查失败并需重跑（`src/review.js:168`、`src/review.js:48-58`）。
 
 ## Git 操作规则
 
@@ -233,6 +233,6 @@ Git 动作执行时会重新检查 Task 和 checkout；HEAD 移动、分支变�
 
 ## 不完成时
 
-无法完成的 Task 记录 `failed`、`review-required` 或 `delivery-blocked`；用户主动停止的 Task 记录 `cancelled`，worker 被中断且名额释放，面板按失败显示。面板显示对应状态，由用户决定下一步（`index.js:330-376`、`src/worker-stop.js`）。失联的 `starting`、`running` 或 `resuming` 不需要人工清理：超过 2 分钟没有活着的 Worker Session 后，插件启动和下一次 `pumpWorkers` 会读 Review、分支与 Worktree HEAD 后落为 `awaiting-merge` 或 `failed`，并释放并发名额（`src/launch-queue.js:54-120`、`index.js:391-394`）。
+无法完成的 Task 记录 `failed`、`review-required` 或 `delivery-blocked`；用户主动停止的 Task 记录 `cancelled`，worker 被中断且名额释放，面板按失败显示。面板显示对应状态，由用户决定下一步（`index.js:330-376`、`src/worker-stop.js`）。失联的 `starting`、`running` 或 `resuming` 不需要人工清理：超过 2 分钟没有活着的 Worker Session 后，插件启动和下一次 `pumpWorkers` 会读 Review、分支与 Worktree HEAD 后落为 `awaiting-merge` 或 `failed`，并释放并发名额（`src/launch-queue.js:55-121`、`index.js:391-394`）。
 
 无法继续的 Worker 报告 `BLOCKED`：具体阻塞、已经尝试的内容、需要人提供的一个决定或资源。工作未完成但可继续的报告 `INCOMPLETE` 并说明剩下什么（`src/worker-prompt.js:61-73`）。

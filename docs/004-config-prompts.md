@@ -52,11 +52,11 @@ Host `0.2.2-rc.5` 的消息内容支持图片块：`{ type: 'image', attachment:
 
 | 链路 | 工具参数 | 消息构造 | 模型要求 |
 | --- | --- | --- | --- |
-| router → worker 首次派发 | `dispatch_worker.images` | 附件引用写入 Task 的 `images`，启动时追加到 `startActivation` 的首条消息（`src/dispatch.js:322-334`、`src/launch-queue.js:150-162`） | worker 模型声明图片输入，否则 Host 拒绝启动并报 `MODEL_DOES_NOT_SUPPORT_IMAGES` |
+| router → worker 首次派发 | `dispatch_worker.images` | 附件引用写入 Task 的 `images`，启动时追加到 `startActivation` 的首条消息（`src/dispatch.js:322-334`、`src/launch-queue.js:156-168`） | worker 模型声明图片输入，否则 Host 拒绝启动并报 `MODEL_DOES_NOT_SUPPORT_IMAGES` |
 | router → worker 续派发/追加合并 | `continue_worker.images`、`dispatch_worker mode=merge` 的追加请求 | 追加到 `sendMessage` 的文本之后（`src/continue.js:255`、`src/dispatch.js:72-107`） | 目标 worker 模型声明图片输入 |
 | worker → router 报告 | `message_router.images` | 追加到报告文本之后（`src/message-router.js:23-24`） | router 模型声明图片输入 |
 | worker → router report 结论 | `report_task.images` | 追加到报告文本之后（`src/report-tool.js:38-39`） | router 模型声明图片输入 |
-| worker → review | `review_worker_commit.images` | 追加到审查提示词文本之后（`src/review.js:93-143`） | reviewer 模型声明图片输入 |
+| worker → review | `review_worker_commit.images` | 追加到审查提示词文本之后（`src/review.js:93-148`） | reviewer 模型声明图片输入 |
 
 数量、单张字节数、整条消息字节数、像素和格式由 Host 的附件服务校验；插件在保存前还会按 `imageLimits` 复核单条消息的图片数量和总字节。文件缺失、不是受支持图片或附件保存失败都会让工具调用失败，不发送半条消息（`src/message-images.js:54-90`）。`mode=answer` 和 `mode=remove` 不产生 worker 消息，带 `images` 会被拒绝（`src/validation.js:38-47`）。
 

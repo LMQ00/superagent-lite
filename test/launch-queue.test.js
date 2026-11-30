@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { after, beforeEach } from 'node:test'
@@ -112,6 +112,18 @@ test('a stale starting or resuming task without a worker no longer reserves a sl
     { status: 'running', workerSessionId: 'live-worker' },
     { status: 'running', workerSessionId: 'dead-running' },
   ], now), 3)
+})
+
+test('starting a worker creates the project tmp folder', async () => {
+  const project = join(home, 'tmp-project')
+  await mkdir(project)
+  const queued = task({ status: 'queued', mode: 'report', git: false, projectRoot: project })
+  assert.equal(await createTask(queued), true)
+
+  await pumpWorkers(context([]))
+
+  assert.equal((await readTask(queued.id)).status, 'starting')
+  assert.equal((await stat(join(project, 'tmp'))).isDirectory(), true)
 })
 
 test('pumping reclaims a stuck resuming task and gives its slot to the queue', async () => {

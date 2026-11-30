@@ -3,7 +3,7 @@ import { clearHelperExpectation, expectHelper, takeHelperEvidence } from './help
 import { setLandingReview } from './landing.js'
 import { memoryPromptForProject } from './memory.js'
 import { createReviewScope } from './review-scope.js'
-import { isUntrackedTmpChange } from './tmp-write.js'
+import { isUntrackedTmpChange, ensureTmpFolder } from './tmp-write.js'
 import { runCommand } from './process.js'
 import { imageBlocks, imagesParameter } from './message-images.js'
 import { startActivation } from './subagent-start.js'
@@ -117,6 +117,11 @@ export async function runReview(ctx, agent, task, signal, images = []) {
     scope = createReviewScope({ worktree: root, workspace: true })
   }
   expectHelper(agent.session.id, scope, 'review', { projectRoot: task.projectRoot })
+  try {
+    await ensureTmpFolder(root)
+  } catch (error) {
+    ctx.logger?.warn(`superagent-lite review tmp folder: ${error instanceof Error ? error.message : String(error)}`)
+  }
   const memory = await memoryPromptForProject(task.projectRoot).catch(() => '')
   let activation
   try {

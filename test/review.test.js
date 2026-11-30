@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test, { after } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -148,6 +148,7 @@ test('the reviewer prompt carries scope and the worktree instead of the diff', a
   assert.doesNotMatch(text, /diff --git/, 'no patch header is inlined')
   assert.doesNotMatch(text, /\+updated/, 'no patch body is inlined')
   assert.doesNotMatch(text, /"patch"/, 'no patch field is inlined')
+  assert.equal((await stat(join(repo, 'tmp'))).isDirectory(), true, 'review creates the scratch folder')
   assert.equal((await readTask(id)).review.head, head)
   assert.equal((await readTask(id)).review.reviewerSessionId, 'reviewer')
   assert.equal((await readTask(id)).review.approved, true)
