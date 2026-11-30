@@ -44,13 +44,16 @@ test('dispatch_worker corrects the request into fluent, logical sentences withou
   assert.match(dispatch.parameters.properties.task.description, /do not add features, requirements, or a plan the user did not mention/)
 })
 
-test('dispatch_worker makes report, change, merge, and remove first-class modes', () => {
-  assert.deepEqual(dispatch.parameters.properties.mode.enum, ['change', 'report', 'merge', 'remove'])
+test('dispatch_worker makes answer, report, change, merge, and remove first-class modes', () => {
+  assert.deepEqual(dispatch.parameters.properties.mode.enum, ['change', 'report', 'answer', 'merge', 'remove'])
   assert.deepEqual(dispatch.parameters.required, ['mode'])
   assert.match(dispatch.description, /mode=change when the request needs project files changed/)
   assert.match(dispatch.description, /mode=report for a query or investigation/)
   assert.match(dispatch.description, /search the web and read pages/)
   assert.match(dispatch.parameters.properties.mode.description, /report: a worker handles a query or investigation and verifies read-only, including web lookup/)
+  assert.match(dispatch.description, /mode=answer when the input only asks something you can answer/)
+  assert.match(dispatch.description, /no worker, worktree, or task is created/)
+  assert.match(dispatch.parameters.properties.mode.description, /answer: answer directly without a worker or task when no project work or verification is needed/)
   assert.match(dispatch.description, /mode=merge when the user explicitly authorizes merging delivered worker branches/)
   assert.match(dispatch.description, /when a merge worker is already running for this project, dispatch appends the request to it instead of starting a second merge worker/)
   assert.match(dispatch.description, /Merge requests are new work/)
@@ -60,23 +63,23 @@ test('dispatch_worker makes report, change, merge, and remove first-class modes'
   assert.match(dispatch.parameters.properties.branches.description, /mode=merge or mode=remove/)
   assert.equal(dispatch.parameters.properties.delegate, undefined)
   assert.equal(dispatch.parameters.properties.reason, undefined)
-  assert.doesNotMatch(dispatch.description, /mode=answer/)
 })
 
 test('dispatch_worker parses the request into aspects and splits them into separate workers', () => {
   assert.match(dispatch.description, /Parse the user's words into the distinct aspects of the request and route each one/)
   assert.match(dispatch.description, /every new aspect gets its own dispatch_worker call and its own worker, so two aspects mean two workers/)
   assert.match(dispatch.description, /send that aspect with continue_worker instead of starting another worker/)
-  assert.match(dispatch.description, /Never answer an aspect inline/)
+  assert.match(dispatch.description, /A query or investigation that needs work or verification is its own report task/)
   assert.match(dispatch.description, /never fold one aspect into another worker's task/)
+  assert.match(dispatch.description, /use mode=answer only for an input that asks something the conversation or your knowledge already answers/)
 })
 
-test('the router persona names all four modes, splits tasks, and defaults merges to a new worker', async () => {
+test('the router persona names all five modes, splits tasks, and defaults merges to a new worker', async () => {
   const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
-  assert.match(persona, /Make one routing call per input: dispatch_worker for each new aspect of the request/)
-  assert.match(persona, /Set dispatch_worker mode by need: report/)
-  assert.match(persona, /report for a query or investigation, including one you could answer from memory or the conversation/)
-  assert.match(persona, /whenever the answer needs read-only repository inspection or commands/)
+  assert.match(persona, /Make one routing call per input: dispatch_worker for each new aspect of the request or a direct answer/)
+  assert.match(persona, /Set dispatch_worker mode by need: answer/)
+  assert.match(persona, /answer when the input only asks something the conversation or your knowledge already answers/)
+  assert.match(persona, /report for a query or investigation that needs work or verification, including read-only repository inspection or commands/)
   assert.match(persona, /or a read-only web lookup/)
   assert.match(persona, /report workers may search the web and read pages/)
   assert.match(persona, /change when project files must change/)
@@ -89,9 +92,9 @@ test('the router persona names all four modes, splits tasks, and defaults merges
   assert.match(persona, /A remove request is its own routing call/)
   assert.match(persona, /Parse the user's words into the distinct aspects of the request: each new aspect gets its own dispatch_worker call and its own worker, so two aspects mean two workers/)
   assert.match(persona, /if an aspect overlaps with the task a working worker already owns, or just adds to or corrects it, send that aspect with continue_worker and start no second worker/)
-  assert.match(persona, /Never answer an aspect inline and never fold one aspect into another worker's task/)
+  assert.match(persona, /A query or investigation that needs work or verification is its own report task and must not be folded into another worker's task/)
+  assert.match(persona, /use mode=answer only when the whole input asks something the conversation or your knowledge already answers/)
   assert.match(persona, /Continue a task only when it owns the same deliverable and goal and the input overlaps with it or just adds to or corrects it/)
-  assert.doesNotMatch(persona, /mode=answer/)
 })
 
 test('worker_status names every router-visible task state and one optional task', () => {

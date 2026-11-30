@@ -21,7 +21,7 @@ after(async () => {
 test('the router prompt asks for one routing decision and treats reports as background', () => {
   const text = routerPromptText()
   assert.match(text, /Before answering, make the routing decision for this input/)
-  assert.match(text, /dispatch_worker: one new aspect of the request/)
+  assert.match(text, /dispatch_worker: one new aspect of the request, or a direct answer/)
   assert.match(text, /Give each new aspect its own dispatch_worker call and its own worker; two aspects mean two workers/)
   assert.match(text, /continue_worker: an aspect that overlaps with the task a working worker already owns, or just adds to or corrects it; send that aspect to that worker instead of starting another/)
   assert.match(text, /stop_worker: directly end the current execution of a task's worker/)
@@ -36,8 +36,9 @@ test('the router prompt parses the request into aspects and splits them across w
   assert.match(text, /Parse the user's words into the distinct aspects of the request/)
   assert.match(text, /Each new aspect gets its own worker: two aspects mean two workers/)
   assert.match(text, /If an aspect overlaps with the task a working worker already owns, or just adds to or corrects it, send that aspect with continue_worker and start no second worker/)
-  assert.match(text, /Never answer an aspect inline or fold it into another worker's task/)
-  assert.doesNotMatch(text, /direct answer/)
+  assert.match(text, /A query or investigation that needs work or verification is its own report task, not a direct answer/)
+  assert.match(text, /must not be folded into another worker's task/)
+  assert.match(text, /Use mode=answer only when the input asks something the conversation or your knowledge already answers and needs no project work or verification/)
 })
 
 test('the router prompt shapes the worker instruction without distorting or adding to it', () => {

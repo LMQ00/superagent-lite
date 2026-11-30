@@ -163,6 +163,7 @@ test('dispatch validation accepts image paths and refuses them without a worker 
   }
   assert.deepEqual(validateDispatchArguments({ ...args, images: ['shot.png'] }).images, ['shot.png'])
   assert.equal('images' in validateDispatchArguments(args), false)
+  assert.throws(() => validateDispatchArguments({ mode: 'answer', images: ['shot.png'] }), /mode=answer/)
   assert.throws(() => validateDispatchArguments({ mode: 'remove', images: ['shot.png'], branches: ['sl-branch'] }), /mode=remove/)
 })
 

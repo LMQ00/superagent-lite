@@ -132,7 +132,8 @@ test('installed DSH schemas, dispatched worktree and reviewed commit', {
   const exec = { agent: parent, signal, callId: 'call' }
   await assert.rejects(dispatch.execute({ ...args, teamId: '../bad' }, exec), /teamId/)
   await assert.rejects(dispatch.execute({ title: 'Missing mode' }, exec), /mode/)
-  await assert.rejects(dispatch.execute({ mode: 'answer' }, exec), /mode/)
+  const skipped = await dispatch.execute({ mode: 'answer' }, exec)
+  assert.deepEqual(skipped, { delegated: false, mode: 'answer' })
   const dispatched = await dispatch.execute(args, exec)
   assert.equal(dispatched.delegated, true)
   assert.equal(dispatched.mode, 'change')

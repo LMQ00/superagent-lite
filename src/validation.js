@@ -1,6 +1,6 @@
 import { validateImagePaths } from './message-images.js'
 
-const MODES = ['change', 'report', 'merge', 'remove']
+const MODES = ['change', 'report', 'answer', 'merge', 'remove']
 const BRANCH_NAME = /^[A-Za-z0-9._/-]{1,200}$/
 const TASK_ID = /^[a-f0-9]{16}$/
 const MAX_TARGETS = 20
@@ -33,8 +33,12 @@ function validateTargets(value, mode) {
 
 export function validateDispatchArguments(args) {
   const mode = args?.mode
-  if (!MODES.includes(mode)) throw new TypeError('mode must be change, report, merge, or remove')
+  if (!MODES.includes(mode)) throw new TypeError('mode must be change, report, answer, merge, or remove')
   const images = validateImagePaths(args?.images)
+  if (mode === 'answer') {
+    if (images.length > 0) throw new TypeError('images need a worker message; mode=answer sends none')
+    return { delegate: false, mode }
+  }
   if (mode === 'remove') {
     if (images.length > 0) throw new TypeError('images need a worker message; mode=remove sends none')
     if (args.land !== undefined) throw new TypeError('land is only accepted for change, report, or merge tasks')

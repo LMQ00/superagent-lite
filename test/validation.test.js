@@ -2,12 +2,12 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { validateDispatchArguments } from '../src/validation.js'
 
-test('mode=answer is no longer accepted, so a query task needs its own worker', () => {
-  assert.throws(() => validateDispatchArguments({ mode: 'answer' }), /mode/)
-  assert.throws(() => validateDispatchArguments({ mode: 'answer', title: 'ignored' }), /mode/)
+test('mode=answer answers directly and needs no title, team, task, or reason', () => {
+  assert.deepEqual(validateDispatchArguments({ mode: 'answer' }), { delegate: false, mode: 'answer' })
+  assert.deepEqual(validateDispatchArguments({ mode: 'answer', title: 'ignored' }), { delegate: false, mode: 'answer' })
 })
 
-test('mode is required and limited to change, report, merge, and remove', () => {
+test('mode is required and limited to change, report, answer, merge, and remove', () => {
   assert.throws(() => validateDispatchArguments({}), /mode/)
   assert.throws(() => validateDispatchArguments({ delegate: false, reason: 'old interface' }), /mode/)
   assert.throws(() => validateDispatchArguments({ mode: 'docs' }), /mode/)
