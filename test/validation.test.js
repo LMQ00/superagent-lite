@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
+import { resolve } from 'node:path'
 import test from 'node:test'
 import { validateDispatchArguments } from '../src/validation.js'
 
-test('mode=answer answers directly and needs no title, team, task, or reason', () => {
+const project = resolve('projects', 'alpha')
+
+test('mode=answer answers directly and needs no title, project, task, or reason', () => {
   assert.deepEqual(validateDispatchArguments({ mode: 'answer' }), { delegate: false, mode: 'answer' })
   assert.deepEqual(validateDispatchArguments({ mode: 'answer', title: 'ignored' }), { delegate: false, mode: 'answer' })
 })
@@ -14,21 +17,22 @@ test('mode is required and limited to change, report, answer, merge, and remove'
   assert.throws(() => validateDispatchArguments({ mode: 'remove' }), /branches/)
 })
 
-test('change and report require title, team and task', () => {
+test('change and report require title, project and task', () => {
   for (const mode of ['change', 'report']) {
-    assert.throws(() => validateDispatchArguments({ mode, teamId: 'team', task: 'do it' }), /title/)
-    assert.throws(() => validateDispatchArguments({ mode, title: 't', task: 'do it' }), /teamId/)
-    assert.throws(() => validateDispatchArguments({ mode, teamId: 'bad team', title: 't', task: 'do it' }), /teamId/)
-    assert.throws(() => validateDispatchArguments({ mode, teamId: 'team', title: 't' }), /task/)
+    assert.throws(() => validateDispatchArguments({ mode, project, task: 'do it' }), /title/)
+    assert.throws(() => validateDispatchArguments({ mode, title: 't', task: 'do it' }), /project/)
+    assert.throws(() => validateDispatchArguments({ mode, project: 'relative/project', title: 't', task: 'do it' }), /project/)
+    assert.throws(() => validateDispatchArguments({ mode, project: 'bad project', title: 't', task: 'do it' }), /project/)
+    assert.throws(() => validateDispatchArguments({ mode, project, title: 't' }), /task/)
   }
 })
 
-test('change and report keep their mode and trim the task text', () => {
-  const args = { teamId: 'team', title: ' t ', task: ' do it ' }
+test('change and report keep their mode, absolute project and trim the task text', () => {
+  const args = { project, title: ' t ', task: ' do it ' }
   assert.deepEqual(validateDispatchArguments({ ...args, mode: 'change', worktreeName: ' fix-plan-color ' }), {
     delegate: true,
     title: 't',
-    teamId: 'team',
+    project,
     task: 'do it',
     mode: 'change',
     land: false,
@@ -38,7 +42,7 @@ test('change and report keep their mode and trim the task text', () => {
 })
 
 test('change and merge require a readable English worktree name', () => {
-  const args = { teamId: 'team', title: 't', task: 'do it' }
+  const args = { project, title: 't', task: 'do it' }
   for (const mode of ['change', 'merge']) {
     assert.throws(() => validateDispatchArguments({ ...args, mode }), /worktreeName is required/)
     assert.throws(() => validateDispatchArguments({ ...args, mode, worktreeName: '' }), /worktreeName must be/)
@@ -56,18 +60,18 @@ test('change and merge require a readable English worktree name', () => {
 })
 
 test('land defaults to false, accepts true, and rejects other values or report tasks', () => {
-  const args = { mode: 'change', worktreeName: 'change-notes', teamId: 'team', title: 't', task: 'do it' }
+  const args = { mode: 'change', worktreeName: 'change-notes', project, title: 't', task: 'do it' }
   assert.equal(validateDispatchArguments(args).land, false)
   assert.equal(validateDispatchArguments({ ...args, land: true }).land, true)
   assert.throws(() => validateDispatchArguments({ ...args, land: 'yes' }), /land/)
   assert.throws(
-    () => validateDispatchArguments({ mode: 'report', teamId: 'team', title: 't', task: 'do it', land: true }),
+    () => validateDispatchArguments({ mode: 'report', project, title: 't', task: 'do it', land: true }),
     /report-only tasks cannot be authorized to land/,
   )
 })
 
 test('merge dispatches require land, targets, and keep branches in order without duplicates', () => {
-  const args = { mode: 'merge', teamId: 'team', title: 'Merge branches', worktreeName: 'merge-branches', task: 'merge these', land: true }
+  const args = { mode: 'merge', project, title: 'Merge branches', worktreeName: 'merge-branches', task: 'merge these', land: true }
   assert.throws(() => validateDispatchArguments({ ...args, land: false }), /merge tasks require land=true/)
   assert.throws(() => validateDispatchArguments({ ...args, branches: [] }), /branches/)
   assert.throws(() => validateDispatchArguments({ ...args, branches: ['bad branch'] }), /merge target/)
@@ -79,7 +83,7 @@ test('merge dispatches require land, targets, and keep branches in order without
   assert.throws(() => validateDispatchArguments({ ...args, mode: 'change', branches: ['sl-one'] }), /only accepted for merge and remove/)
 })
 
-test('mode=remove needs only branches and keeps target order without duplicates', () => {
+test('mode=remove needs only branches and accepts an optional absolute project', () => {
   assert.deepEqual(validateDispatchArguments({
     mode: 'remove',
     branches: ['sl-one', 'a4939a132f499bb4', 'sl-one'],
@@ -88,6 +92,15 @@ test('mode=remove needs only branches and keeps target order without duplicates'
     mode: 'remove',
     branches: ['sl-one', 'a4939a132f499bb4'],
   })
+  assert.deepEqual(validateDispatchArguments({
+    mode: 'remove', project, branches: ['sl-one'],
+  }), {
+    delegate: false,
+    mode: 'remove',
+    branches: ['sl-one'],
+    project,
+  })
+  assert.throws(() => validateDispatchArguments({ mode: 'remove', project: 'relative', branches: ['sl-one'] }), /project/)
   assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: [] }), /branches/)
   assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: ['bad branch'] }), /remove target/)
   assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: ['-bad'] }), /remove target/)

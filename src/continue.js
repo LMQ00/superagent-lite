@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readTask, updateTask } from './task-store.js'
-import { belongsToProject, routerDirectory } from './project-scope.js'
 import { grantLanding, landingAuthorizationRule, landingRule, nonGitLandingRule, revokeLanding } from './landing.js'
 import { adoptGitTask } from './git-mode.js'
 import { validateLandFlag } from './validation.js'
@@ -249,8 +248,8 @@ export function createContinueTool(ctx) {
       const text = task.trim()
       if (!parent || !/^[a-f0-9]{16}$/.test(taskId) || !text || text.length > 20000) throw new Error('A task ID and follow-up text are required')
       const stored = await readTask(taskId)
-      if (!stored || stored.parentSessionId !== parent.id || !belongsToProject(stored, routerDirectory(ctx, parent))) {
-        throw new Error('Task does not belong to this router Session and project')
+      if (!stored || stored.parentSessionId !== parent.id) {
+        throw new Error('Task does not belong to this router Session')
       }
       const record = await adoptGitTask(stored)
       const switchedToGit = stored.git === false && record.git !== false

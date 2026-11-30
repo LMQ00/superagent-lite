@@ -6,10 +6,10 @@
 
 | 区 | 装什么 | 位置 |
 | --- | --- | --- |
-| Router persona | 路由范围、客观回答、一次决定、回复格式、合并授权边界与「合并默认派新 worker」、`continue_worker` 和 `stop_worker` 两个 worker 管理工具，以及给 worker 附带本地图片的提示 | `cordis.patch.yml:21-49`，预设 `superagent-lite` 的 `persona.prefix` |
-| Worker persona | 一行身份和模型变量 | `cordis.patch.yml:92`，预设 `superagent-lite-worker` |
-| 捆绑组成 | worktree 服务、两个预设、工具行、compaction | `cordis.patch.yml:1-134` |
-| 路由工具文字 | `dispatch_worker`、`continue_worker`、`stop_worker` 和 `worker_status` 的描述和参数说明，包括 `mode` 的五种取值、change/merge 的英文 `worktreeName`、merge/remove 目标、显式 `land` 授权、`images` 本地图片路径，以及按排队、运行、已交付、已取消和失败查询任务；`continue_worker` 和 `stop_worker` 写明是已有 worker 的管理工具，`continue_worker` 的排队「稍后再试」结果也在工具文字之外由代码返回 | `src/dispatch.js:246-266`、`src/continue.js:230-247`、`src/continue.js:278-280`、`src/worker-stop.js:32-69`、`src/worker-status.js` |
+| Router persona | 路由范围、`project` 绝对路径与项目归属、客观回答、一次决定、回复格式、合并授权边界与「合并默认派新 worker」、`continue_worker` 和 `stop_worker` 两个 worker 管理工具，以及给 worker 附带本地图片的提示 | `cordis.patch.yml:21-50`，预设 `superagent-lite` 的 `persona.prefix` |
+| Worker persona | 一行身份和模型变量 | `cordis.patch.yml:93`，预设 `superagent-lite-worker` |
+| 捆绑组成 | worktree 服务、两个预设、工具行、compaction | `cordis.patch.yml:1-136` |
+| 路由工具文字 | `dispatch_worker`、`continue_worker`、`stop_worker` 和 `worker_status` 的描述和参数说明，包括 `mode` 的五种取值、change/merge 的英文 `worktreeName`、merge/remove 目标、显式 `land` 授权、`images` 本地图片路径，以及按排队、运行、已交付、已取消和失败查询任务；`continue_worker` 和 `stop_worker` 写明是已有 worker 的管理工具，`continue_worker` 的排队「稍后再试」结果也在工具文字之外由代码返回 | `src/dispatch.js:258-311`、`src/continue.js:230-247`、`src/continue.js:278-280`、`src/worker-stop.js:34-71`、`src/worker-status.js` |
 | Router 每轮路由提醒 | 每个请求注入的路由决定提醒；每轮首次装配时写入本轮时间标记，使运行时上下文快照每轮重新记录、在 GUI 中每轮可见；以及给 worker 的任务文字要改正语病和没逻辑的表述、通顺有逻辑且保留原意、不增加修饰和用户未提到的功能 | `src/router-prompt.js:1-42`、`router.js:18` |
 | Worker 任务消息 | 头部、需求、change/report/merge 模式（report 段也要求按仓库 `AGENTS.md` 的约定执行，但不扩大只读授权）、`land` 条件规则、非 Git 项目的直接修改规则、change 模式先查知识库的要求、`images` 附加图片说明，以及 `Before` / `During` / `After` / `Reporting` 段 | `src/worker-prompt.js:1-154` |
 | 恢复消息 | 任务标识（Task ID、分支、Worktree、base）、不可变规则、标明为唯一权威指令的 `Follow-up`，以及条件式 `land` 规则；change 续派发先要求查询知识库，非 Git 项目改为项目目录和直接修改规则，report 任务改为只读检查、联网检索和 `report_task` 规则；`images` 按 Router 当前目录附加；仅检测到上下文压缩时回放需求 | `src/continue.js:83-190` |
@@ -52,17 +52,17 @@ Host `0.2.2-rc.5` 的消息内容支持图片块：`{ type: 'image', attachment:
 
 | 链路 | 工具参数 | 消息构造 | 模型要求 |
 | --- | --- | --- | --- |
-| router → worker 首次派发 | `dispatch_worker.images` | 附件引用写入 Task 的 `images`，启动时追加到 `startActivation` 的首条消息（`src/dispatch.js:322-334`、`src/launch-queue.js:150-162`） | worker 模型声明图片输入，否则 Host 拒绝启动并报 `MODEL_DOES_NOT_SUPPORT_IMAGES` |
+| router → worker 首次派发 | `dispatch_worker.images` | 附件引用写入 Task 的 `images`，启动时追加到 `startActivation` 的首条消息（`src/dispatch.js:330-340`、`src/launch-queue.js:150-162`） | worker 模型声明图片输入，否则 Host 拒绝启动并报 `MODEL_DOES_NOT_SUPPORT_IMAGES` |
 | router → worker 续派发/追加合并 | `continue_worker.images`、`dispatch_worker mode=merge` 的追加请求 | 追加到 `sendMessage` 的文本之后（`src/continue.js:255`、`src/dispatch.js:72-107`） | 目标 worker 模型声明图片输入 |
 | worker → router 报告 | `message_router.images` | 追加到报告文本之后（`src/message-router.js:23-24`） | router 模型声明图片输入 |
 | worker → router report 结论 | `report_task.images` | 追加到报告文本之后（`src/report-tool.js:37-38`） | router 模型声明图片输入 |
 | worker → review | `review_worker_commit.images` | 追加到审查提示词文本之后（`src/review.js:91-141`） | reviewer 模型声明图片输入 |
 
-数量、单张字节数、整条消息字节数、像素和格式由 Host 的附件服务校验；插件在保存前还会按 `imageLimits` 复核单条消息的图片数量和总字节。文件缺失、不是受支持图片或附件保存失败都会让工具调用失败，不发送半条消息（`src/message-images.js:54-90`）。`mode=answer` 和 `mode=remove` 不产生 worker 消息，带 `images` 会被拒绝（`src/validation.js:38-47`）。
+数量、单张字节数、整条消息字节数、像素和格式由 Host 的附件服务校验；插件在保存前还会按 `imageLimits` 复核单条消息的图片数量和总字节。文件缺失、不是受支持图片或附件保存失败都会让工具调用失败，不发送半条消息（`src/message-images.js:54-90`）。`mode=answer` 和 `mode=remove` 不产生 worker 消息，带 `images` 会被拒绝（`src/validation.js:49-65`）。
 
 ## Worker 状态查询
 
-`worker_status` 是 Router 的路由工具之一，不派发工作。它只查询本 Router Session 在当前项目派发的任务，按 `queued`、`running`、`delivered`、`cancelled`、`failed` 分组，返回 Task ID、标题、Team、模式、Worker Session 和存储状态；传 `taskId` 只查一个任务。任务被停止、排队中的 Worker 开始执行时，插件向 Router 注入 `source.kind = superagent-lite-worker-status` 的后台状态通知；通知不打开新回合、不算新输入，`worker_status` 提供当前全量状态。
+`worker_status` 是 Router 的路由工具之一，不派发工作。它查询本 Router Session 派发的任务（包括派到其他项目的任务），按 `queued`、`running`、`delivered`、`cancelled`、`failed` 分组，返回 Task ID、标题、项目路径、模式、Worker Session 和存储状态；传 `taskId` 只查一个任务。任务被停止、排队中的 Worker 开始执行时，插件向 Router 注入 `source.kind = superagent-lite-worker-status` 的后台状态通知；通知不打开新回合、不算新输入，`worker_status` 提供当前全量状态。
 
 ## 记忆提示词与注入
 
@@ -90,7 +90,7 @@ Worker 和 Reviewer 的 skill catalog 在会话内保持稳定：memory 写入 s
 
 ## 回复规则
 
-Router persona 固定可见回复（`cordis.patch.yml:42-49`）：
+Router persona 固定可见回复（`cordis.patch.yml:43-50`）：
 
 - Router 客观、按逻辑回答：评估并按原样转述请求，不附和、不称赞、不重述或改写用户观点；路由不添加需求、实现计划、验收标准或重复的政策清单。
 - 一句话给出结果和下一步：`Started: <具体改动>` 或 `<结果>；<下一步>`。写明具体对象和预期结果，不用笼统的「已处理」。
@@ -120,13 +120,13 @@ Host 拼装系统提示，再在模型调用前附上运行时上下文。插件
 5. Router 路由提醒：Router 预设以 order `175` 注册必需运行时上下文，每个请求提醒先做一次路由决定（`dispatch_worker`、`continue_worker`、`stop_worker`，只问任务状态时 `worker_status`），并要求交给 worker 的任务文字改正语病和没逻辑的表述，通顺有逻辑、保留原意、不曲解、不增加修饰或用户没提到的功能；报告、状态通知、时间、摘要和提醒是背景，不算新输入。DSH 只在运行时上下文快照变化时记录新的快照，所以提醒在每轮首次装配时写入本轮时间标记并缓存到该轮结束：同一轮内的多次装配内容不变，换一轮就生成新文本，GUI 每轮都能看到这条提醒；重启后恢复的会话在新一轮同样生成新文本并重新记录快照（`src/router-prompt.js:1-42`、`router.js:18`）。
 6. 会话消息：`buildWorkerPrompt` 生成的任务消息、`continue_worker` 的更新或恢复消息、`message_router` 的报告、reviewer 的审查请求、memory 的蒸馏请求、派发守卫的提醒、任务停止/排队开始的 `worker-status` 后台通知。任务消息、续派消息、报告和审查请求可以携带 `images` 指定的本地图片块。
 
-两个预设都挂载 `@deepseek-ai/dsh-agent-instructions`，因此 Router 和 Worker 都读取 `AGENTS.md`。对 Router 来说它是仓库约定，不是任务；注入的指令本身不能授权推送或合并。Worker 任务消息（包括 report 只读任务）明确要求按这些约定执行，但约定不能扩大任务授权，也不能放宽 report 的只读边界（`cordis.patch.yml:25-26`、`cordis.patch.yml:50-53`、`cordis.patch.yml:93-96`、`cordis.patch.yml:81-87`、`src/worker-prompt.js:17-20`、`src/worker-prompt.js:37-63`）。
+两个预设都挂载 `@deepseek-ai/dsh-agent-instructions`，因此 Router 和 Worker 都读取 `AGENTS.md`。对 Router 来说它是仓库约定，不是任务；注入的指令本身不能授权推送或合并。Worker 任务消息（包括 report 只读任务）明确要求按这些约定执行，但约定不能扩大任务授权，也不能放宽 report 的只读边界（`cordis.patch.yml:25-26`、`cordis.patch.yml:51-54`、`cordis.patch.yml:94-97`、`cordis.patch.yml:82-88`、`src/worker-prompt.js:17-20`、`src/worker-prompt.js:37-63`）。
 
 ## 优先级
 
 从强到弱：
 
-1. **代码门槛。** 参数校验、工具守卫、冻结点、只读 helper、状态检查和 Git 预检决定能发生什么，无论文字怎么写（`src/validation.js:3-18`、`index.js:228-247`、`src/helper-guard.js:84-131`、`src/git-actions.js:200-280`）。
+1. **代码门槛。** 参数校验、工具守卫、冻结点、只读 helper、状态检查和 Git 预检决定能发生什么，无论文字怎么写（`src/validation.js:9-20`、`index.js:228-247`、`src/helper-guard.js:84-131`、`src/git-actions.js:200-280`）。
 2. **Host 权限。** 挂载的工具集、沙箱策略、批准策略和子代理深度约束每个 Session。
 3. **预设 persona。** Router 的决定与回复规则，Worker 的身份。
 4. **工具描述和生成消息。** 它们告诉模型工具的用途和 Worker 必须做什么。

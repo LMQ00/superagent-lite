@@ -95,11 +95,10 @@ async function createWorker(agents, workerSessionId) {
   return { worker, registered, guard: args => guard(args) }
 }
 
-async function createRunningTask({ id, workerSessionId, repo, baseCommit, mode, teamId = 'team' }) {
+async function createRunningTask({ id, workerSessionId, repo, baseCommit, mode }) {
   await createTask({
     id,
     title: 'Diagnose the merge worker',
-    teamId,
     task: '只做诊断，本轮不改代码。给出结论与证据。',
     parentSessionId: 'router',
     projectRoot: repo,
@@ -122,7 +121,7 @@ test('a report-only task completes through report_task without a branch, commit,
   const env = harness(repo)
   await apply(env.ctx)
   const taskId = '0123456789abcdef'
-  await createRunningTask({ id: taskId, workerSessionId: 'worker-report', repo, baseCommit, mode: 'report', teamId: 'team-report' })
+  await createRunningTask({ id: taskId, workerSessionId: 'worker-report', repo, baseCommit, mode: 'report' })
   const { worker, registered, guard } = await createWorker(env.agents, 'worker-report')
   await env.listeners.get('agent/created')({ agent: worker })
 
@@ -179,7 +178,7 @@ test('a report-only task cannot report after committing', async () => {
   const env = harness(repo)
   await apply(env.ctx)
   const taskId = 'fedcba9876543210'
-  await createRunningTask({ id: taskId, workerSessionId: 'worker-commit', repo, baseCommit, mode: 'report', teamId: 'team-commit' })
+  await createRunningTask({ id: taskId, workerSessionId: 'worker-commit', repo, baseCommit, mode: 'report' })
   const { worker, registered } = await createWorker(env.agents, 'worker-commit')
   await env.listeners.get('agent/created')({ agent: worker })
 
@@ -205,7 +204,7 @@ test('a report-only task cannot report after changing the project checkout', asy
   const env = harness(repo)
   await apply(env.ctx)
   const taskId = 'fedcba9876543211'
-  await createRunningTask({ id: taskId, workerSessionId: 'worker-dirty', repo, baseCommit, mode: 'report', teamId: 'team-dirty' })
+  await createRunningTask({ id: taskId, workerSessionId: 'worker-dirty', repo, baseCommit, mode: 'report' })
   const { worker, registered } = await createWorker(env.agents, 'worker-dirty')
   await env.listeners.get('agent/created')({ agent: worker })
 
@@ -228,7 +227,7 @@ test('the host never delivers a report-only task, even with a reviewed worktree'
   const env = harness(repo)
   await apply(env.ctx)
   const taskId = '0011223344556677'
-  await createRunningTask({ id: taskId, workerSessionId: 'worker-forged', repo, baseCommit, mode: 'report', teamId: 'team-forged' })
+  await createRunningTask({ id: taskId, workerSessionId: 'worker-forged', repo, baseCommit, mode: 'report' })
   const { updateTask } = await import('../src/task-store.js')
   await updateTask(taskId, {
     status: 'running',
@@ -250,7 +249,7 @@ test('a change task cannot report and still has to create its worktree first', a
   const env = harness(repo)
   await apply(env.ctx)
   const taskId = '8899aabbccddeeff'
-  await createRunningTask({ id: taskId, workerSessionId: 'worker-change', repo, baseCommit, mode: 'change', teamId: 'team-change' })
+  await createRunningTask({ id: taskId, workerSessionId: 'worker-change', repo, baseCommit, mode: 'change' })
   const { worker, registered, guard } = await createWorker(env.agents, 'worker-change')
   await env.listeners.get('agent/created')({ agent: worker })
 
@@ -270,14 +269,14 @@ test('dispatch stores the report mode and builds a report-only prompt', async ()
   const exec = { agent: { id: 'router', session: { id: 'router' } }, callId: 'call', signal: new AbortController().signal }
 
   await assert.rejects(
-    dispatch.execute({ mode: 'docs', teamId: 'team-dispatch', title: 'Bad mode', task: 'x' }, exec),
+    dispatch.execute({ mode: 'docs', project: repo, title: 'Bad mode', task: 'x' }, exec),
     /mode/,
   )
   await assert.rejects(
-    dispatch.execute({ mode: 'report', teamId: 'team-dispatch', title: 'Bad land', task: 'x', land: true }, exec),
+    dispatch.execute({ mode: 'report', project: repo, title: 'Bad land', task: 'x', land: true }, exec),
     /report-only tasks cannot be authorized to land/,
   )
-  const result = await dispatch.execute({ mode: 'report', teamId: 'team-dispatch', title: 'Diagnose', task: '只做诊断，不改代码' }, exec)
+  const result = await dispatch.execute({ mode: 'report', project: repo, title: 'Diagnose', task: '只做诊断，不改代码' }, exec)
   assert.equal(result.delegated, true)
   assert.equal(result.mode, 'report')
   const task = await readTask(result.taskId)

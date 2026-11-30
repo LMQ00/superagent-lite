@@ -51,7 +51,7 @@
 | 选择 | Task 标题前的复选框；正在合并或发布的 Task 不可勾选（`client.js:1152-1220`） |
 | 状态 | 六个状态之一，带状态点或 spinner；「未确认」是运行中 Task 的警告标签，「排队中」表示正在等待并发名额，「已取消」表示用户停止，三者都不是第七个状态。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有 Worker Session 时，插件启动扫描和派发、Task 结束、停止任务、Worker 释放名额或保存设置触发的队列检查会读 Review、分支和 Worktree HEAD 后把它回收为「未合并」或失败；之后的读取显示回收后的状态而不是一直「未确认」（`client.js:714-719`、`client.js:1180-1182`、`src/launch-queue.js:54-120`、`index.js:389-392`） |
 | 标题 | 标题；没有标题时显示 Task ID |
-| 团队与项目 | Team 名和项目根 |
+| 项目 | 项目根，即任务行显示和项目筛选所用的绝对路径 |
 | 更新时间 | 存储的 `updatedAt`，缺失时用 `createdAt`，按本地时间 |
 | 失败原因 | 失败 Task 上显示保存的失败文本 |
 | ID | 16 位 Task ID |
@@ -91,13 +91,13 @@
 
 ### 停止任务
 
-运行中或排队中的 Task 行显示「停止」，其他状态没有这个按钮。点击后不打开确认弹窗，直接向 `/superagent-lite/tasks` 发送 `POST`，body 为 `{"taskId":"<id>","action":"stop"}`；成功后该行保留在列表里，状态按 Host 返回的 `cancelled` 就地更新为「失败」分组并加上「已取消」标签，显示「任务已停止；worker 已中断，并发名额已释放。」，不刷新页面、不重新加载列表；在「排队中」筛选下操作后该行离开排队列表，筛选显示空状态。服务端只接受 owner，在 Task 锁内把 `queued`、`starting`、`running` 或 `resuming` 写成 `cancelled`，调用 `ctx.subagents.interrupt` 中断 Worker 当前执行，并立即触发启动队列；已经取消的 Task 重复停止返回 200，不会报错。Router 直接说停止时走 `stop_worker`，与面板共用同一停止路径。停止不删除记录、Session 映射、worker 分支或 Worktree，也不会恢复已停止的 Task（`client.js:934-966`、`client.js:1189-1193`、`src/board.js:23-69`、`src/task-store.js:126-146`、`src/worker-stop.js`、`src/worker-control.js:5-20`）。
+运行中或排队中的 Task 行显示「停止」，其他状态没有这个按钮。点击后不打开确认弹窗，直接向 `/superagent-lite/tasks` 发送 `POST`，body 为 `{"taskId":"<id>","action":"stop"}`；成功后该行保留在列表里，状态按 Host 返回的 `cancelled` 就地更新为「失败」分组并加上「已取消」标签，显示「任务已停止；worker 已中断，并发名额已释放。」，不刷新页面、不重新加载列表；在「排队中」筛选下操作后该行离开排队列表，筛选显示空状态。服务端只接受 owner，在 Task 锁内把 `queued`、`starting`、`running` 或 `resuming` 写成 `cancelled`，调用 `ctx.subagents.interrupt` 中断 Worker 当前执行，并立即触发启动队列；已经取消的 Task 重复停止返回 200，不会报错。Router 直接说停止时走 `stop_worker`，与面板共用同一停止路径。停止不删除记录、Session 映射、worker 分支或 Worktree，也不会恢复已停止的 Task（`client.js:934-966`、`client.js:1189-1193`、`src/board.js:23-69`、`src/task-store.js:120-140`、`src/worker-stop.js`、`src/worker-control.js:5-20`）。
 
 「已取消」是明确的用户停止终态，不是 worker 回合失败：停止写入 `cancelled` 和 `cancelledAt`，没有失败原因，也不会自动恢复；worker 失败（`failed`）和交付阻塞（`delivery-blocked`、`merge-conflict`）由回合或交付事件写入并保留失败原因。
 
 ### 删除任务
 
-每行都显示「删除任务」。正在合并或发布（存储状态 `merging` 或 `publishing`）时按钮禁用，原因放在 `title`。点击后打开确认弹窗；任务仍运行或排队时，弹窗说明会先停止 worker，确认后发送 `DELETE /superagent-lite/tasks?taskId=<id>`。Host 先在 Task 锁内停止任务并中断 worker，再等待 worker 离开运行态；等待超过 10 秒返回 `409` 并保留记录。确认已停后移除任务记录和 worker 会话映射，不删除 worker 分支或 Worktree；面板关闭弹窗并就地移除该行（`client.js:1089-1220`、`client.js:1231-1235`、`src/board.js:70-120`、`src/worker-control.js:22-42`、`src/task-store.js:107-124`）。
+每行都显示「删除任务」。正在合并或发布（存储状态 `merging` 或 `publishing`）时按钮禁用，原因放在 `title`。点击后打开确认弹窗；任务仍运行或排队时，弹窗说明会先停止 worker，确认后发送 `DELETE /superagent-lite/tasks?taskId=<id>`。Host 先在 Task 锁内停止任务并中断 worker，再等待 worker 离开运行态；等待超过 10 秒返回 `409` 并保留记录。确认已停后移除任务记录和 worker 会话映射，不删除 worker 分支或 Worktree；面板关闭弹窗并就地移除该行（`client.js:1089-1220`、`client.js:1231-1235`、`src/board.js:70-120`、`src/worker-control.js:22-42`、`src/task-store.js:101-117`）。
 
 合并或发布正在执行（存储状态为 `merging` 或 `publishing`）时，服务端拒绝删除；空 ID 或未知 ID 分别返回 400 和 404。
 

@@ -1,5 +1,4 @@
 import { readTask, STOPPABLE_STATUSES, stopTask } from './task-store.js'
-import { belongsToProject, routerDirectory } from './project-scope.js'
 import { pumpWorkers } from './launch-queue.js'
 import { notifyWorkerStatus } from './worker-status.js'
 import { interruptWorker, waitForWorkerStop } from './worker-control.js'
@@ -35,7 +34,7 @@ export async function stopWorker(ctx, taskId, { waitForStop = false, notify = tr
 export function createStopTool(ctx) {
   return {
     name: 'stop_worker',
-    description: 'Stop the worker of a task already dispatched by this Router Session in its current project. It is a management tool for an existing task, paired with continue_worker: continue_worker sends a follow-up, while stop_worker directly ends the worker\'s current execution. Use it only when the user\'s input asks to stop, terminate, or cancel that worker. The task record is kept as cancelled, the worker Session is interrupted, its concurrency slot is freed, and the panel counts the task as failed; no worker branch or worktree is deleted. It is this input\'s routing decision; do not also dispatch or continue.',
+    description: 'Stop the worker of a task already dispatched by this Router Session. It is a management tool for an existing task, paired with continue_worker: continue_worker sends a follow-up, while stop_worker directly ends the worker\'s current execution. Use it only when the user\'s input asks to stop, terminate, or cancel that worker. The task record is kept as cancelled, the worker Session is interrupted, its concurrency slot is freed, and the panel counts the task as failed; no worker branch or worktree is deleted. It is this input\'s routing decision; do not also dispatch or continue.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -52,8 +51,8 @@ export function createStopTool(ctx) {
         throw new TypeError('A 16-character lowercase hexadecimal task ID is required')
       }
       const record = await readTask(taskId)
-      if (!record || record.parentSessionId !== parent.id || !belongsToProject(record, routerDirectory(ctx, parent))) {
-        throw new Error('Task does not belong to this router Session and project')
+      if (!record || record.parentSessionId !== parent.id) {
+        throw new Error('Task does not belong to this router Session')
       }
       if (record.status === 'cancelled') {
         return `Task ${taskId} is already cancelled; its worker is not running.`

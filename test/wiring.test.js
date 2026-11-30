@@ -115,7 +115,7 @@ test('web panels register on both the legacy requestRejection and the newer conn
   const projectRoot = join(home, 'compat-project')
   const taskId = 'abcdefabcdefabcd'
   assert.equal(await createTask({
-    id: taskId, title: 'Compat probe', teamId: 'compat-team', task: 'Probe panel routes',
+    id: taskId, title: 'Compat probe', task: 'Probe panel routes',
     mode: 'report', git: false, parentSessionId: 'router', projectRoot,
     status: 'running', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
   }), true)
@@ -201,7 +201,7 @@ test('apply reclaims a stale running record without a live worker', async () => 
   const { STALE_ACTIVE_MS } = await import('../src/launch-queue.js')
   const stale = new Date(Date.now() - STALE_ACTIVE_MS - 60_000).toISOString()
   const task = {
-    id: 'abcdefabcdefabcd', title: 'Lost worker', teamId: 'team', task: 'Do the work',
+    id: 'abcdefabcdefabcd', title: 'Lost worker', task: 'Do the work',
     mode: 'change', git: false, parentSessionId: 'router', projectRoot: home,
     workerSessionId: 'lost-worker', status: 'running', createdAt: stale, updatedAt: stale,
   }

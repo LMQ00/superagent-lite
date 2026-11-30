@@ -19,7 +19,6 @@ const { expectHelper } = await import('../src/helper-guard.js')
 const { createTask, linkWorkerSession, removeTask } = await import('../src/task-store.js')
 
 const projectRoot = join(home, 'project')
-const teamId = 'team-reactivate'
 const taskIds = [
   'aaaaaaaaaaaaaaa1',
   'aaaaaaaaaaaaaaa2',
@@ -88,7 +87,6 @@ async function runningTask(id, workerSessionId, { mode = 'change', worktree } = 
   await createTask({
     id,
     title: 'Reactivation probe',
-    teamId,
     task: 'Probe worker tool registration.',
     mode,
     parentSessionId: 'router',

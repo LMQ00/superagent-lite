@@ -1,3 +1,4 @@
+import { isAbsolute, resolve } from 'node:path'
 import { validateImagePaths } from './message-images.js'
 
 const MODES = ['change', 'report', 'answer', 'merge', 'remove']
@@ -17,6 +18,18 @@ function validateWorktreeName(value, mode) {
     throw new RangeError('worktreeName must be 1-4 lowercase English kebab-case words, at most 32 characters')
   }
   return name
+}
+
+// The project parameter is the project root the task belongs to, the same
+// absolute path the task panel uses to filter projects. It decides the worker's
+// project scope, independent of the Router's own working directory.
+function validateProject(value) {
+  if (typeof value !== 'string') throw new TypeError('project must be an absolute path')
+  const project = value.trim()
+  if (!project || project.includes('\0') || !isAbsolute(project)) {
+    throw new TypeError('project must be an absolute path')
+  }
+  return resolve(project)
 }
 
 function validateTargets(value, mode) {
@@ -43,11 +56,12 @@ export function validateDispatchArguments(args) {
     if (images.length > 0) throw new TypeError('images need a worker message; mode=remove sends none')
     if (args.land !== undefined) throw new TypeError('land is only accepted for change, report, or merge tasks')
     if (args.worktreeName !== undefined) throw new TypeError('worktreeName is only accepted for change and merge tasks')
-    return { delegate: false, mode, branches: validateTargets(args.branches, 'remove') }
+    return {
+      delegate: false, mode, branches: validateTargets(args.branches, 'remove'),
+      ...(args.project === undefined ? {} : { project: validateProject(args.project) }),
+    }
   }
-  if (typeof args.teamId !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(args.teamId)) {
-    throw new TypeError('teamId must use 1-64 letters, digits, dots, underscores, or hyphens')
-  }
+  const project = validateProject(args.project)
   if (typeof args.title !== 'string') throw new TypeError('title is required')
   if (typeof args.task !== 'string') throw new TypeError('task is required')
   const title = args.title.trim()
@@ -60,13 +74,13 @@ export function validateDispatchArguments(args) {
   if (mode === 'merge') {
     if (!land) throw new TypeError('merge tasks require land=true')
     return {
-      delegate: true, title, teamId: args.teamId, task, mode, land, worktreeName,
+      delegate: true, title, project, task, mode, land, worktreeName,
       branches: validateTargets(args.branches, 'merge'), ...(images.length > 0 ? { images } : {}),
     }
   }
   if (args.branches !== undefined) throw new TypeError('branches are only accepted for merge and remove tasks')
   return {
-    delegate: true, title, teamId: args.teamId, task, mode, land,
+    delegate: true, title, project, task, mode, land,
     ...(worktreeName ? { worktreeName } : {}), ...(images.length > 0 ? { images } : {}),
   }
 }
@@ -74,8 +88,4 @@ export function validateDispatchArguments(args) {
 export function validateLandFlag(value) {
   if (value !== undefined && typeof value !== 'boolean') throw new TypeError('land must be true or false')
   return value === true
-}
-
-export function validTeamId(value) {
-  return typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(value)
 }

@@ -91,7 +91,7 @@ test('a non-git folder dispatches change work directly in place without a worktr
     mode: 'change',
     title: 'Update notes',
     worktreeName: 'update-notes',
-    teamId: 'team-native-change',
+    project: projectRoot,
     task: 'Update notes.txt and its tests.',
   }, exec('dispatch-change'))
   assert.equal(result.delegated, true)
@@ -124,7 +124,7 @@ test('a dispatch after git init uses the worktree flow even from the same sessio
     mode: 'change',
     title: 'Update notes',
     worktreeName: 'update-notes',
-    teamId: 'team-after-init',
+    project: projectRoot,
     task: 'Update notes.txt.',
   }, exec('before-init'))
   assert.equal((await readTask(before.taskId)).git, false)
@@ -133,7 +133,7 @@ test('a dispatch after git init uses the worktree flow even from the same sessio
     mode: 'change',
     title: 'Update notes again',
     worktreeName: 'update-notes-again',
-    teamId: 'team-after-init',
+    project: projectRoot,
     task: 'Update notes.txt again.',
   }, exec('after-init'))
   const task = await readTask(after.taskId)
@@ -149,7 +149,7 @@ test('a dispatch after git init uses the worktree flow even from the same sessio
     mode: 'change',
     title: 'Update notes in a new session',
     worktreeName: 'update-notes-new-session',
-    teamId: 'team-after-init',
+    project: projectRoot,
     task: 'Update notes.txt in a new session.',
   }, { agent: { id: 'router-2', session: { id: 'router-2' } }, callId: 'new-session', signal: new AbortController().signal })
   assert.equal((await readTask(freshSession.taskId)).git, undefined)
@@ -163,7 +163,6 @@ test('a settled non-git task switches to git mode when its folder becomes a repo
   await createTask({
     id: taskId,
     title: 'Update notes',
-    teamId: 'team-native-continue-adopt',
     task: 'Update notes.txt.',
     mode: 'change',
     git: false,
@@ -206,7 +205,6 @@ test('a running non-git worker is told to create the worktree after its folder b
   await createTask({
     id: taskId,
     title: 'Update notes',
-    teamId: 'team-native-running-adopt',
     task: 'Update notes.txt.',
     mode: 'change',
     git: false,
@@ -254,7 +252,7 @@ test('a dispatch attaches local images to the worker first message and records t
     mode: 'change',
     title: 'Update notes with screenshot',
     worktreeName: 'update-notes',
-    teamId: 'team-native-images',
+    project: projectRoot,
     task: 'Use the attached screenshot.',
     images: ['screenshot.png'],
   }, exec('dispatch-images'))
@@ -277,7 +275,7 @@ test('report-only work in a non-git folder keeps its read-only prompt', async ()
   const result = await createDispatchTool(ctx).execute({
     mode: 'report',
     title: 'Diagnose notes',
-    teamId: 'team-native-report',
+    project: projectRoot,
     task: 'Explain notes.txt without changing it.',
   }, exec('dispatch-report'))
   const task = await readTask(result.taskId)
@@ -293,7 +291,7 @@ test('report-only work in a non-git folder keeps its read-only prompt', async ()
 test('merge and landing dispatches are refused outside a git repository', async () => {
   const projectRoot = await projectFixture('dispatch-refusals')
   const dispatch = createDispatchTool(commandContext(projectRoot).ctx)
-  const base = { title: 'Work', worktreeName: 'work-here', teamId: 'team-native-refusals', task: 'Do the work.' }
+  const base = { title: 'Work', worktreeName: 'work-here', project: projectRoot, task: 'Do the work.' }
   await assert.rejects(
     dispatch.execute({ ...base, mode: 'change', land: true }, exec('land')),
     /Landing requires a git repository/,
@@ -311,7 +309,6 @@ test('a non-git review inspects the project files and records a workspace verdic
   await createTask({
     id: taskId,
     title: 'Update notes',
-    teamId: 'team-native-review',
     task: 'Update notes.txt.',
     mode: 'change',
     git: false,
@@ -368,7 +365,6 @@ test('a non-git review without reading the project files is rejected', async () 
   await createTask({
     id: taskId,
     title: 'Update notes',
-    teamId: 'team-native-review-empty',
     task: 'Update notes.txt.',
     mode: 'change',
     git: false,
@@ -408,7 +404,6 @@ test('report_task finishes a non-git report without asking git for HEAD or statu
   await createTask({
     id: taskId,
     title: 'Diagnose notes',
-    teamId: 'team-native-report-task',
     task: 'Explain notes.txt.',
     mode: 'report',
     git: false,
@@ -535,7 +530,6 @@ test('a non-git worker gets memory and context injection before any worktree exi
   await createTask({
     id: taskId,
     title: 'Change notes',
-    teamId: 'team-native-worker',
     task: 'Update notes.txt.',
     mode: 'change',
     git: false,
@@ -601,7 +595,6 @@ test('a live non-git worker switches to the worktree flow when its folder become
   await createTask({
     id: taskId,
     title: 'Change notes',
-    teamId: 'team-native-worker-adopt',
     task: 'Update notes.txt.',
     mode: 'change',
     git: false,
@@ -656,7 +649,6 @@ test('a settled non-git task resumes without a worktree and gets the direct-fold
   await createTask({
     id: taskId,
     title: 'Change notes',
-    teamId: 'team-native-continue',
     task: 'Update notes.txt.',
     mode: 'change',
     git: false,
@@ -700,7 +692,6 @@ test('the panel treats a non-git task as completed without trying any Git action
   const task = {
     id: taskId,
     title: 'Update notes',
-    teamId: 'team-native-panel',
     mode: 'change',
     git: false,
     projectRoot,

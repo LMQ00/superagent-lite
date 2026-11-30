@@ -24,9 +24,9 @@ function mergeTargets(branches) {
   return branches.map(branch => `- ${branch}`)
 }
 
-export function buildWorkerPrompt({ title, teamId, task, baseBranch, mode = 'change', land = false, branches = [], git = true }) {
+export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'change', land = false, branches = [], git = true }) {
   const header = [
-    `Project team: ${teamId}`,
+    `Project: ${project}`,
     git ? `Base branch: ${baseBranch}` : 'Base branch: none (this project is not a git repository)',
     `Task: ${title}`,
     '',

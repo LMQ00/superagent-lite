@@ -20,7 +20,6 @@ async function runningTask(id, fields = {}) {
     id,
     title: 'Readable worktree names',
     worktreeName: 'readable-worktree-names',
-    teamId: 'Core Team',
     task: 'make names readable',
     mode: 'change',
     land: false,
@@ -80,7 +79,6 @@ test('a new task gets a readable scoped branch and worktree name with a stable t
     branch: 'sl-readable-worktree-names-0123456789ab',
     baseCommit,
     projectRoot: '/project',
-    teamId: 'Core Team',
   })
   assert.deepEqual(entered, [])
   assert.deepEqual(released, [result.path])
@@ -119,5 +117,5 @@ test('a task recorded before readable names keeps the previous name when its wor
 
   await tool.execute({}, { agent, signal })
 
-  assert.equal(created[0].name, `sl-core-team-${taskId}`)
+  assert.equal(created[0].name, `sl-project-${taskId}`)
 })

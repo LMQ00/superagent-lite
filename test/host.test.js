@@ -70,14 +70,14 @@ test('installed DSH schemas, dispatched worktree and reviewed commit', {
           worker = { id: spec.childId, session: { id: spec.childId } }
           assert.equal(spec.cwd, repo)
           assert.deepEqual(spec.promptSource, { kind: 'agent-message', form: 'relay', senderSessionId: 'router' })
-          assert.match(spec.prompt[0].text, /Project team: team/)
+          assert.ok(spec.prompt[0].text.includes(`Project: ${repo}`))
           assert.match(spec.prompt[0].text, /Base branch: main/)
           assert.match(spec.prompt[0].text, /Task: Change notes/)
           assert.match(spec.prompt[0].text, /Requirements:\nUpdate notes/)
           assert.match(spec.prompt[0].text, /Landing is authorized for this task/)
           let previous = -1
-          for (const section of ['Project team:', 'Base branch:', 'Task:', 'Requirements:', 'Before:', 'During:', 'After:', 'Reporting:']) {
-            const index = section === 'Project team:' ? spec.prompt[0].text.indexOf(section) : spec.prompt[0].text.indexOf(`\n${section}`)
+          for (const section of ['Project:', 'Base branch:', 'Task:', 'Requirements:', 'Before:', 'During:', 'After:', 'Reporting:']) {
+            const index = section === 'Project:' ? spec.prompt[0].text.indexOf(section) : spec.prompt[0].text.indexOf(`\n${section}`)
             assert.ok(index > previous, `${section} is missing or out of order`)
             previous = index
           }
@@ -128,9 +128,9 @@ test('installed DSH schemas, dispatched worktree and reviewed commit', {
   const sends = []
   ctx.subagents.sendMessage = async (sender, targetId, content) => sends.push({ sender: sender.id, targetId, text: content[0].text })
   const dispatch = createDispatchTool(ctx)
-  const args = { mode: 'change', title: 'Change notes', worktreeName: 'change-notes', teamId: 'team', task: 'Update notes', land: true }
+  const args = { mode: 'change', project: repo, title: 'Change notes', worktreeName: 'change-notes', task: 'Update notes', land: true }
   const exec = { agent: parent, signal, callId: 'call' }
-  await assert.rejects(dispatch.execute({ ...args, teamId: '../bad' }, exec), /teamId/)
+  await assert.rejects(dispatch.execute({ ...args, project: '../bad' }, exec), /project/)
   await assert.rejects(dispatch.execute({ title: 'Missing mode' }, exec), /mode/)
   const skipped = await dispatch.execute({ mode: 'answer' }, exec)
   assert.deepEqual(skipped, { delegated: false, mode: 'answer' })

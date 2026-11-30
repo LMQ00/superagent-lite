@@ -20,7 +20,7 @@ async function taskForWorker(taskId, workerId, mode = 'change', { worktree = tru
   const { createTask, linkWorkerSession } = await import('../src/task-store.js')
   const projectRoot = join(home, 'project-core')
   await createTask({
-    id: taskId, title: `Task ${taskId}`, teamId: 'core', projectRoot, task: 'Change it',
+    id: taskId, title: `Task ${taskId}`, projectRoot, task: 'Change it',
     mode, parentSessionId: 'router', workerSessionId: workerId, status: 'running',
     baseBranch: 'main', baseCommit: 'b'.repeat(40),
     ...(mode === 'report' || !worktree ? {} : { worktree: { path: projectRoot, branch: 'sl-core' } }),
@@ -181,7 +181,7 @@ test('the memory request reads the worker branch written after agent creation', 
   const worktree = wiring.registered.find(tool => tool.name === 'create_worktree')
   assert.ok(worktree)
   const created = await worktree.execute({}, { agent: wiring.agent, signal: new AbortController().signal })
-  assert.match(created.branch, /^sl-core-/)
+  assert.match(created.branch, /^sl-project-core-/)
   const result = await wiring.message().execute({
     message: 'Done. Review approved; tests pass.',
   }, { agent: wiring.agent, signal: new AbortController().signal })

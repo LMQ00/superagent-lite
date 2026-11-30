@@ -62,7 +62,7 @@ test('board hides the host diagnostic on a writable npm install', async () => {
 
 test('board lists only its public view fields to the owner and flags unrecovered tasks', async () => {
   const rows = [
-    { id: 'a', task: 'private details', mode: 'report', teamId: 'a', status: 'running', workerSessionId: 'w1', land: true, landAuthorizedAt: '2026-01-01T00:00:00.000Z' },
+    { id: 'a', task: 'private details', mode: 'report', status: 'running', workerSessionId: 'w1', land: true, landAuthorizedAt: '2026-01-01T00:00:00.000Z' },
     { id: 'b', status: 'running', workerSessionId: 'w2' },
   ]
   const handler = createBoardHandler({ admit: () => ({ peer: { principal: { kind: 'owner' } } }) }, { get: id => id === 'w1' }, () => rows)

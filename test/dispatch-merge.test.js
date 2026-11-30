@@ -87,7 +87,6 @@ test('mode=merge resolves a task ID to its worker branch and dispatches a new me
   await createTask({
     id: targetId,
     title: 'Delivered work',
-    teamId: 'team-merge',
     task: 'deliver it',
     mode: 'change',
     land: true,
@@ -105,7 +104,7 @@ test('mode=merge resolves a task ID to its worker branch and dispatches a new me
     mode: 'merge',
     title: 'Merge delivered branches',
     worktreeName: 'merge-delivered-branches',
-    teamId: 'team-merge',
+    project: facts.repo,
     task: 'Merge the delivered branches into master.',
     land: true,
     branches: [targetId],
@@ -127,7 +126,7 @@ test('mode=merge accepts branch names and rejects missing targets or a missing a
   const facts = await repoFixture('by-branch')
   const { ctx } = context(facts.repo)
   const dispatch = createDispatchTool(ctx)
-  const base = { mode: 'merge', title: 'Merge', worktreeName: 'merge-branches', teamId: 'team-merge-branch', task: 'merge it', land: true }
+  const base = { mode: 'merge', title: 'Merge', worktreeName: 'merge-branches', project: facts.repo, task: 'merge it', land: true }
   await assert.rejects(
     dispatch.execute({ ...base, land: false, branches: [facts.branch] }, exec('no-land')),
     /merge tasks require land=true/,
@@ -145,7 +144,6 @@ test('mode=merge refuses a target task owned by another router or project', asyn
   await createTask({
     id: 'bbbbccccddddeeee',
     title: 'Foreign work',
-    teamId: 'team-foreign-merge',
     task: 'deliver it',
     mode: 'change',
     parentSessionId: 'other-router',
@@ -163,7 +161,7 @@ test('mode=merge refuses a target task owned by another router or project', asyn
       mode: 'merge',
       title: 'Merge',
       worktreeName: 'merge-foreign',
-      teamId: 'team-foreign-merge',
+      project: facts.repo,
       task: 'merge it',
       land: true,
       branches: ['bbbbccccddddeeee'],
@@ -180,7 +178,6 @@ test('mode=merge appends a new request to a running merge worker instead of disp
   await createTask({
     id: mergeId,
     title: 'Merge the delivered branch',
-    teamId: 'team-append',
     task: 'Merge the delivered branch into main.',
     mode: 'merge',
     land: true,
@@ -200,7 +197,7 @@ test('mode=merge appends a new request to a running merge worker instead of disp
     mode: 'merge',
     title: 'Merge the extra branch',
     worktreeName: 'merge-append-extra',
-    teamId: 'team-append',
+    project: facts.repo,
     task: 'Also merge the extra branch.',
     land: true,
     branches: [extra],
@@ -235,7 +232,6 @@ test('mode=merge appends images to the running merge worker message', async () =
   await createTask({
     id: mergeId,
     title: 'Merge the delivered branch',
-    teamId: 'team-append-images',
     task: 'Merge the delivered branch into main.',
     mode: 'merge',
     land: true,
@@ -261,7 +257,7 @@ test('mode=merge appends images to the running merge worker message', async () =
     mode: 'merge',
     title: 'Merge the extra branch',
     worktreeName: 'merge-append-images',
-    teamId: 'team-append-images',
+    project: facts.repo,
     task: 'Also merge the extra branch.',
     land: true,
     branches: [extra],
@@ -282,7 +278,6 @@ test('mode=merge records a repeated target once and still delivers the appended 
   await createTask({
     id: mergeId,
     title: 'Merge the delivered branch',
-    teamId: 'team-append-repeat',
     task: 'Merge the delivered branch into main.',
     mode: 'merge',
     land: true,
@@ -300,7 +295,7 @@ test('mode=merge records a repeated target once and still delivers the appended 
     mode: 'merge',
     title: 'Merge it again',
     worktreeName: 'merge-append-repeat',
-    teamId: 'team-append-repeat',
+    project: facts.repo,
     task: 'Keep going after the conflict.',
     land: true,
     branches: [facts.branch],
@@ -323,7 +318,6 @@ test('mode=merge starts a new merge worker when the recorded merge task is no lo
   await createTask({
     id: settledId,
     title: 'Merge the delivered branch',
-    teamId: 'team-settled',
     task: 'Merge the delivered branch into main.',
     mode: 'merge',
     land: true,
@@ -341,7 +335,7 @@ test('mode=merge starts a new merge worker when the recorded merge task is no lo
     mode: 'merge',
     title: 'Merge the extra branch',
     worktreeName: 'merge-extra-branch',
-    teamId: 'team-settled',
+    project: facts.repo,
     task: 'Merge the extra branch.',
     land: true,
     branches: [extra],
@@ -366,7 +360,7 @@ test('concurrent merge requests append to one merge worker instead of racing ano
     sendMessage: async () => { await new Promise(resolve => setTimeout(resolve, 5)) },
   })
   const dispatch = createDispatchTool(ctx)
-  const base = { mode: 'merge', title: 'Merge concurrent', worktreeName: 'merge-concurrent', teamId: 'team-concurrent', task: 'Merge the requested branches.', land: true }
+  const base = { mode: 'merge', title: 'Merge concurrent', worktreeName: 'merge-concurrent', project: facts.repo, task: 'Merge the requested branches.', land: true }
   const [left, right] = await Promise.all([
     dispatch.execute({ ...base, branches: [first] }, exec('concurrent-left')),
     dispatch.execute({ ...base, branches: [second] }, exec('concurrent-right')),
@@ -388,7 +382,6 @@ test('a failed append delivery rolls back the added target and follow-up', async
   await createTask({
     id: mergeId,
     title: 'Merge the delivered branch',
-    teamId: 'team-append-failure',
     task: 'Merge the delivered branch into main.',
     mode: 'merge',
     land: true,
@@ -409,7 +402,7 @@ test('a failed append delivery rolls back the added target and follow-up', async
       mode: 'merge',
       title: 'Merge the extra branch',
       worktreeName: 'merge-append-failure',
-      teamId: 'team-append-failure',
+      project: facts.repo,
       task: 'Merge the extra branch.',
       land: true,
       branches: [extra],
@@ -427,7 +420,6 @@ test('mode=merge starts a new worker when the recorded merge task has no live wo
   await createTask({
     id: staleId,
     title: 'Merge the delivered branch',
-    teamId: 'team-stale',
     task: 'Merge the delivered branch into main.',
     mode: 'merge',
     land: true,
@@ -445,7 +437,7 @@ test('mode=merge starts a new worker when the recorded merge task has no live wo
     mode: 'merge',
     title: 'Merge again',
     worktreeName: 'merge-again',
-    teamId: 'team-stale',
+    project: facts.repo,
     task: 'Merge the delivered branch again.',
     land: true,
     branches: [facts.branch],

@@ -23,7 +23,7 @@ flowchart TD
 | --- | --- |
 | router | The main conversation that receives the user. It decides question or task and owns the project split. |
 | worker | A new conversation started for one task, with its own work capability. |
-| team | Several workers form one team. One project is normally managed by one team; different projects are separated by the router. |
+| project | The absolute project root named by the `project` dispatch parameter. One router may dispatch to several projects; each task belongs to exactly one project. |
 
 ## Rules carried by the diagram
 

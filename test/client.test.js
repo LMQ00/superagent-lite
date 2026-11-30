@@ -111,7 +111,7 @@ const select = (tree, predicate) => nodes(tree).find(node => node.type === 'sele
 
 const task = overrides => {
   const value = {
-    id: 'a', title: 'Task A', teamId: 'alpha', projectRoot: '/one', mode: 'change', status: 'unmerged',
+    id: 'a', title: 'Task A', projectRoot: '/one', mode: 'change', status: 'unmerged',
     workerSessionId: 'worker-a', parentSessionId: 'parent-a', updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
   }
