@@ -40,6 +40,20 @@ test('a follow-up continued on an existing task is a decision too', () => {
   assert.equal(followups.length, 0)
 })
 
+test('several dispatch calls in one turn count as decisions for one input', () => {
+  const { guard, session, followups, event } = fixture()
+  guard.onEvent(session, input)
+  for (const callId of ['dispatch-one', 'dispatch-two']) {
+    guard.onEvent(session, event('tool/call', { turn: 1, step: 1, callId, name: 'dispatch_worker', arguments: '{}' }))
+    guard.onEvent(session, event('tool/result', {
+      turn: 1, step: 1, message: { role: 'tool', toolCallId: callId, isError: false },
+    }))
+  }
+  guard.onEvent(session, end(1))
+  guard.onIdle(session.id)
+  assert.equal(followups.length, 0)
+})
+
 test('a worker status query satisfies the decision for one input', () => {
   const { guard, session, followups } = fixture()
   guard.onEvent(session, input)
@@ -79,6 +93,7 @@ test('a completed turn without a decision is reopened once the agent is idle', (
   assert.match(followups[0].content[0].text, /dispatch_worker/)
   assert.match(followups[0].content[0].text, /continue_worker/)
   assert.match(followups[0].content[0].text, /stop_worker/)
+  assert.match(followups[0].content[0].text, /每个任务各调用一次 dispatch_worker/)
   assert.equal(followups[0].source.kind, 'superagent-lite-reminder')
 })
 

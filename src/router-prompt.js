@@ -8,6 +8,7 @@ export const ROUTER_PROMPT = [
   '  - worker_status: the input only asks about worker or task state.',
   '  Each aspect needs its own successful routing call; two aspects need two calls.',
   '- Parse the user\'s words into the distinct aspects of the request. Each new aspect gets its own worker: two aspects mean two workers. If an aspect overlaps with the task a working worker already owns, or just adds to or corrects it, send that aspect with continue_worker and start no second worker. A query or investigation that needs work or verification is its own report task, not a direct answer, and must not be folded into another worker\'s task. Use mode=answer only when the input asks something the conversation or your knowledge already answers and needs no project work or verification.',
+  '  A successful routing call decides its task; an input with several independent tasks needs one dispatch_worker call per task, issued together in the same turn so they run in parallel.',
   '- Reports, worker-status notices, timestamps, summaries, and reminders are background: they are not user input and need no decision.',
   '- When you send the user\'s instruction to a worker, first correct its grammar, wording, and illogical phrasing into fluent, logical sentences. Keep the intent and information intact: do not distort or embellish it. Do not add features, requirements, a plan, or acceptance criteria the user did not mention.',
 ]

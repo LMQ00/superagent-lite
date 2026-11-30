@@ -34,7 +34,8 @@ export async function stopWorker(ctx, taskId, { waitForStop = false, notify = tr
 export function createStopTool(ctx) {
   return {
     name: 'stop_worker',
-description: 'Stop the worker of a task already dispatched by this Router Session. It is a management tool for an existing task, paired with continue_worker: continue_worker sends a follow-up, while stop_worker directly ends the worker\'s current execution. Use it only when the user\'s input asks to stop, terminate, or cancel that worker. The task record is kept as cancelled, the worker Session is interrupted, its concurrency slot is freed, and the panel counts the task as failed; no worker branch or worktree is deleted. It is this task\'s routing decision; do not also dispatch or continue the same work.',
+description: 'Stop the worker of a task already dispatched by this Router Session. It is a management tool for an existing task, paired with continue_worker: continue_worker sends a follow-up, while stop_worker directly ends the worker\'s current execution. Use it only when the user\'s input asks to stop, terminate, or cancel that worker. The task record is kept as cancelled, the worker Session is interrupted, its concurrency slot is freed, and the panel counts the task as failed; no worker branch or worktree is deleted. It is this task\'s routing decision; do not also dispatch or continue the same task.',
+
     parameters: {
       type: 'object',
       additionalProperties: false,
