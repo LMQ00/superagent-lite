@@ -8,10 +8,11 @@
 
 ### 新工作
 
-用户输入先得到一次 `dispatch_worker` 调用。这个调用在 Router 回答前记录本回合的派发决定。
+用户输入先得到一次路由决定：新方面用 `dispatch_worker`，与正在工作的 worker 重合或属于补充的方面用 `continue_worker`。这个调用在 Router 回答前记录本回合的派发决定。
 
 - `mode` 必填，取值 `change`、`report`、`merge` 或 `remove`（`src/validation.js:1-77`）。
-- 查询、诊断或查证任务走 `mode=report`：为它单独派一个 report worker，不直接回答，也不要把查询写进另一个 worker 的 `task`。每个不同的任务都需要自己的 `dispatch_worker` 调用和 worker（`src/router-prompt.js:1-43`、`src/dispatch.js:250`）。
+- 把用户输入拆成几个方面的需求：每个新方面需要自己的 `dispatch_worker` 调用和 worker，有两个方面就派两个 worker；和正在工作的 worker 有重合，或只是补充、修正它的任务时，用 `continue_worker` 交给同一个 worker（`src/router-prompt.js:1-43`、`src/dispatch.js:250`、`src/continue.js:234`）。
+- 查询、诊断或查证作为一个新方面时走 `mode=report`，为它单独派一个 report worker，不直接回答，也不要把这个方面写进另一个 worker 的 `task`。
 - `mode=change`、`mode=report` 或 `mode=merge` 创建一个 Task 和一个 Worker Session。`mode=remove` 不创建 Task 或 Worker。`title` 1–120 字符，`task` 1–20,000 字符，`teamId` 匹配 `[a-zA-Z0-9][a-zA-Z0-9._-]*` 且最多 64 字符（`src/validation.js:42-66`）。
 - `mode=change` 和 `mode=merge` 还要求 `worktreeName`：1–4 个英文小写 kebab-case 短词，最多 32 字符，如 `fix-plan-color`；中文标题要翻译成英文，不能用中文、拼音或通用名。Git 项目用它决定新 Task 的 Worktree 和 worker 分支名，非 Git 项目只记录该字段、不创建 Worktree（`src/validation.js:9-18`、`src/worktree-tool.js:42-46`、`src/dispatch.js`）。
 - Task ID 是 `[agent.id, callId]` 的 SHA-256 前 16 位十六进制（`src/dispatch.js:197`）。
