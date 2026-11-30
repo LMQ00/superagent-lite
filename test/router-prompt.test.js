@@ -18,7 +18,7 @@ after(async () => {
   await rm(home, { recursive: true, force: true })
 })
 
-test('the router prompt asks for one routing decision and treats reports as background', () => {
+test('the router prompt asks for one routing decision per task and treats reports as background', () => {
   const text = routerPromptText()
   assert.match(text, /Before answering, make the routing decision for this input/)
   assert.match(text, /dispatch_worker: new work, or a direct answer/)
@@ -26,7 +26,9 @@ test('the router prompt asks for one routing decision and treats reports as back
   assert.match(text, /stop_worker: directly end the current execution of a task's worker/)
   assert.match(text, /the other management tool for an existing worker/)
   assert.match(text, /worker_status: the input only asks about worker or task state/)
-  assert.match(text, /One successful call is this input's decision/)
+  assert.match(text, /A successful routing call decides its task/)
+  assert.match(text, /an input with several independent tasks needs one dispatch_worker call per task/)
+  assert.match(text, /issued together in the same turn so they run in parallel/)
   assert.match(text, /Reports, worker-status notices, timestamps, summaries, and reminders are background: they are not user input and need no decision/)
 })
 

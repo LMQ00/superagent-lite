@@ -104,6 +104,22 @@ test('the router persona groups stop_worker with continue_worker as the worker m
   assert.match(persona, /continue_worker and stop_worker are the management tools for an existing worker/)
   assert.match(persona, /stop_worker directly ends its current execution and the panel then counts the task as failed/)
   assert.equal(stop.name, 'stop_worker')
-  assert.match(stop.description, /This input's routing decision|It is this input's routing decision/)
+  assert.match(stop.description, /It is this task's routing decision; do not also dispatch or continue the same task/)
   assert.match(stop.description, /directly ends the worker's current execution/)
+})
+
+test('the router persona dispatches several independent tasks in parallel instead of folding them together', async () => {
+  const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  assert.match(persona, /Route every task in the input/)
+  assert.match(persona, /When the input contains several independent tasks, make one dispatch_worker call per task in the same turn/)
+  assert.match(persona, /the calls run in parallel, each task gets its own worker/)
+  assert.match(persona, /a separate task is never folded into another worker's call/)
+  assert.doesNotMatch(persona, /Make one routing call per input/)
+})
+
+test('dispatch_worker is parallel-safe so one turn can start several independent workers', () => {
+  assert.equal(dispatch.isConcurrencySafe(), true)
+  assert.match(dispatch.description, /One call routes one task/)
+  assert.match(dispatch.description, /call this once per task in the same turn/)
+  assert.match(dispatch.description, /the calls run in parallel to start separate workers/)
 })

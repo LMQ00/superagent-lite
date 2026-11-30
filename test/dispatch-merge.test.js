@@ -458,3 +458,22 @@ test('mode=merge starts a new worker when the recorded merge task has no live wo
   assert.equal(stale.status, 'running')
   assert.equal(stale.followUps, undefined)
 })
+
+test('two dispatch calls issued in one turn start two independent workers', async () => {
+  const facts = await repoFixture('parallel-dispatch')
+  const { ctx, activations } = context(facts.repo)
+  const dispatch = createDispatchTool(ctx)
+  const base = { mode: 'change', teamId: 'team-parallel', task: 'Do the assigned work.', land: false }
+  const [first, second] = await Promise.all([
+    dispatch.execute({ ...base, title: 'First parallel task', worktreeName: 'first-parallel-task' }, exec('parallel-one')),
+    dispatch.execute({ ...base, title: 'Second parallel task', worktreeName: 'second-parallel-task' }, exec('parallel-two')),
+  ])
+  assert.notEqual(first.taskId, second.taskId)
+  const tasks = await listTasks()
+  assert.deepEqual(tasks.map(task => task.id).sort(), [first.taskId, second.taskId].sort())
+  assert.equal(activations.length, 2)
+  assert.deepEqual(
+    activations.map(activation => activation.childId).sort(),
+    [first.workerSessionId, second.workerSessionId].sort(),
+  )
+})
