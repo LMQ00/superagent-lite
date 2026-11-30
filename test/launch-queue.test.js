@@ -74,7 +74,6 @@ function task({ status = 'queued', updatedAt = new Date().toISOString(), parentS
   return {
     id: suffix,
     title: `Task ${suffix}`,
-    teamId: 'team',
     task: 'Do the work',
     mode: 'change',
     parentSessionId,
@@ -205,7 +204,7 @@ test('a stale running record with a reviewed matching HEAD lands in awaiting-mer
   const fixture = await reviewableFixture('reviewed-zombie')
   const stale = task({
     status: 'running', updatedAt: staleAt(), title: 'Reviewed zombie',
-    projectRoot: fixture.repo, teamId: 'git-team', baseCommit: fixture.baseCommit,
+    projectRoot: fixture.repo, baseCommit: fixture.baseCommit,
     worktree: { path: fixture.worktree, branch: fixture.branch },
     review: { approved: true, head: fixture.head },
   })
@@ -224,7 +223,7 @@ test('a stale running record whose worktree HEAD moved past the review is failed
   const fixture = await reviewableFixture('moved-zombie')
   const stale = task({
     status: 'running', updatedAt: staleAt(), title: 'Moved zombie',
-    projectRoot: fixture.repo, teamId: 'git-team', baseCommit: fixture.baseCommit,
+    projectRoot: fixture.repo, baseCommit: fixture.baseCommit,
     worktree: { path: fixture.worktree, branch: fixture.branch },
     review: { approved: true, head: fixture.head },
   })
@@ -244,7 +243,7 @@ test('a stale running record whose worker branch is gone is failed', async () =>
   const fixture = await reviewableFixture('missing-branch-zombie')
   const stale = task({
     status: 'running', updatedAt: staleAt(), title: 'Missing branch zombie',
-    projectRoot: fixture.repo, teamId: 'git-team', baseCommit: fixture.baseCommit,
+    projectRoot: fixture.repo, baseCommit: fixture.baseCommit,
     worktree: { path: fixture.worktree, branch: fixture.branch },
     review: { approved: true, head: fixture.head },
   })

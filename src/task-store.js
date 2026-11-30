@@ -71,12 +71,6 @@ export function createTaskStore(baseDir = join(homedir(), '.dsh', 'superagent-li
       } catch (error) {
         if (error.code !== 'ENOENT') throw error
       }
-      if (task.teamId && task.projectRoot) {
-        const records = await listTasks()
-        if (records.some(record => (record.teamId === task.teamId) !== (record.projectRoot === task.projectRoot))) {
-          throw new Error('The project and team must retain their existing one-to-one assignment')
-        }
-      }
       await writeAtomic(path, task)
       return true
     })

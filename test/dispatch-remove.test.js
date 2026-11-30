@@ -80,7 +80,6 @@ async function taskFor(id, repo, branch, path, status = 'awaiting-merge', projec
   await createTask({
     id,
     title: 'Remove a worker branch',
-    teamId: `team-${id}`,
     task: 'remove it',
     mode: 'change',
     land: false,
@@ -182,7 +181,7 @@ test('mode=remove refuses the base branch, a running task, a dirty worktree, and
   await assert.rejects(tool.execute({ mode: 'remove', branches: ['feature-unrelated'] }, exec('unrelated')), /not a worker branch created by this plugin/)
 })
 
-test('mode=remove rejects a task from another project and a non-git folder', async () => {
+test('mode=remove targets the named project and rejects a task from another project without it', async () => {
   const repo = await repoFixture('ownership')
   const other = await repoFixture('other-project')
   const branch = 'sl-remove-other'
@@ -193,6 +192,9 @@ test('mode=remove rejects a task from another project and a non-git folder', asy
   const tool = createDispatchTool(ctx)
 
   await assert.rejects(tool.execute({ mode: 'remove', branches: [taskId] }, exec('other')), /does not belong to this project/)
+  const removed = await tool.execute({ mode: 'remove', project: other, branches: [taskId] }, exec('other-explicit'))
+  assert.deepEqual(removed.removedBranches, [branch])
+  assert.deepEqual(removed.removedWorktrees, [worktree])
 
   const folder = await mkdtemp(join(tmpdir(), 'superagent-lite-not-git-'))
   try {

@@ -1,6 +1,6 @@
 # 008 手册
 
-这份手册给 Worker 增加一个只读工具 `read_task`，让 Worker 能确认自己 Task 的标题、Team、Project、基础分支和状态。它用到 [001 领域模型](001-domain.md) 的 Task 与 Worker Session，[002 规则与权限](002-rules.md) 的工具准入，[003 生命周期](003-lifecycle.md) 的 Worker 阶段，以及 [007 架构](007-architecture.md) 的 Host 入口、工具注册和依赖规则。
+这份手册给 Worker 增加一个只读工具 `read_task`，让 Worker 能确认自己 Task 的标题、Project、基础分支和状态。它用到 [001 领域模型](001-domain.md) 的 Task 与 Worker Session，[002 规则与权限](002-rules.md) 的工具准入，[003 生命周期](003-lifecycle.md) 的 Worker 阶段，以及 [007 架构](007-architecture.md) 的 Host 入口、工具注册和依赖规则。
 
 ## 映射
 
@@ -23,7 +23,7 @@ import { taskForSession } from './task-store.js'
 export function createReadTaskTool(agent, taskId, read = taskForSession) {
   return {
     name: 'read_task',
-    description: 'Read the Task assigned to this worker: title, team, project, base branch and status.',
+    description: 'Read the Task assigned to this worker: title, project, base branch and status.',
     parameters: { type: 'object', additionalProperties: false, properties: {} },
     output: {
       schema: {
@@ -32,12 +32,11 @@ export function createReadTaskTool(agent, taskId, read = taskForSession) {
         properties: {
           id: { type: 'string' },
           title: { type: 'string' },
-          teamId: { type: 'string' },
           projectRoot: { type: 'string' },
           baseBranch: { type: 'string' },
           status: { type: 'string' },
         },
-        required: ['id', 'title', 'teamId', 'projectRoot', 'baseBranch', 'status'],
+        required: ['id', 'title', 'projectRoot', 'baseBranch', 'status'],
       },
       render: (_args, value) => [{ type: 'text', text: `${value.id}: ${value.status}` }],
     },
@@ -48,7 +47,6 @@ export function createReadTaskTool(agent, taskId, read = taskForSession) {
       return {
         id: task.id,
         title: task.title,
-        teamId: task.teamId,
         projectRoot: task.projectRoot,
         baseBranch: task.baseBranch,
         status: task.status,
@@ -106,7 +104,7 @@ import { createReadTaskTool } from '../src/read-task.js'
 
 const agent = { id: 'worker-1' }
 const task = {
-  id: 'a'.repeat(16), title: 'Change', teamId: 'core',
+  id: 'a'.repeat(16), title: 'Change',
   projectRoot: '/repo', baseBranch: 'main', status: 'running',
   task: 'requirements', review: { findings: 'internal' },
 }
@@ -115,7 +113,7 @@ test('returns only public task fields to its own running worker', async () => {
   const tool = createReadTaskTool(agent, task.id, async () => task)
   const value = await tool.execute({}, { agent })
   assert.deepEqual(value, {
-    id: task.id, title: 'Change', teamId: 'core',
+    id: task.id, title: 'Change',
     projectRoot: '/repo', baseBranch: 'main', status: 'running',
   })
 })
@@ -159,7 +157,7 @@ npm test
 Host 的消息内容支持 `{ type: 'image', attachment }`，附件引用由 `ctx.attachments.saveImage` 生成。所有内置消息工具共用 `imagesParameter`：值是本地 PNG/JPEG/WebP/GIF 路径数组，按发送方的当前会话目录解析。例如：
 
 ```js
-dispatch_worker({ mode: 'change', title: 'Fix layout', worktreeName: 'fix-layout', teamId: 'web', task: '按截图修复布局。', images: ['docs/layout-bug.png'] })
+dispatch_worker({ mode: 'change', project: '/home/me/web', title: 'Fix layout', worktreeName: 'fix-layout', task: '按截图修复布局。', images: ['docs/layout-bug.png'] })
 message_router({ message: 'COMPLETED；截图见附件。', images: ['artifacts/result.png'] })
 review_worker_commit({ images: ['artifacts/before.png', 'artifacts/after.png'] })
 ```

@@ -110,7 +110,6 @@ async function fixture(options) {
   await createTask({
     id,
     title: 'Change notes',
-    teamId: `review-team-${id}`,
     task: 'Update notes',
     parentSessionId: 'router',
     projectRoot: repo,

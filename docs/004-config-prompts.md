@@ -6,15 +6,16 @@
 
 | 区 | 装什么 | 位置 |
 | --- | --- | --- |
-| Router persona | 路由范围、客观回答、按方面决定、回复格式、合并授权边界与「合并默认派新 worker」、`continue_worker` 和 `stop_worker` 两个 worker 管理工具，以及给 worker 附带本地图片的提示 | `cordis.patch.yml:21-50`，预设 `superagent-lite` 的 `persona.prefix` |
-| Worker persona | 一行身份和模型变量 | `cordis.patch.yml:93`，预设 `superagent-lite-worker` |
-| 捆绑组成 | worktree 服务、两个预设、工具行、compaction | `cordis.patch.yml:1-134` |
-| 路由工具文字 | `dispatch_worker`、`continue_worker`、`stop_worker` 和 `worker_status` 的描述和参数说明，包括 `mode` 的五种取值、把输入拆成几个方面的需求、查询方面派 report worker、可直接回答时用 answer、change/merge 的英文 `worktreeName`、merge/remove 目标、显式 `land` 授权、`images` 本地图片路径，以及按排队、运行、已交付、已取消和失败查询任务；`continue_worker` 和 `stop_worker` 写明是已有 worker 的管理工具，`continue_worker` 的排队「稍后再试」结果也在工具文字之外由代码返回 | `src/dispatch.js:247-267`、`src/continue.js:230-247`、`src/continue.js:278-280`、`src/worker-stop.js:32-69`、`src/worker-status.js` |
+| Router persona | 路由范围、`project` 绝对路径与项目归属、客观回答、按方面决定、回复格式、合并授权边界与「合并默认派新 worker」、`continue_worker` 和 `stop_worker` 两个 worker 管理工具，以及给 worker 附带本地图片的提示 | `cordis.patch.yml:21-51`，预设 `superagent-lite` 的 `persona.prefix` |
+| Worker persona | 一行身份和模型变量 | `cordis.patch.yml:94`，预设 `superagent-lite-worker` |
+| 捆绑组成 | worktree 服务、两个预设、工具行、compaction | `cordis.patch.yml:1-137` |
+| 路由工具文字 | `dispatch_worker`、`continue_worker`、`stop_worker` 和 `worker_status` 的描述和参数说明，包括 `mode` 的五种取值、把输入拆成几个方面的需求、查询方面派 report worker、可直接回答时用 answer、change/report/merge 的 `project` 绝对路径、change/merge 的英文 `worktreeName`、merge/remove 目标、显式 `land` 授权、`images` 本地图片路径，以及按排队、运行、已交付、已取消和失败查询任务；`continue_worker` 和 `stop_worker` 写明是已有 worker 的管理工具，`continue_worker` 的排队「稍后再试」结果也在工具文字之外由代码返回 | `src/dispatch.js:254-303`、`src/continue.js:230-247`、`src/continue.js:278-280`、`src/worker-stop.js:34-68`、`src/worker-status.js` |
 | Router 每轮路由提醒 | 每个请求注入的路由决定提醒；每轮首次装配时写入本轮时间标记，使运行时上下文快照每轮重新记录、在 GUI 中每轮可见；写明把输入解析成几个方面的需求、每个新方面单独派 worker、与正在工作的 worker 重合或属于补充时用 `continue_worker`、查询方面走 report 而可直接回答时用 `answer`，以及给 worker 的任务文字要改正语病和没逻辑的表述、通顺有逻辑且保留原意、不增加修饰和用户未提到的功能 | `src/router-prompt.js:1-43`、`router.js:18` |
 | Worker 任务消息 | 头部、需求、change/report/merge 模式（report 段也要求按仓库 `AGENTS.md` 的约定执行，但不扩大只读授权，并写明只允许写 `./tmp`）、`land` 条件规则、非 Git 项目的直接修改规则、change 模式先查知识库的要求、`images` 附加图片说明，以及 `Before` / `During` / `After` / `Reporting` 段 | `src/worker-prompt.js:1-154` |
 | 恢复消息 | 任务标识（Task ID、分支、Worktree、base）、不可变规则、标明为唯一权威指令的 `Follow-up`，以及条件式 `land` 规则；change 续派发先要求查询知识库，非 Git 项目改为项目目录和直接修改规则，report 任务改为只读检查、只允许在 `./tmp` 下写临时文件、联网检索和 `report_task` 规则；`images` 按 Router 当前目录附加；仅检测到上下文压缩时回放需求 | `src/continue.js:83-190` |
 | 审查提示词、裁决工具与限制 | Git 项目审查指令（base..head、diff 自分）、非 Git 项目工作区审查指令、审查请求附带的 `images`，`submit_review` 裁决工具（内容「通过」即通过）、JSON 负载，以及写改工具只允许写 `./tmp`、禁止改变分支或历史的 git 命令 | `src/review.js:15-37`、`src/review.js:60-116`、`src/helper-guard.js:122-135`、`src/review-scope.js:1-294` |
 | 报告与路由消息 | 工具描述、`images` 参数和长度限制 | `src/report-tool.js:11-21`、`src/message-router.js:7-17` |
+
 | 记忆提示词与工具 | memory 角色提示词、字段、skill 规则、全局/项目知识库查询/读取/写入工具，以及 Router/Worker/Reviewer 的记忆注入 | `src/memory.js:10-576` |
 | 派发提醒 | 重开回合时插入的提醒文字 | `src/turn-guard.js:7` |
 | 面板文字 | 任务状态、动作（停止、删除、合并、提交 PR、审查、删除分支、任务与分支的一键删除）、分支 / worktree 删除和弹窗的中英文字典 | `client.js:6-196` |
@@ -52,17 +53,19 @@ Host `0.2.2-rc.5` 的消息内容支持图片块：`{ type: 'image', attachment:
 
 | 链路 | 工具参数 | 消息构造 | 模型要求 |
 | --- | --- | --- | --- |
-| router → worker 首次派发 | `dispatch_worker.images` | 附件引用写入 Task 的 `images`，启动时追加到 `startActivation` 的首条消息（`src/dispatch.js:323-335`、`src/launch-queue.js:156-168`） | worker 模型声明图片输入，否则 Host 拒绝启动并报 `MODEL_DOES_NOT_SUPPORT_IMAGES` |
+| router → worker 首次派发 | `dispatch_worker.images` | 附件引用写入 Task 的 `images`，启动时追加到 `startActivation` 的首条消息（`src/dispatch.js:333-335`、`src/launch-queue.js:146-168`） | worker 模型声明图片输入，否则 Host 拒绝启动并报 `MODEL_DOES_NOT_SUPPORT_IMAGES` |
 | router → worker 续派发/追加合并 | `continue_worker.images`、`dispatch_worker mode=merge` 的追加请求 | 追加到 `sendMessage` 的文本之后（`src/continue.js:255`、`src/dispatch.js:73-108`） | 目标 worker 模型声明图片输入 |
+
 | worker → router 报告 | `message_router.images` | 追加到报告文本之后（`src/message-router.js:23-24`） | router 模型声明图片输入 |
 | worker → router report 结论 | `report_task.images` | 追加到报告文本之后（`src/report-tool.js:38-39`） | router 模型声明图片输入 |
 | worker → review | `review_worker_commit.images` | 追加到审查提示词文本之后（`src/review.js:93-148`） | reviewer 模型声明图片输入 |
 
-数量、单张字节数、整条消息字节数、像素和格式由 Host 的附件服务校验；插件在保存前还会按 `imageLimits` 复核单条消息的图片数量和总字节。文件缺失、不是受支持图片或附件保存失败都会让工具调用失败，不发送半条消息（`src/message-images.js:54-90`）。`mode=answer` 和 `mode=remove` 不产生 worker 消息，带 `images` 会被拒绝（`src/validation.js:34-47`）。
+数量、单张字节数、整条消息字节数、像素和格式由 Host 的附件服务校验；插件在保存前还会按 `imageLimits` 复核单条消息的图片数量和总字节。文件缺失、不是受支持图片或附件保存失败都会让工具调用失败，不发送半条消息（`src/message-images.js:54-90`）。`mode=answer` 和 `mode=remove` 不产生 worker 消息，带 `images` 会被拒绝（`src/validation.js:47-66`）。
+
 
 ## Worker 状态查询
 
-`worker_status` 是 Router 的路由工具之一，不派发工作。它只查询本 Router Session 在当前项目派发的任务，按 `queued`、`running`、`delivered`、`cancelled`、`failed` 分组，返回 Task ID、标题、Team、模式、Worker Session 和存储状态；传 `taskId` 只查一个任务。任务被停止、排队中的 Worker 开始执行时，插件向 Router 注入 `source.kind = superagent-lite-worker-status` 的后台状态通知；通知不打开新回合、不算新输入，`worker_status` 提供当前全量状态。
+`worker_status` 是 Router 的路由工具之一，不派发工作。它查询本 Router Session 派发的任务（包括派到其他项目的任务），按 `queued`、`running`、`delivered`、`cancelled`、`failed` 分组，返回 Task ID、标题、项目路径、模式、Worker Session 和存储状态；传 `taskId` 只查一个任务。任务被停止、排队中的 Worker 开始执行时，插件向 Router 注入 `source.kind = superagent-lite-worker-status` 的后台状态通知；通知不打开新回合、不算新输入，`worker_status` 提供当前全量状态。
 
 ## 记忆提示词与注入
 
@@ -127,6 +130,7 @@ Host 拼装系统提示，再在模型调用前附上运行时上下文。插件
 从强到弱：
 
 1. **代码门槛。** 参数校验、工具守卫、冻结点、只读 helper、状态检查和 Git 预检决定能发生什么，无论文字怎么写（`src/validation.js:3-18`、`index.js:229-249`、`src/helper-guard.js:87-135`、`src/git-actions.js:200-280`）。
+
 2. **Host 权限。** 挂载的工具集、沙箱策略、批准策略和子代理深度约束每个 Session。
 3. **预设 persona。** Router 的决定与回复规则，Worker 的身份。
 4. **工具描述和生成消息。** 它们告诉模型工具的用途和 Worker 必须做什么。

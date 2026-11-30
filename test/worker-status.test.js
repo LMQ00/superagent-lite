@@ -30,7 +30,6 @@ function task({ id, status = 'queued', parentSessionId = 'router', ...rest } = {
   return {
     id: id ?? suffix,
     title: `Task ${suffix}`,
-    teamId: 'team',
     task: 'Do the work',
     mode: 'change',
     parentSessionId,
@@ -93,25 +92,19 @@ test('worker_status reports this router task categories and ignores another rout
   )
 })
 
-test('worker_status scopes tasks to the router current project as well as its session', async () => {
-  const own = task({ title: 'Own project task', projectRoot: '/project-a', teamId: 'team-a' })
-  const foreign = task({ title: 'Foreign project task', projectRoot: '/project-b', teamId: 'team-b' })
-  for (const record of [own, foreign]) assert.equal(await createTask(record), true)
+test('worker_status reports tasks from every project the router manages', async () => {
+  const own = task({ title: 'First project task', projectRoot: '/project-a' })
+  const second = task({ title: 'Second project task', projectRoot: '/project-b' })
+  for (const record of [own, second]) assert.equal(await createTask(record), true)
 
-  const tool = createWorkerStatusTool({ workingDirectory: { get: () => '/project-a' } })
+  const tool = createWorkerStatusTool()
   const report = await tool.execute({}, exec())
-  assert.match(report, /Own project task/)
-  assert.doesNotMatch(report, /Foreign project task/)
-  assert.match(await tool.execute({ taskId: own.id }, exec()), /Own project task/)
-  await assert.rejects(
-    tool.execute({ taskId: foreign.id }, exec()),
-    /does not belong to this Router Session and project/,
-  )
-
-  const other = createWorkerStatusTool({ workingDirectory: { get: () => '/project-b' } })
-  const otherReport = await other.execute({}, exec())
-  assert.match(otherReport, /Foreign project task/)
-  assert.doesNotMatch(otherReport, /Own project task/)
+  assert.match(report, /First project task/)
+  assert.match(report, /Second project task/)
+  assert.match(report, /project \/project-a/)
+  assert.match(report, /project \/project-b/)
+  assert.match(await tool.execute({ taskId: own.id }, exec()), /First project task/)
+  assert.match(await tool.execute({ taskId: second.id }, exec()), /Second project task/)
 })
 
 test('workerStatusReport handles an empty router and a supplied task list without a store', () => {
@@ -186,14 +179,17 @@ test('a status notice without a live injector is skipped', () => {
   assert.equal(notifyWorkerStatus(failing, task(), 'cancelled'), false)
 })
 
-test('a status notice is skipped when the router works in another project', () => {
-  const parent = { session: { id: 'router' }, inject() { throw new Error('must not inject') } }
+test('a status notice reaches the router even for a task in another project', () => {
+  const notices = []
+  const parent = { session: { id: 'router' }, inject(message) { notices.push(message) } }
   const ctx = {
     logger: { warn() {} },
     agents: { get: () => parent },
     workingDirectory: { get: () => '/project-b' },
   }
-  assert.equal(notifyWorkerStatus(ctx, task({ projectRoot: '/project-a' }), 'cancelled'), false)
+  assert.equal(notifyWorkerStatus(ctx, task({ projectRoot: '/project-a' }), 'cancelled'), true)
+  assert.equal(notices.length, 1)
+  assert.match(notices[0].content[0].text, /was cancelled/)
 })
 
 test('a legacy cancelled tombstone is hidden when the same task ID is active again', async () => {

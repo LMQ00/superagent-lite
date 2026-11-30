@@ -83,7 +83,6 @@ async function runningTask({ id, workerSessionId, facts, land = false, mode = 'c
   await createTask({
     id,
     title: 'Change notes',
-    teamId: `team-${id}`,
     task,
     mode,
     land,

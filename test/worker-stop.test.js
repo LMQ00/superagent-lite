@@ -77,7 +77,7 @@ test('stopping a running worker interrupts it and releases the slot for the next
   }
   const dispatch = createDispatchTool(ctx)
   const first = await dispatch.execute({
-    mode: 'change', title: 'First', teamId: 'team-stop', task: 'First change', worktreeName: 'first-stop',
+    mode: 'change', title: 'First', project: repo, task: 'First change', worktreeName: 'first-stop',
   }, exec('first'))
   assert.equal(first.status, 'starting')
   agents.set(first.workerSessionId, {
@@ -86,7 +86,7 @@ test('stopping a running worker interrupts it and releases the slot for the next
   })
 
   const second = await dispatch.execute({
-    mode: 'change', title: 'Second', teamId: 'team-stop', task: 'Second change', worktreeName: 'second-stop',
+    mode: 'change', title: 'Second', project: repo, task: 'Second change', worktreeName: 'second-stop',
   }, exec('second'))
   assert.equal(second.status, 'queued')
   assert.equal((await readTask(second.taskId)).status, 'queued')
@@ -140,10 +140,10 @@ test('stopping a queued task removes it from the launch queue without interrupti
   }
   const dispatch = createDispatchTool(ctx)
   await dispatch.execute({
-    mode: 'change', title: 'Occupies', teamId: 'team-stop-q', task: 'Occupies the slot', worktreeName: 'occupies',
+    mode: 'change', title: 'Occupies', project: repo, task: 'Occupies the slot', worktreeName: 'occupies',
   }, exec('occupies'))
   const queued = await dispatch.execute({
-    mode: 'change', title: 'Waiting', teamId: 'team-stop-q', task: 'Waiting change', worktreeName: 'waiting',
+    mode: 'change', title: 'Waiting', project: repo, task: 'Waiting change', worktreeName: 'waiting',
   }, exec('waiting'))
   assert.equal(queued.status, 'queued')
 

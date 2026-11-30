@@ -53,7 +53,6 @@ async function taskFor(id, facts, branches) {
   await createTask({
     id,
     title: 'Merge delivered branches',
-    teamId: `team-${id}`,
     task: `Merge ${branches.join(', ')}`,
     mode: 'merge',
     land: true,

@@ -152,13 +152,13 @@ async function launch(ctx, task) {
       cwd: task.projectRoot,
       name: `sl-${task.id}`,
       childId: task.workerSessionId,
-      label: `${task.teamId}: ${task.title}`,
+      label: `${task.projectRoot}: ${task.title}`,
       agentPreset: 'superagent-lite-worker',
       prompt: [{
         type: 'text',
         text: buildWorkerPrompt({
           title: task.title,
-          teamId: task.teamId,
+          project: task.projectRoot,
           task: task.task,
           baseBranch: task.baseBranch,
           git: task.git !== false,

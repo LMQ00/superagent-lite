@@ -127,11 +127,11 @@ export function createBoardHandler(connection, agents, tasks = listTasks, git, r
     const views = git ? await git.list(records, AbortSignal.timeout(30_000)).catch(() => undefined) : undefined
     const hostPatch = typeof host === 'function' ? host() : host
     const rows = records.map(record => {
-      const { id, title, teamId, projectRoot, mode, status, workerSessionId, parentSessionId, updatedAt, createdAt, prUrl, failure, land, landAuthorizedAt } = record
+      const { id, title, projectRoot, mode, status, workerSessionId, parentSessionId, updatedAt, createdAt, prUrl, failure, land, landAuthorizedAt } = record
       const view = views?.get(id)
       const unconfirmed = ['starting', 'running', 'resuming'].includes(status) && !agents.get(workerSessionId)
       const row = {
-        id, title, teamId, projectRoot, mode, workerSessionId, parentSessionId, prUrl,
+        id, title, projectRoot, mode, workerSessionId, parentSessionId, prUrl,
         land: land === true,
         updatedAt: updatedAt ?? createdAt,
         status: view?.status ?? panelStatus({ status, mode, report: record.report }, { reviewed: record.review?.approved === true }),

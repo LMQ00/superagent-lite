@@ -26,7 +26,7 @@ function assertSectionOrder(text, sections) {
 async function taskFixture(id, status = 'running') {
   const { createTask } = await import('../src/task-store.js')
   await createTask({
-    id, title: 'Task', teamId: 'team', task: originalTask, parentSessionId: 'router',
+    id, title: 'Task', task: originalTask, parentSessionId: 'router',
     projectRoot: home, baseCommit: 'abc', baseBranch: 'main', workerSessionId: 'worker',
     status, createdAt: new Date().toISOString(),
   })
@@ -50,7 +50,7 @@ async function followUpTexts(id) {
   return ((await readTask(id)).followUps ?? []).map(item => item.text)
 }
 
-test('continue_worker refuses a task owned by another project of this router Session', async () => {
+test('continue_worker manages a task in another project of this router Session', async () => {
   const { createContinueTool } = await import('../src/continue.js')
   const id = '50000000000000fe'
   await taskFixture(id)
@@ -59,14 +59,13 @@ test('continue_worker refuses a task owned by another project of this router Ses
   try {
     const sends = []
     const ctx = { ...context(sends, 'running'), workingDirectory: { get: () => other } }
-    await assert.rejects(
-      createContinueTool(ctx).execute(
-        { taskId: id, task: 'Extend it.' },
-        { agent: { id: 'router' }, signal: new AbortController().signal },
-      ),
-      /does not belong to this router Session and project/,
+    const result = await createContinueTool(ctx).execute(
+      { taskId: id, task: 'Extend it.' },
+      { agent: { id: 'router' }, signal: new AbortController().signal },
     )
-    assert.deepEqual(sends, [])
+    assert.match(result, /Follow-up delivered/)
+    assert.equal(sends.length, 1)
+    assert.equal(sends[0].text.includes('Extend it.'), true)
   } finally {
     await rm(other, { recursive: true, force: true })
   }
@@ -178,7 +177,7 @@ test('continue_worker keeps steering a worker whose turn is active', async () =>
   assert.match(sends[0].text, /include the unapplied follow-up in your final report/)
   assert.match(sends[0].text, /restart only if the change requires it/)
   assert.match(sends[0].text, /New requirement/)
-  assert.doesNotMatch(sends[0].text, /Project team:/)
+  assert.doesNotMatch(sends[0].text, /Project:/)
   assert.deepEqual(followUpsAtSend, [['New requirement']])
   assert.equal((await readTask(id)).status, 'running')
   assert.equal((await readTask(id)).task, originalTask)
@@ -198,7 +197,7 @@ test('continue_worker sends a compact resume message to an idle worker whose tas
   assert.match(sends[0].text, /Branch: not created yet/)
   assert.match(sends[0].text, /Worktree: not created yet/)
   assert.match(sends[0].text, /Base: main \(abc\)/)
-  assert.doesNotMatch(sends[0].text, /Project team:/)
+  assert.doesNotMatch(sends[0].text, /Project:/)
   assert.doesNotMatch(sends[0].text, /Requirements:/)
   assert.doesNotMatch(sends[0].text, /Implement it\./)
   assert.doesNotMatch(sends[0].text, /Before:|During:|After:/)
@@ -232,7 +231,7 @@ test('continue_worker resumes a settled worker with the compact follow-up messag
   assert.match(sends[0].text, /Landing is not authorized for this task: do not push, open a pull request, or merge/)
   assert.doesNotMatch(sends[0].text, /Landing is authorized for this task/)
   assert.match(sends[0].text, /call message_router once with COMPLETED, INCOMPLETE, or BLOCKED/)
-  assert.doesNotMatch(sends[0].text, /Project team:/)
+  assert.doesNotMatch(sends[0].text, /Project:/)
   assert.doesNotMatch(sends[0].text, /Requirements:/)
   assert.doesNotMatch(sends[0].text, /Implement it\./)
   assertSectionOrder(sends[0].text, resumeSections)
@@ -523,7 +522,7 @@ test('continue_worker steers an active worker even when the task record is settl
   assert.match(text, /running worker/)
   assert.match(sends[0].text, /Requirements update/)
   assert.match(sends[0].text, /First decide whether it belongs to this task/)
-  assert.doesNotMatch(sends[0].text, /Project team:/)
+  assert.doesNotMatch(sends[0].text, /Project:/)
   const task = await readTask(id)
   assert.equal(task.status, 'awaiting-merge')
   assert.equal(task.review.head, 'abc')
