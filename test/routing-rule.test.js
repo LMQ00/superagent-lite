@@ -132,7 +132,6 @@ test('the router persona groups stop_worker with continue_worker as the worker m
   assert.match(persona, /stop_worker directly ends its current execution and the panel then counts the task as failed/)
   assert.equal(stop.name, 'stop_worker')
   assert.match(stop.description, /It is this task's routing decision; do not also dispatch or continue the same task/)
-
   assert.match(stop.description, /directly ends the worker's current execution/)
 })
 
