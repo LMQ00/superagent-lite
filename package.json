@@ -1,6 +1,6 @@
 {
   "name": "@lmq00/superagent-lite",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "MIT",
   "description": "Project-scoped router and worker delegation for DeepSeek Harness",
   "repository": {
