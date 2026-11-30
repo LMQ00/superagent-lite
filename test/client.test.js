@@ -1695,6 +1695,183 @@ test('the branches tab lists only plugin objects and deletes each kind in place'
   assert.ok(requests.filter(request => request.options.signal).every(request => request.options.signal.aborted))
 })
 
+test('deletes every task in the tab in one click, ignoring filters, and reports refusals', async () => {
+  let tasks = [
+    task({ id: 'a', title: 'Task A', status: 'answer', mode: 'report' }),
+    task({ id: 'b', title: 'Task B', status: 'running' }),
+    task({ id: 'c', title: 'Task C', status: 'answer', mode: 'report', deletable: false }),
+  ]
+  const requests = []
+  const board = setup({
+    fetch: async (path, options = {}) => {
+      requests.push({ path, options })
+      if (path.startsWith('/superagent-lite/tasks?taskId=')) {
+        assert.equal(options.method, 'DELETE')
+        const removed = new URL(path, 'http://localhost').searchParams.get('taskId')
+        if (removed === 'c') {
+          return { ok: false, json: async () => ({ error: 'A merge or publication is in progress' }) }
+        }
+        tasks = tasks.filter(item => item.id !== removed)
+        return { ok: true, json: async () => ({ deleted: removed }) }
+      }
+      if (path === '/superagent-lite/tasks') return { ok: true, json: async () => ({ tasks }) }
+      return { ok: true, json: async () => ({ records: [] }) }
+    },
+    language: 'zh',
+  })
+  board.render()
+  await flush()
+  let tree = board.render()
+  assert.match(text(tree), /3 条任务/)
+  for (let step = 0; step < 20; step += 1) {
+    board.render()
+    await flush()
+  }
+  tree = board.render()
+
+  // Selecting a status/team/project filter narrows the rows but not the
+  // one-click scope: it still targets every task in the tab.
+  filterButton(tree, '运行中').props.onClick()
+  tree = board.render()
+  assert.doesNotMatch(text(tree), /Task A/)
+  assert.match(text(tree), /Task B/)
+  assert.match(text(tree), /3 条任务/)
+  button(tree, '一键删除').props.onClick()
+  tree = board.render()
+  assert.match(text(tree), /一键删除任务/)
+  assert.match(text(tree), /不受状态、团队和项目筛选影响/)
+  assert.match(text(tree), /3 条任务/)
+  button(tree, '删除').props.onClick()
+  for (let step = 0; step < 20; step += 1) {
+    board.render()
+    await flush()
+  }
+  tree = board.render()
+  assert.doesNotMatch(text(tree), /Task A/)
+  assert.doesNotMatch(text(tree), /Task B/)
+  assert.match(text(tree), /A merge or publication is in progress/)
+  assert.match(text(tree), /该状态下暂无任务/)
+  assert.equal(nodes(tree).filter(node => node.props?.role === 'dialog').length, 1)
+  assert.doesNotMatch(text(tree), /当前标签页的任务已删除/)
+
+  // The refused task stays in the list after the dialog is dismissed.
+  filterButton(tree, '全部').props.onClick()
+  tree = board.render()
+  assert.match(text(tree), /Task C/)
+  button(tree, '取消').props.onClick()
+  tree = board.render()
+  assert.equal(nodes(tree).filter(node => node.props?.role === 'dialog').length, 0)
+  assert.match(text(tree), /Task C/)
+  assert.deepEqual(requests.filter(request => request.options.method === 'DELETE')
+    .map(request => request.path).sort(),
+  ['/superagent-lite/tasks?taskId=a', '/superagent-lite/tasks?taskId=b', '/superagent-lite/tasks?taskId=c'])
+  assert.equal(requests.filter(request => request.path === '/superagent-lite/tasks').length, 1)
+  board.dispose()
+})
+
+test('the branches tab deletes every object in the tab in one click and reports refusals', async () => {
+  const requests = []
+  const rows = [
+    {
+      projectRoot: '/one', branch: 'sl-feature', path: '/one/.agents/worktrees/sl-feature',
+      task: { id: 'a', title: 'Task A', status: 'running', running: true },
+      canDeleteWorktree: false, worktreeReason: 'The task is still running; stop its worker before deleting the worktree',
+      canDeleteBoth: false, bothReason: 'The task is still running; stop its worker before deleting the worktree and branch',
+      canDeleteBranch: false, branchReason: 'The task is still running; stop its worker before deleting the branch',
+    },
+    {
+      projectRoot: '/one', branch: 'sl-delivered', path: '/one/.agents/worktrees/sl-delivered',
+      task: { id: 'b', title: 'Task B', status: 'unmerged', running: false },
+      canDeleteWorktree: true, canDeleteBoth: true, canDeleteBranch: false,
+    },
+    {
+      projectRoot: '/one', branch: 'sl-orphan',
+      canDeleteWorktree: false, canDeleteBoth: false, canDeleteBranch: true,
+    },
+    {
+      projectRoot: '/one', branch: 'sl-spare', path: '/one/.agents/worktrees/sl-spare',
+      canDeleteWorktree: true, canDeleteBoth: true, canDeleteBranch: false,
+    },
+  ]
+  let rejectOrphan = true
+  const board = setup({
+    fetch: async (path, options = {}) => {
+      requests.push({ path, options })
+      if (path === '/superagent-lite/tasks') return { ok: true, json: async () => ({ tasks: [task({ projectRoot: '/one' })] }) }
+      if (path === '/superagent-lite/worker-settings') return { ok: true, json: async () => ({ settings: {} }) }
+      if (path.startsWith('/superagent-lite/branches') && options.method === 'DELETE') {
+        const params = new URL(path, 'http://localhost').searchParams
+        const branch = params.get('branch')
+        if (branch === 'sl-feature') {
+          assert.equal(params.get('kind'), 'worktree-and-branch')
+          return { ok: false, json: async () => ({ error: 'The task is still running; stop its worker before deleting the worktree and branch' }) }
+        }
+        if (branch === 'sl-orphan') {
+          if (rejectOrphan) {
+            rejectOrphan = false
+            return { ok: false, json: async () => ({ error: 'The worker branch sl-orphan is still checked out' }) }
+          }
+          return { ok: true, json: async () => ({ branch, deleted: true, message: 'Deleted the worker branch sl-orphan.' }) }
+        }
+        assert.equal(params.get('kind'), 'worktree-and-branch')
+        assert.ok(params.get('path'))
+        return { ok: true, json: async () => ({ branch, path: params.get('path'), deleted: true, worktreeDeleted: true, branchDeleted: true }) }
+      }
+      if (path === '/superagent-lite/branches') return { ok: true, json: async () => ({ branches: rows }) }
+      return { ok: true, json: async () => ({ records: [] }) }
+    },
+    language: 'zh',
+  })
+  board.render()
+  await flush()
+  board.render()
+  await flush()
+  let tree = board.render()
+  tab(tree, '分支 / worktree').props.onClick()
+  tree = board.render()
+  await flush()
+  tree = board.render()
+  // Every row in the tab is targeted, including the running task that the
+  // host will refuse.
+  assert.match(text(tree), /4 个对象/)
+  button(tree, '一键删除').props.onClick()
+  tree = board.render()
+  assert.match(text(tree), /一键删除分支/)
+  assert.match(text(tree), /当前标签页的全部 worktree 和 worker 分支会一次全部删除/)
+  assert.match(text(tree), /4 个对象/)
+
+  button(tree, '删除').props.onClick()
+  for (let step = 0; step < 20; step += 1) {
+    board.render()
+    await flush()
+  }
+  tree = board.render()
+  assert.match(text(tree), /still checked out/)
+  assert.match(text(tree), /The task is still running/)
+  assert.match(text(tree), /sl-orphan/)
+  assert.match(text(tree), /sl-feature/)
+  assert.doesNotMatch(text(tree), /sl-delivered/)
+  assert.doesNotMatch(text(tree), /sl-spare/)
+  assert.equal(nodes(tree).filter(node => node.props?.role === 'dialog').length, 1)
+  assert.doesNotMatch(text(tree), /当前标签页的 worktree 和分支已删除/)
+
+  // A retry deletes the rows that became deletable and keeps the refused one.
+  button(tree, '删除').props.onClick()
+  for (let step = 0; step < 20; step += 1) {
+    board.render()
+    await flush()
+  }
+  tree = board.render()
+  assert.doesNotMatch(text(tree), /sl-orphan/)
+  assert.match(text(tree), /sl-feature/)
+  assert.match(text(tree), /The task is still running/)
+  assert.equal(nodes(tree).filter(node => node.props?.role === 'dialog').length, 1)
+  const deletes = requests.filter(request => request.options.method === 'DELETE')
+  assert.equal(deletes.length, 6)
+  assert.equal(requests.filter(request => request.path === '/superagent-lite/branches').length, 1)
+  board.dispose()
+})
+
 test('shows the read-only desktop runtime diagnostic in the task panel', async () => {
   const dshDir = 'C:\\Program Files\\DSH\\resources\\app.asar\\node_modules\\@deepseek-ai\\dsh'
   const board = setup({
