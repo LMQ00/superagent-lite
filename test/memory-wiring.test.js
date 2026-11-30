@@ -415,7 +415,7 @@ test('the router injects only global memory from the shared store', async () => 
   assert.equal(memory.order, 170)
   assert.match(memory.text(), /User profile: Prefers terse reports\./)
   assert.doesNotMatch(memory.text(), /Project-only memory/)
-  assert.deepEqual(tools.map(tool => tool.name).sort(), ['continue_worker', 'dispatch_worker', 'worker_status'])
+  assert.deepEqual(tools.map(tool => tool.name).sort(), ['continue_worker', 'dispatch_worker', 'stop_worker', 'worker_status'])
 })
 
 test('a memory helper adds the write tool while every role already has the knowledge read tools', async () => {

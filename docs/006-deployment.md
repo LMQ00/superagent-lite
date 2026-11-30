@@ -230,7 +230,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | `This worker has no matching project task` | 当前 Session 不是该 Task 的 Worker；重新派发，不要复用 Session |
 | `Dispatch <id> is already being established; inspect the task board before retrying` | 同一派发对应的 Task 处于 `starting` 或 `failed`；查看「项目任务」后用新输入派发；`queued` 的同名 Task 会直接返回 |
 | `Task id is already owned by another Session or project` | 同一派发 ID 已属于另一个 Router Session 或当前项目之外的记录；换一个输入或回到原项目处理 |
-| `Task does not belong to this router Session and project` | `continue_worker` / `worker_status` 的 Task ID 属于另一个 Router Session 或另一个项目；切回原项目或重新派发 |
+| `Task does not belong to this router Session and project` | `continue_worker` / `stop_worker` / `worker_status` 的 Task ID 属于另一个 Router Session 或另一个项目；切回原项目或重新派发 |
 | `The router Session is not running` | 本地合并需要 Router Session 保持运行 |
 | `Git delivery is unavailable under the current Session file policy` | 把 Router Session 设为 full access |
 | `This project is not a git repository; there is no branch to review, merge, publish, or delete` | 非 Git Task 没有 Git 动作；用 worker 的审查工具重新审查工作区 |
@@ -262,6 +262,8 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | `The task has already finished` | 停止或删除一个已经进入完成/失败等终态的 Task；刷新面板后不再显示停止按钮 |
 | `The worker did not stop in time; stop the task again before deleting it` | 删除前等待 worker 离开运行态超过 10 秒；记录保留，可重试停止或删除 |
 | `Task <id> is still queued; its worker has not started, so the follow-up was not delivered. Retry continue_worker after it starts.` | Task 还在排队或启动中，没有 Worker 回合可唤醒；这次 follow-up 未记录也未投递，Worker 启动后再追加 |
+| `A 16-character lowercase hexadecimal task ID is required` | `stop_worker` 的 `taskId` 缺失或不是 16 位小写十六进制；传任务行里显示的任务 ID |
+| `Task <id> is already <status>; there is no worker to stop` | 该 Task 已经结束（例如 `review-required`、`merged`），没有当前执行可终止；用 `continue_worker` 恢复或重新派发 |
 | `Task <id> is already merged; dispatch new work instead of resuming it` | Task 已合并或已完成；已发布的工作不再续派，新需求重新派发 |
 | `The worker branch for task <id> was deleted; dispatch new work instead of resuming it` | worker 分支已被删除；重新派发任务，让新 worker 建自己的分支 |
 | `The worktree recorded for task <id> is gone; dispatch new work instead of resuming it` | Task 记录的 Worktree 目录已不存在；重新派发，不要再恢复旧路径 |

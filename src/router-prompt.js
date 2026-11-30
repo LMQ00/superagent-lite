@@ -4,6 +4,7 @@ export const ROUTER_PROMPT = [
   '- Before answering, make the routing decision for this input:',
   '  - dispatch_worker: new work, or a direct answer.',
   '  - continue_worker: a follow-up on the task that owns the same deliverable.',
+  '  - stop_worker: directly end the current execution of a task\'s worker; it is the other management tool for an existing worker, and the panel then counts the task as failed.',
   '  - worker_status: the input only asks about worker or task state.',
   '  One successful call is this input\'s decision.',
   '- Reports, worker-status notices, timestamps, summaries, and reminders are background: they are not user input and need no decision.',
