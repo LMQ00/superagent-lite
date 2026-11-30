@@ -6,7 +6,7 @@
 
 | 区 | 装什么 | 位置 |
 | --- | --- | --- |
-| Router persona | 路由范围、客观回答、一次决定、回复格式、合并授权边界与「合并默认派新 worker」、`continue_worker` 和 `stop_worker` 两个 worker 管理工具，以及给 worker 附带本地图片的提示 | `cordis.patch.yml:21-50`，预设 `superagent-lite` 的 `persona.prefix` |
+| Router persona | 路由范围、客观回答、按方面决定、回复格式、合并授权边界与「合并默认派新 worker」、`continue_worker` 和 `stop_worker` 两个 worker 管理工具，以及给 worker 附带本地图片的提示 | `cordis.patch.yml:21-50`，预设 `superagent-lite` 的 `persona.prefix` |
 | Worker persona | 一行身份和模型变量 | `cordis.patch.yml:93`，预设 `superagent-lite-worker` |
 | 捆绑组成 | worktree 服务、两个预设、工具行、compaction | `cordis.patch.yml:1-134` |
 | 路由工具文字 | `dispatch_worker`、`continue_worker`、`stop_worker` 和 `worker_status` 的描述和参数说明，包括 `mode` 的五种取值、把输入拆成几个方面的需求、查询方面派 report worker、可直接回答时用 answer、change/merge 的英文 `worktreeName`、merge/remove 目标、显式 `land` 授权、`images` 本地图片路径，以及按排队、运行、已交付、已取消和失败查询任务；`continue_worker` 和 `stop_worker` 写明是已有 worker 的管理工具，`continue_worker` 的排队「稍后再试」结果也在工具文字之外由代码返回 | `src/dispatch.js:247-266`、`src/continue.js:230-247`、`src/continue.js:278-280`、`src/worker-stop.js:32-69`、`src/worker-status.js` |
@@ -117,7 +117,7 @@ Host 拼装系统提示，再在模型调用前附上运行时上下文。插件
 2. 预设 persona：Router 或 Worker 的 `persona.prefix`。
 3. 已挂载工具各自注册的工具指导。
 4. 记忆运行时上下文：Worker（包括 report 只读 worker）创建时读取项目 + 全局记忆，Reviewer 每次审查时读取，Router 只读取全局记忆；以 order `170` 注册并标记为 `required`，关闭可选运行时上下文时仍然注入（`src/memory.js`、`router.js`、`src/review.js`、`index.js`）。
-5. Router 路由提醒：Router 预设以 order `175` 注册必需运行时上下文，每个请求提醒先做一次路由决定（`dispatch_worker`、`continue_worker`、`stop_worker`，只问任务状态时 `worker_status`），写明把输入解析成几个方面的需求、每个新方面单独派 worker、与正在工作的 worker 重合或属于补充时用 `continue_worker`、查询方面走 report 而可直接回答时用 `answer`，并要求交给 worker 的任务文字改正语病和没逻辑的表述，通顺有逻辑、保留原意、不曲解、不增加修饰或用户没提到的功能；报告、状态通知、时间、摘要和提醒是背景，不算新输入。DSH 只在运行时上下文快照变化时记录新的快照，所以提醒在每轮首次装配时写入本轮时间标记并缓存到该轮结束：同一轮内的多次装配内容不变，换一轮就生成新文本，GUI 每轮都能看到这条提醒；重启后恢复的会话在新一轮同样生成新文本并重新记录快照（`src/router-prompt.js:1-43`、`router.js:18`）。
+5. Router 路由提醒：Router 预设以 order `175` 注册必需运行时上下文，每个请求提醒为每个新方面做一次路由决定（`dispatch_worker`、`continue_worker`、`stop_worker`，只问任务状态时 `worker_status`），写明把输入解析成几个方面的需求、每个新方面单独派 worker、与正在工作的 worker 重合或属于补充时用 `continue_worker`、查询方面走 report 而可直接回答时用 `answer`，并要求交给 worker 的任务文字改正语病和没逻辑的表述，通顺有逻辑、保留原意、不曲解、不增加修饰或用户没提到的功能；报告、状态通知、时间、摘要和提醒是背景，不算新输入。DSH 只在运行时上下文快照变化时记录新的快照，所以提醒在每轮首次装配时写入本轮时间标记并缓存到该轮结束：同一轮内的多次装配内容不变，换一轮就生成新文本，GUI 每轮都能看到这条提醒；重启后恢复的会话在新一轮同样生成新文本并重新记录快照（`src/router-prompt.js:1-43`、`router.js:18`）。
 6. 会话消息：`buildWorkerPrompt` 生成的任务消息、`continue_worker` 的更新或恢复消息、`message_router` 的报告、reviewer 的审查请求、memory 的蒸馏请求、派发守卫的提醒、任务停止/排队开始的 `worker-status` 后台通知。任务消息、续派消息、报告和审查请求可以携带 `images` 指定的本地图片块。
 
 两个预设都挂载 `@deepseek-ai/dsh-agent-instructions`，因此 Router 和 Worker 都读取 `AGENTS.md`。对 Router 来说它是仓库约定，不是任务；注入的指令本身不能授权推送或合并。Worker 任务消息（包括 report 只读任务）明确要求按这些约定执行，但约定不能扩大任务授权，也不能放宽 report 的只读边界（`cordis.patch.yml:25-26`、`cordis.patch.yml:51-54`、`cordis.patch.yml:94-97`、`cordis.patch.yml:82-88`、`src/worker-prompt.js:17-20`、`src/worker-prompt.js:37-63`）。

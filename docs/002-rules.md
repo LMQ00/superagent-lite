@@ -8,7 +8,7 @@
 
 ### 新工作
 
-用户输入先得到一次路由决定：新方面用 `dispatch_worker`，与正在工作的 worker 重合或属于补充的方面用 `continue_worker`。这个调用在 Router 回答前记录本回合的派发决定。
+把用户输入拆成几个方面，每个新方面各得到一次路由决定：新方面用 `dispatch_worker`，与正在工作的 worker 重合或属于补充的方面用 `continue_worker`。这个调用在 Router 回答前记录该方面的派发决定。
 
 - `mode` 必填，取值 `change`、`report`、`answer`、`merge` 或 `remove`（`src/validation.js:1-81`）。
 - 把用户输入拆成几个方面的需求：每个新方面需要自己的 `dispatch_worker` 调用和 worker，有两个方面就派两个 worker；和正在工作的 worker 有重合，或只是补充、修正它的任务时，用 `continue_worker` 交给同一个 worker（`src/router-prompt.js:1-43`、`src/dispatch.js:250`、`src/continue.js:234`）。
@@ -88,7 +88,7 @@
 
 Router Session 运行 `superagent-lite` 预设。派发守卫只对该预设生效（`src/turn-guard.js:89-93`）。
 
-- 每个用户输入需要当前回合内一次成功的 `dispatch_worker`、`continue_worker`、`stop_worker` 或 `worker_status` 结果。失败的工具结果不算；`mode=answer` 和 `mode=remove` 的成功结果算（`src/turn-guard.js:73-108`）。
+- 每个用户输入至少需要当前回合内一次成功的 `dispatch_worker`、`continue_worker`、`stop_worker` 或 `worker_status` 结果；有两个新方面时每个方面各需一次。失败的工具结果不算；`mode=answer` 和 `mode=remove` 的成功结果算（`src/turn-guard.js:73-108`）。
 - 完成回合没有决定时，等 agent 空闲后插入提醒。提醒是 `source.kind = superagent-lite-reminder` 的用户角色消息，不是新输入（`src/turn-guard.js:7`、`src/turn-guard.js:33-51`）。
 - 每个输入最多提醒 2 次；新的用户输入重置预算（`src/turn-guard.js:3-7`、`src/turn-guard.js:56-70`）。
 - Router 从输入本身判断，不检查仓库、不运行项目命令；项目工作交给 Worker。

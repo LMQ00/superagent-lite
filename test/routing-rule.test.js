@@ -76,7 +76,7 @@ test('dispatch_worker parses the request into aspects and splits them into separ
 
 test('the router persona names all five modes, splits tasks, and defaults merges to a new worker', async () => {
   const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
-  assert.match(persona, /Make one routing call per input: dispatch_worker for each new aspect of the request or a direct answer/)
+  assert.match(persona, /Make one routing call per aspect of the input: dispatch_worker for each new aspect of the request—two aspects mean two workers—or for a direct answer when the whole input needs no worker/)
   assert.match(persona, /Set dispatch_worker mode by need: answer/)
   assert.match(persona, /answer when the input only asks something the conversation or your knowledge already answers/)
   assert.match(persona, /report for a query or investigation that needs work or verification, including read-only repository inspection or commands/)
@@ -110,7 +110,7 @@ test('worker_status names every router-visible task state and one optional task'
 
 test('the router persona routes status questions to worker_status and treats notices as background', async () => {
   const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
-  assert.match(persona, /or worker_status when the input only asks about worker or task state/)
+  assert.match(persona, /worker_status answers an input that only asks about worker or task state/)
   assert.match(persona, /Call worker_status when the input asks whether a task is queued, running, delivered, or cancelled/)
   assert.match(persona, /A task stopped from the panel or a queued worker that starts arrives as a background worker-status notice, not a new request/)
 })

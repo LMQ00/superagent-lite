@@ -380,6 +380,25 @@ test('concurrent merge requests append to one merge worker instead of racing ano
   assert.equal(task.followUps.length, 1)
 })
 
+test('two aspects dispatched in one turn create two tasks and start two workers', async () => {
+  const facts = await repoFixture('concurrent-aspects')
+  const { ctx, activations } = context(facts.repo)
+  const dispatch = createDispatchTool(ctx)
+  const base = { mode: 'report', teamId: 'team-concurrent-aspects' }
+  const [left, right] = await Promise.all([
+    dispatch.execute({ ...base, title: 'Check the first aspect', task: 'Check the first aspect.' }, exec('aspect-left')),
+    dispatch.execute({ ...base, title: 'Check the second aspect', task: 'Check the second aspect.' }, exec('aspect-right')),
+  ])
+  assert.equal(left.delegated, true)
+  assert.equal(right.delegated, true)
+  assert.notEqual(left.taskId, right.taskId)
+  assert.notEqual(left.workerSessionId, right.workerSessionId)
+  assert.equal(activations.length, 2)
+  assert.deepEqual((await listTasks()).map(task => task.mode), ['report', 'report'])
+  assert.equal((await readTask(left.taskId)).mode, 'report')
+  assert.equal((await readTask(right.taskId)).mode, 'report')
+})
+
 test('a failed append delivery rolls back the added target and follow-up', async () => {
   const facts = await repoFixture('append-failure')
   const extra = 'sl-append-failure-extra'
