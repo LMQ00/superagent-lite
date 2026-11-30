@@ -11,7 +11,7 @@
 把用户输入拆成几个方面，每个新方面各得到一次路由决定：新方面用 `dispatch_worker`，与正在工作的 worker 重合或属于补充的方面用 `continue_worker`。这个调用在 Router 回答前记录该方面的派发决定。 输入里的每个独立任务各一次调用，同一轮可以并行发出多个，每个调用启动自己的 worker。
 
 - `mode` 必填，取值 `change`、`report`、`answer`、`merge` 或 `remove`（`src/validation.js:1-92`）。
-- 把用户输入拆成几个方面的需求：每个新方面需要自己的 `dispatch_worker` 调用和 worker，有两个方面就派两个 worker；和正在工作的 worker 有重合，或只是补充、修正它的任务时，用 `continue_worker` 交给同一个 worker（`src/router-prompt.js:1-43`、`src/dispatch.js:254-303`、`src/continue.js:230-234`）。
+- 把用户输入拆成几个方面的需求：每个新方面需要自己的 `dispatch_worker` 调用和 worker，有两个方面就派两个 worker；和正在工作的 worker 有重合，或只是补充、修正它的任务时，用 `continue_worker` 交给同一个 worker（`src/router-prompt.js:1-44`、`src/dispatch.js:254-303`、`src/continue.js:230-234`）。
 - 查询、诊断或查证作为一个新方面时走 `mode=report`，为它单独派一个 report worker，不直接回答，也不要把这个方面写进另一个 worker 的 `task`。
 - `mode=answer` 不派 worker：输入只需直接回答、无需项目工作或查证时，Router 直接回答，不建 Worktree、不建 Task、不写 Task 记录，也不接受 `project`（`src/validation.js:51-55`、`src/dispatch.js:304-310`）。
 - `mode=change`、`mode=report` 或 `mode=merge` 创建一个 Task 和一个 Worker Session。`mode=answer` 和 `mode=remove` 不创建 Task 或 Worker。`title` 1–120 字符，`task` 1–20,000 字符；`project` 必填为项目绝对路径，它就是面板项目筛选使用的项目根，可以指向 Router 当前目录之外的项目（`src/validation.js:26-34`、`src/validation.js:47-90`）。
@@ -92,7 +92,7 @@ Router Session 运行 `superagent-lite` 预设。派发守卫只对该预设生�
 - 完成回合没有决定时，等 agent 空闲后插入提醒。提醒是 `source.kind = superagent-lite-reminder` 的用户角色消息，不是新输入（`src/turn-guard.js:7`、`src/turn-guard.js:33-51`）。
 - 每个输入最多提醒 2 次；新的用户输入重置预算（`src/turn-guard.js:3-7`、`src/turn-guard.js:56-70`）。
 - Router 从输入本身判断，不检查仓库、不运行项目命令；项目工作交给 Worker。
-- 用户要求停止已派发任务的 worker 时调用 `stop_worker`；它和 `continue_worker` 都是管理已有 worker 的工具，管理动作本身就是该任务的路由决定，不为同一任务额外派发；同一轮仍可并行处理其他独立任务（`src/worker-stop.js:34-68`、`src/router-prompt.js:1-43`）。
+- 用户要求停止已派发任务的 worker 时调用 `stop_worker`；它和 `continue_worker` 都是管理已有 worker 的工具，管理动作本身就是该任务的路由决定，不为同一任务额外派发；同一轮仍可并行处理其他独立任务（`src/worker-stop.js:34-68`、`src/router-prompt.js:1-44`）。
 
 - Router 只在派发、续派、停止 worker、只查询 worker 状态或用户要求加载 skill 时调用别的工具；全局记忆由运行时上下文注入，没有模型侧记忆工具。
 - 任务停止和排队 worker 开始执行会以 `source.kind = superagent-lite-worker-status` 的用户角色消息注入 Router 的下一模型步；它不唤醒新回合、不算新输入，Router 需要当前全量状态时调用 `worker_status`（`src/worker-status.js`、`src/launch-queue.js`、`index.js`）。
