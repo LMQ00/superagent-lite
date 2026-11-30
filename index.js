@@ -3,6 +3,7 @@ import { readTask, taskForSession, updateTask } from './src/task-store.js'
 import { stopWorker } from './src/worker-stop.js'
 import { interruptWorker } from './src/worker-control.js'
 import { checkLandingCommand, forgetLanding, initLanding, landingState } from './src/landing.js'
+import { gitModeAdopted } from './src/git-mode.js'
 import { createWorktreeTool } from './src/worktree-tool.js'
 import { createBoardHandler, createGitActionHandler } from './src/board.js'
 import { createReviewTool, createReviewResultTool, worktreeHead } from './src/review.js'
@@ -187,7 +188,10 @@ export async function apply(ctx) {
     const active = ['starting', 'resuming', 'running'].includes(current.status)
     const reportOnly = task.mode === 'report'
     const mergeMode = task.mode === 'merge'
-    const state = { frozen: !active, path: task.git === false && !reportOnly ? task.projectRoot : task.worktree?.path }
+    // A non-git task switches to the worktree flow once its folder becomes a
+    // repository; the activation snapshot alone would keep it in the folder.
+    const nonGit = () => task.git === false && !reportOnly && !gitModeAdopted(task.id)
+    const state = { frozen: !active, path: task.worktree?.path }
     const projectSkill = (() => {
       try {
         return registerProjectSkillProvider(agent.ctx, task.projectRoot)
@@ -202,7 +206,9 @@ export async function apply(ctx) {
         return undefined
       })
       : undefined
-    const inCheckout = () => state.path === ctx.workingDirectory.get(agent.session)
+    const inCheckout = () => nonGit()
+      ? ctx.workingDirectory.get(agent.session) === task.projectRoot
+      : state.path !== undefined && state.path === ctx.workingDirectory.get(agent.session)
     const inspectingProject = () => state.path === undefined && ctx.workingDirectory.get(agent.session) === task.projectRoot
     const inspectionTools = new Set(['read', 'glob', 'grep', 'read_image', 'bash', 'pwsh', 'todo_write', 'skill'])
     // Knowledge reads touch nothing in the checkout, so a worker may query them
@@ -246,7 +252,7 @@ export async function apply(ctx) {
       return
     })
     const checkout = agent.ctx.tools.register(createWorktreeTool(ctx, agent, task.id, path => { state.path = path }), {
-      when: () => !state.frozen && !reportOnly && task.git !== false,
+      when: () => !state.frozen && !reportOnly && !nonGit(),
     })
     const merge = agent.ctx.tools.register(createMergeTool(ctx, agent, task.id), {
       when: ({ agent: candidate }) => candidate === agent && !state.frozen && mergeMode,
