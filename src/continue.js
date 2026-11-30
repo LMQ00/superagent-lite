@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { readTask, updateTask } from './task-store.js'
 import { belongsToProject, routerDirectory } from './project-scope.js'
 import { grantLanding, landingAuthorizationRule, landingRule, nonGitLandingRule, revokeLanding } from './landing.js'
+import { adoptGitTask } from './git-mode.js'
 import { validateLandFlag } from './validation.js'
 import { imageBlocks, imagesParameter } from './message-images.js'
 
@@ -247,10 +248,12 @@ export function createContinueTool(ctx) {
       const parent = exec.agent
       const text = task.trim()
       if (!parent || !/^[a-f0-9]{16}$/.test(taskId) || !text || text.length > 20000) throw new Error('A task ID and follow-up text are required')
-      const record = await readTask(taskId)
-      if (!record || record.parentSessionId !== parent.id || !belongsToProject(record, routerDirectory(ctx, parent))) {
+      const stored = await readTask(taskId)
+      if (!stored || stored.parentSessionId !== parent.id || !belongsToProject(stored, routerDirectory(ctx, parent))) {
         throw new Error('Task does not belong to this router Session and project')
       }
+      const record = await adoptGitTask(stored)
+      const switchedToGit = stored.git === false && record.git !== false
       const requestedLand = validateLandFlag(land)
       if (record.git === false && requestedLand) throw new Error('Landing requires a git repository; this project is not under git')
       const granted = requestedLand && record.land !== true
@@ -263,7 +266,7 @@ export function createContinueTool(ctx) {
         try {
           await ctx.subagents.sendMessage(parent, record.workerSessionId, [{
             type: 'text',
-            text: `Requirements update for the same task. First decide whether it belongs to this task. Apply an addition or change within the task's goal; if it is a different task or conflicts with an existing constraint, do not apply it; keep working on the current task and include the unapplied follow-up in your final report. Otherwise apply it to your current work; restart only if the change requires it. ${record.git === false ? nonGitLandingRule() : landingRule(effectiveLand, record.baseBranch)} ${landingAuthorizationRule()}
+            text: `Requirements update for the same task. First decide whether it belongs to this task. Apply an addition or change within the task's goal; if it is a different task or conflicts with an existing constraint, do not apply it; keep working on the current task and include the unapplied follow-up in your final report. Otherwise apply it to your current work; restart only if the change requires it. ${switchedToGit ? 'This project is now a git repository: call create_worktree once and apply the update in the assigned worktree and branch; commit the update there and request review before finishing.' : ''} ${record.git === false ? nonGitLandingRule() : landingRule(effectiveLand, record.baseBranch)} ${landingAuthorizationRule()}
 
 Update:
 ${text}`,
