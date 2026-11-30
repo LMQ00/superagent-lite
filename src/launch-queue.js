@@ -1,6 +1,7 @@
 import { dataRoot, listTasks, readTask, updateTask } from './task-store.js'
 import { buildWorkerPrompt } from './worker-prompt.js'
 import { forgetLanding } from './landing.js'
+import { adoptGitTask } from './git-mode.js'
 import { notifyWorkerStatus } from './worker-status.js'
 import { readWorkerSettings, workerAgentOptions } from './worker-settings.js'
 import { activeChildCapacityShortfall, isActiveChildLimit } from './subagent-capacity.js'
@@ -137,7 +138,7 @@ async function launch(ctx, task) {
   // Re-read the record so a cancelled Task never starts a worker.
   const latest = await readTask(task.id)
   if (!latest || (latest.status !== 'starting' && latest.status !== 'resuming')) return true
-  task = latest
+  task = await adoptGitTask(latest)
   try {
     await startActivation(ctx.subagents, {
       provider: 'spawn',

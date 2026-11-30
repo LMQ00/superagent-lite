@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { after, beforeEach } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -294,6 +295,32 @@ test('a real activation failure still marks the task failed', async () => {
   assert.equal(failed.status, 'failed')
   assert.equal(failed.failure, 'spawn failed')
   assert.equal(typeof failed.finishedAt, 'string')
+})
+
+test('a queued non-git task starts in git mode when its folder becomes a repository', async () => {
+  const project = await mkdtemp(join(tmpdir(), 'superagent-lite-launch-adopt-'))
+  try {
+    await writeFile(join(project, 'notes.txt'), 'original\n')
+    const record = task({ status: 'queued', projectRoot: project, git: false, baseBranch: undefined, baseCommit: undefined })
+    assert.equal(await createTask(record), true)
+    git(project, ['init', '-b', 'main'])
+    git(project, ['add', '.'])
+    git(project, ['commit', '-m', 'init'])
+    const head = git(project, ['rev-parse', 'HEAD'])
+    const activations = []
+    await pumpWorkers(context(activations))
+    const started = await readTask(record.id)
+    assert.equal(started.git, undefined)
+    assert.equal(started.baseBranch, 'main')
+    assert.equal(started.baseCommit, head)
+    assert.equal(activations.length, 1)
+    assert.equal(activations[0].cwd, project)
+    assert.match(activations[0].prompt[0].text, /Base branch: main/)
+    assert.match(activations[0].prompt[0].text, /call create_worktree once/)
+    assert.doesNotMatch(activations[0].prompt[0].text, /not a git repository/)
+  } finally {
+    await rm(project, { recursive: true, force: true })
+  }
 })
 
 test('failed and cancelled tasks reserve no slot for queued work', async () => {

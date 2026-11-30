@@ -42,6 +42,18 @@ async function projectFixture(name) {
   return projectRoot
 }
 
+function initGit(projectRoot) {
+  const run = args => spawnSync('git', ['-c', 'user.name=dsh', '-c', 'user.email=dsh@local', ...args], {
+    cwd: projectRoot, env: process.env, encoding: 'utf8',
+  })
+  assert.equal(run(['init', '-q', '-b', 'master']).status, 0)
+  assert.equal(run(['add', '.']).status, 0)
+  assert.equal(run(['commit', '-qm', 'init']).status, 0)
+  const head = run(['rev-parse', '--verify', 'HEAD^{commit}'])
+  assert.equal(head.status, 0, head.stderr)
+  return head.stdout.trim()
+}
+
 function commandContext(projectRoot) {
   const activations = []
   const commands = []
@@ -103,6 +115,127 @@ test('a non-git folder dispatches change work directly in place without a worktr
   assert.match(text, /This project is not a git repository: there is no branch, commit, worktree, push, pull request, or merge/)
   assert.doesNotMatch(text, /call create_worktree once/)
   assert.doesNotMatch(text, /Commit on the assigned branch/)
+})
+
+test('a dispatch after git init uses the worktree flow even from the same session', async () => {
+  const projectRoot = await projectFixture('dispatch-after-init')
+  const { ctx, activations } = commandContext(projectRoot)
+  const before = await createDispatchTool(ctx).execute({
+    mode: 'change',
+    title: 'Update notes',
+    worktreeName: 'update-notes',
+    teamId: 'team-after-init',
+    task: 'Update notes.txt.',
+  }, exec('before-init'))
+  assert.equal((await readTask(before.taskId)).git, false)
+  const head = initGit(projectRoot)
+  const after = await createDispatchTool(ctx).execute({
+    mode: 'change',
+    title: 'Update notes again',
+    worktreeName: 'update-notes-again',
+    teamId: 'team-after-init',
+    task: 'Update notes.txt again.',
+  }, exec('after-init'))
+  const task = await readTask(after.taskId)
+  assert.equal(task.git, undefined)
+  assert.equal(task.baseBranch, 'master')
+  assert.equal(task.baseCommit, head)
+  const text = activations.at(-1).prompt[0].text
+  assert.match(text, /Base branch: master/)
+  assert.match(text, /call create_worktree once/)
+  assert.doesNotMatch(text, /not a git repository/)
+  // A fresh Router Session sees the same repository with no older non-git state.
+  const freshSession = await createDispatchTool(ctx).execute({
+    mode: 'change',
+    title: 'Update notes in a new session',
+    worktreeName: 'update-notes-new-session',
+    teamId: 'team-after-init',
+    task: 'Update notes.txt in a new session.',
+  }, { agent: { id: 'router-2', session: { id: 'router-2' } }, callId: 'new-session', signal: new AbortController().signal })
+  assert.equal((await readTask(freshSession.taskId)).git, undefined)
+  assert.match(activations.at(-1).prompt[0].text, /Base branch: master/)
+})
+
+test('a settled non-git task switches to git mode when its folder becomes a repository', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const projectRoot = await projectFixture('continue-after-init')
+  const taskId = '1000000000000009'
+  await createTask({
+    id: taskId,
+    title: 'Update notes',
+    teamId: 'team-native-continue-adopt',
+    task: 'Update notes.txt.',
+    mode: 'change',
+    git: false,
+    parentSessionId: 'router',
+    projectRoot,
+    workerSessionId: 'worker-native-continue-adopt',
+    status: 'review-required',
+    createdAt: new Date().toISOString(),
+  })
+  const head = initGit(projectRoot)
+  const sends = []
+  const tool = createContinueTool({
+    agents: { get: () => undefined },
+    subagents: {
+      async sendMessage(sender, targetId, content) {
+        sends.push({ sender: sender.id, targetId, text: content[0].text })
+      },
+    },
+  })
+  const exec = { agent: { id: 'router' }, signal: new AbortController().signal }
+  await tool.execute({ taskId, task: 'Also update the README.' }, exec)
+  const task = await readTask(taskId)
+  assert.equal(task.git, undefined)
+  assert.equal(task.baseBranch, 'master')
+  assert.equal(task.baseCommit, head)
+  assert.equal(task.status, 'resuming')
+  assert.match(sends[0].text, /Branch: not created yet/)
+  assert.match(sends[0].text, /call create_worktree once/)
+  assert.match(sends[0].text, /commit and call review_worker_commit/)
+  assert.doesNotMatch(sends[0].text, /not a git repository/)
+  await tool.execute({ taskId, task: 'Push it.', land: true }, exec)
+  assert.match(sends[1].text, /Landing is authorized for this task/)
+  assert.equal((await readTask(taskId)).land, true)
+})
+
+test('a running non-git worker is told to create the worktree after its folder becomes a repository', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const projectRoot = await projectFixture('running-after-init')
+  const taskId = '100000000000000b'
+  await createTask({
+    id: taskId,
+    title: 'Update notes',
+    teamId: 'team-native-running-adopt',
+    task: 'Update notes.txt.',
+    mode: 'change',
+    git: false,
+    parentSessionId: 'router',
+    projectRoot,
+    workerSessionId: 'worker-native-running-adopt',
+    status: 'running',
+    createdAt: new Date().toISOString(),
+  })
+  initGit(projectRoot)
+  const sends = []
+  const tool = createContinueTool({
+    agents: { get: () => ({ status: 'running' }) },
+    subagents: {
+      async sendMessage(sender, targetId, content) {
+        sends.push({ sender: sender.id, targetId, text: content[0].text })
+      },
+    },
+  })
+  await tool.execute(
+    { taskId, task: 'Also update the README.' },
+    { agent: { id: 'router' }, signal: new AbortController().signal },
+  )
+  const task = await readTask(taskId)
+  assert.equal(task.git, undefined)
+  assert.equal(task.baseBranch, 'master')
+  assert.match(sends[0].text, /This project is now a git repository: call create_worktree once/)
+  assert.match(sends[0].text, /Landing is not authorized for this task/)
+  assert.doesNotMatch(sends[0].text, /not a git repository/)
 })
 
 test('a dispatch attaches local images to the worker first message and records their references', async () => {
@@ -303,7 +436,7 @@ test('report_task finishes a non-git report without asking git for HEAD or statu
   assert.equal((await readTask(taskId)).status, 'completed')
 })
 
-async function applyHarness(projectRoot, memoryOutput = {}) {
+async function applyHarness(projectRoot, memoryOutput = {}, worktrees) {
   const { apply } = await import('../index.js')
   const { createMemoryStore } = await import('../src/memory.js')
   const listeners = new Map()
@@ -313,6 +446,7 @@ async function applyHarness(projectRoot, memoryOutput = {}) {
   const skillProviders = []
   const warnings = []
   const activations = []
+  let cwd = projectRoot
   const memoryFields = {
     userProfile: '',
     responsibilities: '',
@@ -334,7 +468,7 @@ async function applyHarness(projectRoot, memoryOutput = {}) {
     on(name, handler) { listeners.set(name, handler) },
     agents: { get() {}, list: () => [] },
     agentPresets: { composedPreset: () => 'superagent-lite-worker' },
-    workingDirectory: { get: () => projectRoot, async set() {} },
+    workingDirectory: { get: () => cwd, async set(_agent, path) { cwd = path } },
     systemPrompt: { context() { return () => {} } },
     get: name => name === 'skills' ? skills : undefined,
     tools: { register(tool, options) { globalTools.push({ tool, options }); return () => {} } },
@@ -358,7 +492,7 @@ async function applyHarness(projectRoot, memoryOutput = {}) {
         }
       },
     },
-    worktrees: {
+    worktrees: worktrees ?? {
       async create() { throw new Error('a non-git task must not create a worktree') },
     },
     sandboxPolicy: { resolve: () => ({ mode: 'danger-full-access' }) },
@@ -392,7 +526,7 @@ async function applyHarness(projectRoot, memoryOutput = {}) {
       on() {},
     },
   }
-  return { listeners, contexts, registered, globalTools, skillProviders, warnings, activations, worker, guard: () => guard }
+  return { listeners, contexts, registered, globalTools, skillProviders, warnings, activations, worker, guard: () => guard, setCwd: path => { cwd = path } }
 }
 
 test('a non-git worker gets memory and context injection before any worktree exists', async () => {
@@ -459,6 +593,60 @@ test('a non-git worker gets memory and context injection before any worktree exi
   const task = await readTask(taskId)
   assert.equal(task.status, 'completed')
   assert.equal(task.worktree, undefined)
+})
+
+test('a live non-git worker switches to the worktree flow when its folder becomes a repository', async () => {
+  const projectRoot = await projectFixture('worker-after-init')
+  const taskId = '100000000000000a'
+  await createTask({
+    id: taskId,
+    title: 'Change notes',
+    teamId: 'team-native-worker-adopt',
+    task: 'Update notes.txt.',
+    mode: 'change',
+    git: false,
+    parentSessionId: 'router',
+    projectRoot,
+    workerSessionId: 'worker-native',
+    status: 'starting',
+    createdAt: new Date().toISOString(),
+  })
+  await linkWorkerSession(taskId, 'worker-native')
+  const worktreePath = join(home, 'worker-after-init-worktree')
+  const created = []
+  const harness = await applyHarness(projectRoot, {}, {
+    async create(agent, spec) {
+      created.push({ agentId: agent.id, ...spec })
+      return {
+        path: worktreePath,
+        branch: 'sl-change-notes-100000000000',
+        baseCommit: spec.from,
+        repositoryRoot: projectRoot,
+      }
+    },
+  })
+  await harness.listeners.get('agent/created')({ agent: harness.worker })
+  assert.equal(harness.registered.get('create_worktree').options.when(), false)
+  assert.equal(harness.guard()({ name: 'write' }), undefined)
+  const head = initGit(projectRoot)
+  const { adoptGitTask } = await import('../src/git-mode.js')
+  await adoptGitTask(await readTask(taskId))
+  assert.equal(harness.registered.get('create_worktree').options.when(), true)
+  assert.match(harness.guard()({ name: 'write' }), /Create the assigned project worktree/)
+  const result = await harness.registered.get('create_worktree').tool.execute(
+    {},
+    { agent: harness.worker, signal: new AbortController().signal },
+  )
+  assert.equal(created.length, 1)
+  assert.equal(created[0].agentId, 'worker-native')
+  assert.equal(created[0].from, head)
+  assert.equal(result.path, worktreePath)
+  assert.equal(result.baseCommit, head)
+  assert.equal((await readTask(taskId)).worktree.path, worktreePath)
+  // The Host worktree service enters the new checkout; the guard then permits
+  // tools again only from that path.
+  harness.setCwd(worktreePath)
+  assert.equal(harness.guard()({ name: 'write' }), undefined)
 })
 
 test('a settled non-git task resumes without a worktree and gets the direct-folder rules', async () => {
