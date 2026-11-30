@@ -1,9 +1,10 @@
 import { updateTask } from './task-store.js'
 import { runCommand } from './process.js'
 import { assertStillDeliverable, deliverableHead } from './delivery.js'
+import { isUntrackedTmpChange } from './tmp-write.js'
 
 function dirtyTargetLine(line) {
-  return line && line !== '?? .agents/worktrees/.gitignore'
+  return line && line !== '?? .agents/worktrees/.gitignore' && !isUntrackedTmpChange(line)
 }
 
 // One `git status --porcelain=v2 --branch` read replaces the separate
@@ -14,6 +15,7 @@ export function parseStatusV2(output) {
   let head
   let branch
   let dirty = false
+  let tmpScratch = false
   for (const line of output.split('\n')) {
     if (line.startsWith('# ')) {
       if (line.startsWith('# branch.oid ')) {
@@ -24,10 +26,26 @@ export function parseStatusV2(output) {
         if (value && value !== '(detached)') branch = value
       }
     } else if (line && line !== '? .agents/worktrees/.gitignore') {
-      dirty = true
+      if (isUntrackedTmpChange(line)) tmpScratch = true
+      else dirty = true
     }
   }
-  return { head, branch, dirty }
+  return { head, branch, dirty, tmpScratch }
+}
+
+// Untracked scratch under ./tmp does not make a worktree dirty, but git still
+// refuses to remove a worktree that contains untracked files.
+async function clearTmpScratch(ctx, path, signal) {
+  await runCommand(ctx, ['clean', '-fd', '--', 'tmp'], path, signal).catch(error => {
+    throw new Error(`Could not clear untracked scratch files under ./tmp in the worktree at ${path}: ${error.message}`)
+  })
+}
+
+async function removeWorktree(ctx, git, path, facts, signal) {
+  if (facts.tmpScratch) await clearTmpScratch(ctx, path, signal)
+  await git(['worktree', 'remove', path]).catch(error => {
+    throw new Error(`Could not remove the worker worktree at ${path}: ${error.message}`)
+  })
 }
 
 function cleanMergeError(error) {
@@ -172,9 +190,7 @@ export async function deleteWorkerBranch(ctx, task, signal, update = updateTask)
       if (facts?.dirty) {
         throw new Error('The worker worktree has uncommitted changes; commit or remove them before deleting the branch')
       }
-      await git(['worktree', 'remove', own.path]).catch(error => {
-        throw new Error(`Could not remove the worker worktree at ${own.path}: ${error.message}`)
-      })
+      await removeWorktree(ctx, git, own.path, facts ?? {}, signal)
     }
     let deleted = true
     try {
@@ -210,9 +226,7 @@ export async function removeWorkerWorktree(ctx, { projectRoot, branch, path, tas
     if (facts.dirty) {
       throw new Error('The worker worktree has uncommitted changes; commit or remove them before deleting the worktree')
     }
-    await git(['worktree', 'remove', path]).catch(error => {
-      throw new Error(`Could not remove the worker worktree at ${path}: ${error.message}`)
-    })
+    await removeWorktree(ctx, git, path, facts, signal)
     return { branch, path, deleted: true }
   })
 }
@@ -234,9 +248,7 @@ export async function deleteWorkerWorktreeAndBranch(ctx, { projectRoot, branch, 
     if (facts.dirty) {
       throw new Error('The worker worktree has uncommitted changes; commit or remove them before deleting the branch')
     }
-    await git(['worktree', 'remove', path]).catch(error => {
-      throw new Error(`Could not remove the worker worktree at ${path}: ${error.message}`)
-    })
+    await removeWorktree(ctx, git, path, facts, signal)
     let branchDeleted = true
     try {
       await git(['branch', '-D', branch])

@@ -2,7 +2,7 @@
 
 一个 DeepSeek Harness 插件：把项目工作从对话里分派出去，交给在 Git 项目里使用独立 Worktree、在非 Git 目录里直接执行、并都接受只读审查的 worker。一次输入只做一次调度决定，router 不替 worker 干活。
 
-- router 收到输入后调用 `dispatch_worker` 并写明 `mode`：`change` 改项目文件，`report` 让 worker 只查证并交回结论，`answer` 直接回答且不派 worker、不建任务，`merge` 合并已交付分支（没有正在运行的 merge worker 时派发新的，有则把请求追加给同一个 worker），`remove` 直接删除 worker 分支及其 worktree（不派 worker、不建任务，运行中的任务、base branch、非本插件创建的分支和有未提交改动的工作树会被拒绝）；对已派发的 worker，`continue_worker` 追加要求，`stop_worker` 直接终止它当前的执行（任务记录保留为已取消，面板按失败显示），两者是 Router 的 worker 管理工具。
+- router 收到输入后调用 `dispatch_worker` 并写明 `mode`：`change` 改项目文件，`report` 让 worker 只查证并交回结论，`answer` 直接回答且不派 worker、不建任务，`merge` 合并已交付分支（没有正在运行的 merge worker 时派发新的，有则把请求追加给同一个 worker），`remove` 直接删除 worker 分支及其 worktree（不派 worker、不建任务，运行中的任务、base branch、非本插件创建的分支和有未提交改动的工作树会被拒绝，`./tmp` 下未跟踪临时文件除外）；对已派发的 worker，`continue_worker` 追加要求，`stop_worker` 直接终止它当前的执行（任务记录保留为已取消，面板按失败显示），两者是 Router 的 worker 管理工具。
 - worker 在独立分支和 Worktree 中修改文件，提交后调用 `review_worker_commit`，由一个独立子代理审查该提交；reviewer 只能写 `./tmp` 下的临时文件，不能写改其他路径，也不能运行改变分支或历史的 git 命令。新任务的目录和分支用可读的英文短名加 Task ID 后缀命名，如 `sl-fix-plan-color-0123456789ab`。
 - 不属于任何 Git 仓库的文件夹同样可以走完 change 和 report 流程：worker 直接在该目录执行，不建分支、Worktree 或提交；`review_worker_commit` 改为审查当前项目文件和实际工作区内容，任务以审查通过为完成。Git 专有的合并、发送 PR 和删除分支在非 Git 目录不可用。同一个会话里目录后来执行 `git init` 并提交后，继续/恢复该任务或启动排队中的任务时会重新读取 Git 事实，自动切换到分支和 Worktree 流程。
 - 审查通过的分支默认停在 reviewed commit；change worker 携带 `land=true` 时只可推送指派分支或开 PR。用户明确授权合并时，router 派发 merge worker：如果已有 merge worker 在运行，新请求追加给正在合并的那个 worker，不再派第二个。merge worker 先把目标分支合入自己的 worktree 分支，审查合并结果，再把 reviewed commit 本地合入 base branch。你也可以在面板合并或发送 PR：合并始终是本地 `git merge --no-ff`，不需要 `gh`；发送 PR 时选择一个 GitHub remote，推送审查过的 SHA。
@@ -57,7 +57,7 @@ npm i @lmq00/superagent-lite
 - 状态由任务记录加事实推导：当前提交已审查未合并是「未合并」；提交没有通过审查是「未审查」；已合入基础分支、非 Git 任务审查通过、worker 完成但没有提交是「已完成」，worker 工作树已不在时用记录的 reviewed HEAD 核对是否已进基础分支；report 任务一旦通过 `report_task` 交付结论就按「仅回答」收尾，不再进入审查或合并判断；审查记录属于同一项目的另一个任务、但提交相同，也只算已审查，并写回本任务。非 Git 任务没有分支、Worktree 和 Git 动作，审查通过即完成。
 - 任务行显示状态、标题、团队、项目、更新时间、任务 ID、router/worker 会话按钮和失败原因；有 PR 时给出链接。「未确认」标签表示记录仍在进行中，但对应的 worker 会话已经不在了；「排队中」表示 worker 正在等待并发名额；「已取消」表示任务被用户停止，是 `cancelled` 终态，不是失败或交付阻塞。失联的 `starting`、`running` 或 `resuming` 记录超过 2 分钟没有活着的 worker 会话时，插件启动扫描和每次队列 pump 都会回收：先核对 Review 结论、worker 分支和 Worktree HEAD，Review 已通过且 HEAD 仍等于 reviewed HEAD 时落为「未合并」（`awaiting-merge`），否则落为失败并写明是缺 turn/end 还是会话在恢复前结束；不需要手动改任务文件。
 - 未合并行有「合并」和「提交 PR」。合并弹窗列出项目工作区的本地分支供你选择，确认后只做本地 `git merge --no-ff`，不需要 `gh` 账号。
-- 凡是还有 worker 分支的任务行都有「删除分支」，已合并、已交付 PR 和未合并的分支都可以删除。确认弹窗显示分支名；未合并分支会提示删除会丢弃分支及其工作树且无法恢复。Host 先移除该任务登记且干净的工作树，再删除分支；任务仍在运行、工作树有未提交改动、工作树移除失败或移除后仍存在、分支被其他工作树检出时拒绝并返回明确错误。删除成功后该行按 Host 返回的最新视图就地更新，不重新加载列表。
+- 凡是还有 worker 分支的任务行都有「删除分支」，已合并、已交付 PR 和未合并的分支都可以删除。确认弹窗显示分支名；未合并分支会提示删除会丢弃分支及其工作树且无法恢复。Host 先移除该任务登记且干净的工作树，再删除分支；任务仍在运行、工作树有未提交改动（`./tmp` 下未跟踪临时文件除外，移除前会清掉）、工作树移除失败或移除后仍存在、分支被其他工作树检出时拒绝并返回明确错误。删除成功后该行按 Host 返回的最新视图就地更新，不重新加载列表。
 - 运行中或排队中的任务有「停止」：面板发送 `POST /superagent-lite/tasks`（`action=stop`），Host 先把任务写成 `cancelled` 终态，中断 worker 会话，并立即释放它占用的并发名额，让排队任务按顺序启动；在 router 里要求停止时由 `stop_worker` 走同一路径；重复停止是幂等的。停止不删除记录，也不删除 worker 分支或工作树；已取消的任务仍显示在「失败」分组，并带「已取消」标签，以便和 worker 失败（`failed`）、交付阻塞（`delivery-blocked`/`merge-conflict`）区分。
 - 每行有「删除任务」：运行中或排队中的任务会先执行停止、确认 worker 已停，再移除任务记录和 worker 会话映射；合并或发布进行中的任务不能删除。worker 分支和工作树都会保留。
 - 任务行有复选框：勾选若干条后出现「删除所选」，确认一次即可批量删除；正在合并或发布的任务不能勾选，运行中或排队中的任务会先停止再删除。批量删除任务同样只移除任务记录和 worker 会话映射。
@@ -65,7 +65,7 @@ npm i @lmq00/superagent-lite
 - 「分支 / worktree」标签页顶部有项目下拉框，一次只显示一个项目；也有「一键删除」：一次删除当前所选项目的全部本插件 worktree 和 `sl-*` 分支；带 Worktree 的行按「删除 worktree 和分支」一步处理，没有 Worktree 的行只删分支；任务仍在运行等被 Host 拒绝的行保留并显示错误。确认弹窗写明全部范围和未合并的提交会丢失，成功后就地移除，失败项保留并显示 Host 错误。
 - 「提交 PR」先检查 `gh` 账号，再从 remote 列表选择 GitHub 仓库。推送固定在审查过的 SHA 上；已有同一提交的 PR 就复用。PR 被关闭时任务显示「失败」，分支头变动会让审查记录过期、回到「未审查」，都不会自动重试。
 - 未审查行有「审查」：从对应 worker 会话直接启动一次独立审查。reviewer 用 `submit_review` 填内容，填「通过」就是通过审查，其他内容记为审查意见。
-- 「分支 / worktree」标签页只列出本插件创建的 Worktree（项目内 `.agents/worktrees/` 下）和 `sl-*` 工作分支，并按项目下拉框一次只显示一个项目：每行显示分支名、Worktree 路径、对应任务与状态；你自己的分支、其他 Worktree、master 等不会出现，也不能在这里删除。带 Worktree 的行提供一步到位的「删除 worktree 和分支」：Host 在同一个按项目根串行的上下文里先移除干净 Worktree、确认没有 Worktree 持有该分支，再 `git branch -D`，并回写任务记录（清空 `worktree`、记录 `branchDeletedAt`）；没有任务记录的孤儿对象同样可删，也可以只用「删除 worktree」保留分支。确认弹窗写明会同时移除检出与分支、未合并的提交会丢失且无法恢复；任务仍在运行、Worktree 有未提交改动（绝不 `--force`）、Worktree 移除失败或移除后仍存在、分支被其他 Worktree 检出时拒绝并返回明确错误；Worktree 已删但分支删除失败时明确报错并说明残留的分支。删除成功后只就地更新当前行，不刷新页面、不重新加载列表。
+- 「分支 / worktree」标签页只列出本插件创建的 Worktree（项目内 `.agents/worktrees/` 下）和 `sl-*` 工作分支，并按项目下拉框一次只显示一个项目：每行显示分支名、Worktree 路径、对应任务与状态；你自己的分支、其他 Worktree、master 等不会出现，也不能在这里删除。带 Worktree 的行提供一步到位的「删除 worktree 和分支」：Host 在同一个按项目根串行的上下文里先移除干净 Worktree、确认没有 Worktree 持有该分支，再 `git branch -D`，并回写任务记录（清空 `worktree`、记录 `branchDeletedAt`）；没有任务记录的孤儿对象同样可删，也可以只用「删除 worktree」保留分支。确认弹窗写明会同时移除检出与分支、未合并的提交会丢失且无法恢复；任务仍在运行、Worktree 有未提交改动（绝不 `--force`；`./tmp` 下未跟踪临时文件除外，移除前会清掉）、Worktree 移除失败或移除后仍存在、分支被其他 Worktree 检出时拒绝并返回明确错误；Worktree 已删但分支删除失败时明确报错并说明残留的分支。删除成功后只就地更新当前行，不刷新页面、不重新加载列表。
 - 没有单独的「Git 交付」区块。面板读取任务时会修正过期的审查/合并状态并回填同一提交的审查记录；合并和删除分支成功后按 Host 返回的最新视图就地更新该任务行，停止后按 Host 返回的状态就地更新该行，删除任务或一键删除任务成功后移除对应行，分支标签页的逐行删除或一键删除成功后就地移除对应行，都不重新加载列表。面板不做常规自动刷新，只在任务列表里还有「排队中」任务时静默轮询任务列表，并发名额释放后该行自动转为运行中；操作失败时错误文本显示在任务列表上方。
 
 ## 设置

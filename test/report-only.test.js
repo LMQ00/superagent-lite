@@ -200,6 +200,22 @@ test('a report-only task may write scratch files under ./tmp', async () => {
   assert.equal(git(repo, ['status', '--porcelain', '--untracked-files=all']), '?? tmp/scratch.txt')
 })
 
+test('report tmp scratch does not block the next dispatch', async () => {
+  const { repo } = await createRepo('report-scratch-dispatch')
+  const env = harness(repo)
+  await apply(env.ctx)
+  await mkdir(join(repo, 'tmp'), { recursive: true })
+  await writeFile(join(repo, 'tmp', 'scratch.txt'), 'evidence\n')
+
+  const dispatch = createDispatchTool(env.ctx)
+  const result = await dispatch.execute(
+    { mode: 'change', teamId: 'team-scratch-dispatch', worktreeName: 'after-report', title: 'Next change', task: 'Change notes.' },
+    { agent: { id: 'router', session: { id: 'router' } }, callId: 'scratch-call', signal: new AbortController().signal },
+  )
+  assert.equal(result.delegated, true)
+  assert.equal((await readTask(result.taskId)).baseCommit.length, 40)
+})
+
 test('a report-only task cannot report after committing', async () => {
   const { repo, baseCommit } = await createRepo('report-commit')
   const env = harness(repo)

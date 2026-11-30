@@ -17,8 +17,9 @@ export function ensureTmpFolder(root) {
   return mkdir(resolve(root, 'tmp'), { recursive: true })
 }
 
-// `git status --porcelain --untracked-files=all` reports untracked scratch
-// files under tmp as `?? tmp/...`. Tracked files there still count as changes.
+// `git status --porcelain` reports untracked scratch files under tmp as
+// `?? tmp/...`, and `--porcelain=v2` as `? tmp/...`. Tracked files there still
+// count as changes.
 export function isUntrackedTmpChange(line) {
-  return /^\?\? "?tmp\//.test(line)
+  return /^\?\?? "?tmp\//.test(line)
 }
