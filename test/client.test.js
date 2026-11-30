@@ -168,6 +168,10 @@ test('renders the six status categories, navigation and session links without a 
   assert.doesNotMatch(text(tree), /Git 交付/)
   assert.deepEqual(nodes(tree).filter(node => node.type === 'a').map(node => node.props.href),
     ['https://github.com/owner/repo/pull/1'])
+  // Only the project filter remains; the team filter is gone.
+  const taskSelects = nodes(tree).filter(node => node.type === 'select')
+  assert.equal(taskSelects.length, 1)
+  assert.deepEqual(taskSelects[0].children.map(node => node.props.value), ['', '/one'])
 
   nodes(tree).find(node => node.type === 'button' && text(node) === 'Worker 会话').props.onClick()
   nodes(tree).find(node => node.type === 'button' && text(node) === 'Router 会话').props.onClick()
@@ -1729,7 +1733,7 @@ test('deletes every task in the tab in one click, ignoring filters, and reports 
   }
   tree = board.render()
 
-  // Selecting a status/team/project filter narrows the rows but not the
+  // Selecting a status or project filter narrows the rows but not the
   // one-click scope: it still targets every task in the tab.
   filterButton(tree, '运行中').props.onClick()
   tree = board.render()
@@ -1739,7 +1743,7 @@ test('deletes every task in the tab in one click, ignoring filters, and reports 
   button(tree, '一键删除').props.onClick()
   tree = board.render()
   assert.match(text(tree), /一键删除任务/)
-  assert.match(text(tree), /不受状态、团队和项目筛选影响/)
+  assert.match(text(tree), /不受状态和项目筛选影响/)
   assert.match(text(tree), /3 条任务/)
   button(tree, '删除').props.onClick()
   for (let step = 0; step < 20; step += 1) {
@@ -1769,7 +1773,7 @@ test('deletes every task in the tab in one click, ignoring filters, and reports 
   board.dispose()
 })
 
-test('the branches tab deletes every object in the tab in one click and reports refusals', async () => {
+test('the branches tab deletes every object of the selected project in one click and reports refusals', async () => {
   const requests = []
   const rows = [
     {
@@ -1792,6 +1796,15 @@ test('the branches tab deletes every object in the tab in one click and reports 
       projectRoot: '/one', branch: 'sl-spare', path: '/one/.agents/worktrees/sl-spare',
       canDeleteWorktree: true, canDeleteBoth: true, canDeleteBranch: false,
     },
+    {
+      projectRoot: '/two', branch: 'sl-other', path: '/two/.agents/worktrees/sl-other',
+      task: { id: 'd', title: 'Task D', status: 'unmerged', running: false },
+      canDeleteWorktree: true, canDeleteBoth: true, canDeleteBranch: false,
+    },
+    {
+      projectRoot: '/two', branch: 'sl-other-orphan',
+      canDeleteWorktree: false, canDeleteBoth: false, canDeleteBranch: true,
+    },
   ]
   let rejectOrphan = true
   const board = setup({
@@ -1813,6 +1826,16 @@ test('the branches tab deletes every object in the tab in one click and reports 
           }
           return { ok: true, json: async () => ({ branch, deleted: true, message: 'Deleted the worker branch sl-orphan.' }) }
         }
+        if (branch === 'sl-other-orphan') {
+          assert.equal(params.get('kind'), 'branch')
+          assert.equal(params.get('projectRoot'), '/two')
+          return { ok: true, json: async () => ({ branch, deleted: true, message: 'Deleted the worker branch sl-other-orphan.' }) }
+        }
+        if (branch === 'sl-other') {
+          assert.equal(params.get('kind'), 'worktree-and-branch')
+          assert.equal(params.get('projectRoot'), '/two')
+          return { ok: true, json: async () => ({ branch, path: params.get('path'), deleted: true, worktreeDeleted: true, branchDeleted: true }) }
+        }
         assert.equal(params.get('kind'), 'worktree-and-branch')
         assert.ok(params.get('path'))
         return { ok: true, json: async () => ({ branch, path: params.get('path'), deleted: true, worktreeDeleted: true, branchDeleted: true }) }
@@ -1831,13 +1854,18 @@ test('the branches tab deletes every object in the tab in one click and reports 
   tree = board.render()
   await flush()
   tree = board.render()
-  // Every row in the tab is targeted, including the running task that the
-  // host will refuse.
+  // One project is shown at a time; its objects are the one-click target,
+  // including the running task that the host will refuse.
   assert.match(text(tree), /4 个对象/)
+  assert.match(text(tree), /sl-feature/)
+  assert.doesNotMatch(text(tree), /sl-other/)
+  const projectSelect = select(tree, node => node.props.value === '/one')
+  assert.deepEqual(projectSelect.children.map(node => node.props.value), ['/one', '/two'])
   button(tree, '一键删除').props.onClick()
   tree = board.render()
-  assert.match(text(tree), /一键删除分支/)
-  assert.match(text(tree), /当前标签页的全部 worktree 和 worker 分支会一次全部删除/)
+  assert.match(text(tree), /删除当前项目的全部分支和 worktree/)
+  assert.match(text(tree), /当前所选项目的全部 worktree 和 worker 分支会一次全部删除/)
+  assert.match(text(tree), /项目：\/one/)
   assert.match(text(tree), /4 个对象/)
 
   button(tree, '删除').props.onClick()
@@ -1868,7 +1896,34 @@ test('the branches tab deletes every object in the tab in one click and reports 
   assert.equal(nodes(tree).filter(node => node.props?.role === 'dialog').length, 1)
   const deletes = requests.filter(request => request.options.method === 'DELETE')
   assert.equal(deletes.length, 6)
+  assert.ok(deletes.every(request =>
+    new URL(request.path, 'http://localhost').searchParams.get('projectRoot') === '/one'))
   assert.equal(requests.filter(request => request.path === '/superagent-lite/branches').length, 1)
+
+  // Switching the project shows the other project's objects; the previous
+  // one-click delete never touched them.
+  button(tree, '取消').props.onClick()
+  tree = board.render()
+  select(tree, node => node.props.value === '/one').props.onChange({ target: { value: '/two' } })
+  tree = board.render()
+  assert.match(text(tree), /2 个对象/)
+  assert.match(text(tree), /sl-other/)
+  assert.doesNotMatch(text(tree), /sl-feature/)
+
+  // Deleting the last object of a project falls back to the remaining project
+  // instead of leaving the tab on an empty selection.
+  button(tree, '一键删除').props.onClick()
+  tree = board.render()
+  assert.match(text(tree), /项目：\/two/)
+  button(tree, '删除').props.onClick()
+  for (let step = 0; step < 20; step += 1) {
+    board.render()
+    await flush()
+  }
+  tree = board.render()
+  assert.doesNotMatch(text(tree), /sl-other/)
+  assert.match(text(tree), /sl-feature/)
+  assert.match(text(tree), /1 个对象/)
   board.dispose()
 })
 

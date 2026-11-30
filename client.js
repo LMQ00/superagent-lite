@@ -13,7 +13,7 @@ window.__ModuleLoader__.load({
         taskFilters: 'Task status', all: 'All',
         'status.unmerged': 'Unmerged', 'status.running': 'In progress', 'status.unreviewed': 'Not reviewed',
         'status.completed': 'Completed', 'status.failed': 'Failed', 'status.answer': 'Answer only',
-        team: 'Team', project: 'Project', allTeams: 'All teams', allProjects: 'All projects',
+        team: 'Team', project: 'Project', allProjects: 'All projects',
         router: 'Router session', worker: 'Worker session', pr: 'Pull request', updated: 'Updated',
         unconfirmed: 'Not confirmed', landAuthorized: 'Landing authorized',
         merge: 'Merge', publish: 'Send pull request', review: 'Review', deleteBranch: 'Delete branch', deleteTask: 'Delete task',
@@ -31,7 +31,7 @@ window.__ModuleLoader__.load({
         batchTasksDeleted: 'Selected tasks deleted.',
         bulkDelete: 'Delete all',
         bulkTasksTitle: 'Delete all tasks in this tab',
-        bulkTasksHint: 'Every task in this tab is removed from this panel, regardless of the status, team or project filters. Running or queued workers are stopped first; worker branches and worktrees are kept; tasks that are merging or publishing are refused by the host and stay. This cannot be undone.',
+        bulkTasksHint: 'Every task in this tab is removed from this panel, regardless of the status or project filters. Running or queued workers are stopped first; worker branches and worktrees are kept; tasks that are merging or publishing are refused by the host and stay. This cannot be undone.',
         bulkTasksCount: '{count} tasks',
         bulkTasksDeleted: 'All tasks in this tab deleted.',
         bulkTasksEmpty: 'No task in this tab.',
@@ -89,11 +89,12 @@ window.__ModuleLoader__.load({
         deleteBothHint: 'Removes this worktree and deletes its worker branch in one step. Commits on the branch that are not merged into the base branch are lost; this cannot be undone.',
         deleteBranchHint: 'Deletes this worker branch. Its worktree is already removed; the branch cannot be restored.',
         branchesDeleted: 'Done.', branchesDeleteFailed: 'Could not delete it.',
-        bulkBranchesTitle: 'Delete all worktrees and branches in this tab',
-        bulkBranchesHint: 'Every worktree and worker branch in this tab is removed in one step. Commits that are not merged into the base branch are lost; this cannot be undone. Rows the host refuses, such as running tasks, stay and report the error.',
+        bulkBranchesTitle: 'Delete all worktrees and branches in this project',
+        bulkBranchesHint: 'Every worktree and worker branch of the selected project is removed in one step. Commits that are not merged into the base branch are lost; this cannot be undone. Rows the host refuses, such as running tasks, stay and report the error.',
         bulkBranchesCount: '{count} objects',
-        bulkBranchesDeleted: 'All worktrees and branches in this tab deleted.',
-        bulkBranchesEmpty: 'No worktree or branch in this tab.',
+        bulkBranchesProject: 'Project: {project}',
+        bulkBranchesDeleted: 'All worktrees and branches of the selected project deleted.',
+        bulkBranchesEmpty: 'No worktree or branch in this project.',
         hostReadonlyTitle: 'Desktop runtime is read-only; task card patch unavailable',
         hostReadonlyBody: 'This DSH runs from a read-only app.asar, so the plugin cannot patch its bundled Chat client or subagent package. Dispatch, review and report messages will appear as plain text; tasks, reviews and delivery still work.',
         hostReadonlyDiagnostic: 'Diagnostic: runtime directory {dir}',
@@ -107,7 +108,7 @@ window.__ModuleLoader__.load({
         taskFilters: '任务状态', all: '全部',
         'status.unmerged': '未合并', 'status.running': '运行中', 'status.unreviewed': '未审查',
         'status.completed': '已完成', 'status.failed': '失败', 'status.answer': '仅回答',
-        team: '团队', project: '项目', allTeams: '全部团队', allProjects: '全部项目',
+        team: '团队', project: '项目', allProjects: '全部项目',
         router: 'Router 会话', worker: 'Worker 会话', pr: '拉取请求', updated: '更新时间',
         unconfirmed: '未确认', landAuthorized: '已授权落地',
         merge: '合并', publish: '提交 PR', review: '审查', deleteBranch: '删除分支', deleteTask: '删除任务',
@@ -125,7 +126,7 @@ window.__ModuleLoader__.load({
         batchTasksDeleted: '所选任务已删除。',
         bulkDelete: '一键删除',
         bulkTasksTitle: '一键删除任务',
-        bulkTasksHint: '当前标签页的全部任务都会从面板移除，不受状态、团队和项目筛选影响。运行中或排队中的 worker 会先被停止；worker 分支和工作树（如有）会保留；正在合并或发布的任务会被 Host 拒绝并保留。此操作无法恢复。',
+        bulkTasksHint: '当前标签页的全部任务都会从面板移除，不受状态和项目筛选影响。运行中或排队中的 worker 会先被停止；worker 分支和工作树（如有）会保留；正在合并或发布的任务会被 Host 拒绝并保留。此操作无法恢复。',
         bulkTasksCount: '{count} 条任务',
         bulkTasksDeleted: '当前标签页的任务已删除。',
         bulkTasksEmpty: '当前标签页没有任务。',
@@ -182,11 +183,12 @@ window.__ModuleLoader__.load({
         deleteBothHint: '会同时移除这个 worktree 的检出并删除对应的 worker 分支；分支上尚未合并的提交会一并丢失，且无法恢复。',
         deleteBranchHint: '会删除这个 worker 分支；对应 worktree 已移除，分支删除后无法恢复。',
         branchesDeleted: '操作已完成。', branchesDeleteFailed: '无法删除，请重试。',
-        bulkBranchesTitle: '一键删除分支',
-        bulkBranchesHint: '当前标签页的全部 worktree 和 worker 分支会一次全部删除；未合并到基础分支的提交会一并丢失，且无法恢复。被 Host 拒绝的行（例如运行中任务）会保留并显示错误。',
+        bulkBranchesTitle: '删除当前项目的全部分支和 worktree',
+        bulkBranchesHint: '当前所选项目的全部 worktree 和 worker 分支会一次全部删除；未合并到基础分支的提交会一并丢失，且无法恢复。被 Host 拒绝的行（例如运行中任务）会保留并显示错误。',
         bulkBranchesCount: '{count} 个对象',
-        bulkBranchesDeleted: '当前标签页的 worktree 和分支已删除。',
-        bulkBranchesEmpty: '当前标签页没有 worktree 或分支。',
+        bulkBranchesProject: '项目：{project}',
+        bulkBranchesDeleted: '当前项目的 worktree 和分支已删除。',
+        bulkBranchesEmpty: '当前项目没有 worktree 或分支。',
         hostReadonlyTitle: '桌面版内置运行时只读，任务卡补丁不可用',
         hostReadonlyBody: '当前 DSH 从只读的 app.asar 运行，插件无法改写内置的 Chat 客户端和子代理包，派发、审查和报告消息会显示为普通文本；任务执行、审查和交付不受影响。',
         hostReadonlyDiagnostic: '诊断：运行时目录 {dir}',
@@ -414,7 +416,6 @@ window.__ModuleLoader__.load({
       const [tasks, setTasks] = useState([])
       const [phase, setPhase] = useState('loading')
       const [revision, setRevision] = useState(0)
-      const [team, setTeam] = useState('')
       const [project, setProject] = useState('')
       const [category, setCategory] = useState('')
       const [tab, setTab] = useState('tasks')
@@ -449,6 +450,7 @@ window.__ModuleLoader__.load({
       const [memoryQuery, setMemoryQuery] = useState('')
       const [memoryExpanded, setMemoryExpanded] = useState({})
       const [branches, setBranches] = useState([])
+      const [branchProject, setBranchProject] = useState('')
       const [branchPhase, setBranchPhase] = useState('loading')
       const [branchError, setBranchError] = useState('')
       const [branchNotice, setBranchNotice] = useState('')
@@ -480,7 +482,6 @@ window.__ModuleLoader__.load({
             const rows = value.tasks.filter(task => typeof task?.id === 'string')
             setTasks(rows)
             setHost(value.host?.readonly === true ? value.host : undefined)
-            setTeam(current => rows.some(task => task.teamId === current) ? current : '')
             setProject(current => rows.some(task => task.projectRoot === current) ? current : '')
             setMemoryProject(current => rows.some(task => task.projectRoot === current)
               ? current : (rows.find(task => typeof task.projectRoot === 'string' && task.projectRoot)?.projectRoot ?? ''))
@@ -581,7 +582,9 @@ window.__ModuleLoader__.load({
             const value = await response.json()
             if (!Array.isArray(value?.branches)) throw new Error('Invalid branch list')
             if (controller.signal.aborted) return
-            setBranches(value.branches.filter(row => row && typeof row.branch === 'string' && typeof row.projectRoot === 'string'))
+            const rows = value.branches.filter(row => row && typeof row.branch === 'string' && typeof row.projectRoot === 'string')
+            setBranches(rows)
+            setBranchProject(current => rows.some(row => row.projectRoot === current) ? current : (rows[0]?.projectRoot ?? ''))
             setBranchPhase('ready')
           } catch {
             if (!controller.signal.aborted) setBranchPhase('error')
@@ -612,7 +615,6 @@ window.__ModuleLoader__.load({
             if (stopped || !Array.isArray(value?.tasks)) throw new Error('Invalid task list')
             const rows = value.tasks.filter(task => typeof task?.id === 'string')
             setTasks(rows)
-            setTeam(current => rows.some(task => task.teamId === current) ? current : '')
             setProject(current => rows.some(task => task.projectRoot === current) ? current : '')
             setMemoryProject(current => rows.some(task => task.projectRoot === current)
               ? current : (rows.find(task => typeof task.projectRoot === 'string' && task.projectRoot)?.projectRoot ?? ''))
@@ -631,7 +633,7 @@ window.__ModuleLoader__.load({
 
       const optionsFor = key => [...new Set(tasks.map(task => task[key]).filter(value => typeof value === 'string' && value))]
         .sort((a, b) => a.localeCompare(b))
-      const scoped = tasks.filter(task => (!team || task.teamId === team) && (!project || task.projectRoot === project))
+      const scoped = tasks.filter(task => !project || task.projectRoot === project)
       const queuedCount = scoped.filter(task => task.queued === true).length
       const categoryCounts = CATEGORY_ORDER.reduce((counts, key) => {
         counts[key] = scoped.filter(task => task.status === key).length
@@ -647,10 +649,18 @@ window.__ModuleLoader__.load({
 
       const deletableTask = task => task.deletable !== false
       const selectedTaskRows = tasks.filter(task => selectedTasks.includes(task.id) && deletableTask(task))
-      // One click removes the whole tab: every task, worktree or branch in the
-      // current view, including rows hidden by the filters.
+      // One click removes every task in the tab regardless of the filters; on
+      // the branch tab it removes the selected project's objects only.
       const bulkTaskRows = tasks
-      const bulkBranchRows = branches
+      const branchProjects = [...new Set(branches.map(row => row.projectRoot))]
+        .sort((left, right) => left.localeCompare(right))
+      // Deleting the last object of the selected project falls back to the
+      // first remaining one until the next load persists the selection.
+      const activeBranchProject = branchProjects.includes(branchProject)
+        ? branchProject : (branchProjects[0] ?? '')
+      const scopedBranches = activeBranchProject
+        ? branches.filter(row => row.projectRoot === activeBranchProject) : branches
+      const bulkBranchRows = scopedBranches
 
       const refresh = () => {
         active.current?.abort()
@@ -1294,7 +1304,6 @@ window.__ModuleLoader__.load({
             onClick: () => setCategory('queued'),
           }, t('queued'), h('span', { className: 'sl-filter__count' }, String(queuedCount)))),
         h('div', { className: 'sl-scope' },
-          filter('team', 'allTeams', 'teamId', team, setTeam),
           filter('project', 'allProjects', 'projectRoot', project, setProject)))
       const selection = selectedTaskRows.length > 0 && h('div', { className: 'sl-batch' },
         h('span', { className: 'sl-hint' }, `${t('selectedCount')} ${selectedTaskRows.length}`),
@@ -1616,8 +1625,16 @@ window.__ModuleLoader__.load({
         branchPhase === 'error' && h('p', { className: 'sl-error', role: 'alert' }, t('branchesLoadFailed')),
         branchError && h('p', { className: 'sl-error', role: 'alert' }, branchError),
         branchNotice && h('p', { className: 'sl-notice', role: 'status' }, branchNotice),
+        branchPhase === 'ready' && branches.length > 0 && h('div', { className: 'sl-filters' },
+          h('div', { className: 'sl-scope' },
+            h('label', { className: 'sl-field' },
+              h('span', null, t('project')),
+              h('select', {
+                className: 'sl-select', value: activeBranchProject,
+                onChange: event => setBranchProject(event.target.value),
+              }, ...branchProjects.map(root => h('option', { key: root, value: root }, root)))))),
         branchPhase === 'ready' && branches.length === 0 && h('p', { className: 'sl-hint', role: 'status' }, t('branchesEmpty')),
-        branchPhase === 'ready' && branches.length > 0 && h('div', { className: 'sl-batch' },
+        branchPhase === 'ready' && scopedBranches.length > 0 && h('div', { className: 'sl-batch' },
           h('span', { className: 'sl-hint' }, t('bulkBranchesCount', { count: bulkBranchRows.length })),
           h('button', {
             type: 'button', className: 'sl-btn sl-btn--outline sl-btn--danger',
@@ -1630,12 +1647,12 @@ window.__ModuleLoader__.load({
               setBranchDialog({ kind: 'all' })
             },
           }, icon('trash'), t('bulkDelete'))),
-        branchPhase === 'ready' && branches.length > 0 && h('div', { className: 'sl-scroll' },
+        branchPhase === 'ready' && scopedBranches.length > 0 && h('div', { className: 'sl-scroll' },
           h('div', { className: 'sl-groups' },
             h('section', { className: 'sl-group' },
               h('h2', { className: 'sl-group__title' }, t('branchesTab'),
-                h('span', { className: 'sl-group__count' }, String(branches.length))),
-              h('ul', { className: 'sl-list' }, ...branches.map(branchRow))))))
+                h('span', { className: 'sl-group__count' }, String(scopedBranches.length))),
+              h('ul', { className: 'sl-list' }, ...scopedBranches.map(branchRow))))))
       const branchDialogView = () => {
         if (!branchDialog) return null
         const { kind, row } = branchDialog
@@ -1649,7 +1666,8 @@ window.__ModuleLoader__.load({
             h('p', null, bulk ? t('bulkBranchesHint') : t(kind === 'worktree' ? 'deleteWorktreeHint'
               : kind === 'worktree-and-branch' ? 'deleteBothHint' : 'deleteBranchHint')),
             bulk
-              ? h('p', { className: 'sl-hint' }, t('bulkBranchesCount', { count: bulkBranchRows.length }))
+              ? h('p', { className: 'sl-hint' }, t('bulkBranchesCount', { count: bulkBranchRows.length }), ' · ',
+                  t('bulkBranchesProject', { project: activeBranchProject }))
               : h('p', null, h('code', null, kind === 'branch' ? row.branch : `${row.branch} · ${row.path ?? ''}`)),
             branchDialogError && h('p', { role: 'alert', className: 'sl-error' }, branchDialogError),
             h('div', { className: 'sl-modal__actions' },

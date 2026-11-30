@@ -1,4 +1,5 @@
-import { stopTask } from './task-store.js'
+import { readTask, STOPPABLE_STATUSES, stopTask } from './task-store.js'
+import { belongsToProject, routerDirectory } from './project-scope.js'
 import { pumpWorkers } from './launch-queue.js'
 import { notifyWorkerStatus } from './worker-status.js'
 import { interruptWorker, waitForWorkerStop } from './worker-control.js'
@@ -26,4 +27,43 @@ export async function stopWorker(ctx, taskId, { waitForStop = false, notify = tr
   if (stopped && notify) notifyWorkerStatus(ctx, task, 'cancelled')
   if (interruptError) throw interruptError
   return { ...result, ready }
+}
+
+// The Router's management tool for an existing worker. It runs the same stop
+// path as the panel, so a task stopped here is recorded as cancelled and the
+// panel counts that record as failed.
+export function createStopTool(ctx) {
+  return {
+    name: 'stop_worker',
+    description: 'Stop the worker of a task already dispatched by this Router Session in its current project. It is a management tool for an existing task, paired with continue_worker: continue_worker sends a follow-up, while stop_worker directly ends the worker\'s current execution. Use it only when the user\'s input asks to stop, terminate, or cancel that worker. The task record is kept as cancelled, the worker Session is interrupted, its concurrency slot is freed, and the panel counts the task as failed; no worker branch or worktree is deleted. It is this input\'s routing decision; do not also dispatch or continue.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        taskId: { type: 'string', description: '16-character task ID of the worker to stop.' },
+      },
+      required: ['taskId'],
+    },
+    output: { schema: { type: 'string' }, render: (_args, text) => [{ type: 'text', text }] },
+    async execute({ taskId }, exec) {
+      const parent = exec.agent
+      if (!parent?.session?.id) throw new Error('stop_worker requires a Router Session')
+      if (typeof taskId !== 'string' || !/^[a-f0-9]{16}$/.test(taskId)) {
+        throw new TypeError('A 16-character lowercase hexadecimal task ID is required')
+      }
+      const record = await readTask(taskId)
+      if (!record || record.parentSessionId !== parent.id || !belongsToProject(record, routerDirectory(ctx, parent))) {
+        throw new Error('Task does not belong to this router Session and project')
+      }
+      if (record.status === 'cancelled') {
+        return `Task ${taskId} is already cancelled; its worker is not running.`
+      }
+      if (!STOPPABLE_STATUSES.has(record.status)) {
+        throw new Error(`Task ${taskId} is already ${record.status}; there is no worker to stop`)
+      }
+      const result = await stopWorker(ctx, taskId, { notify: false })
+      if (!result) throw new Error('Task not found')
+      return `Stopped worker ${result.task.workerSessionId} for task ${taskId}; the task is cancelled and its concurrency slot is free.`
+    },
+  }
 }

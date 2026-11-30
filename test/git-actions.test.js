@@ -6,7 +6,7 @@ import test, { after } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { checksRollup, createGitManager, pullRequestUrl } from '../src/git-actions.js'
-import { deleteWorkerBranch, deleteWorkerWorktreeAndBranch, mergeWorkerBranch } from '../src/merge.js'
+import { deleteWorkerBranch, deleteWorkerBranchOnly, deleteWorkerWorktreeAndBranch, mergeWorkerBranch, removeWorkerWorktree } from '../src/merge.js'
 
 const run = promisify(execFile)
 const signal = new AbortController().signal
@@ -187,6 +187,38 @@ test('checks rollups summarize check runs and commit statuses', () => {
   assert.deepEqual(checksRollup([{ status: 'COMPLETED', conclusion: 'SUCCESS' }]), { state: 'success', total: 1 })
   assert.deepEqual(checksRollup([{ status: 'IN_PROGRESS', conclusion: null }]), { state: 'pending', total: 1 })
   assert.deepEqual(checksRollup([{ state: 'FAILURE' }]), { state: 'failure', total: 1 })
+})
+
+test('reading the task list uses one status read per Worktree', async () => {
+  const facts = await setupRepo()
+  const record = recordFor(facts)
+  const calls = []
+  const manager = managerFor(taskStore([record]), {
+    git: async (args, cwd) => {
+      calls.push([cwd, args[0]])
+      return git(args, cwd)
+    },
+  })
+  const view = (await manager.list([record], signal)).get(taskId)
+  assert.equal(view.git.head, facts.workerHead)
+  assert.deepEqual(calls.filter(([cwd]) => cwd === facts.worktree).map(([, command]) => command), ['status'])
+})
+
+test('a clean checkout and Worktree that track upstream branches are not dirty', async () => {
+  const facts = await setupRepo()
+  await git(['config', 'branch.main.remote', 'origin'], facts.repo)
+  await git(['config', 'branch.main.merge', 'refs/heads/main'], facts.repo)
+  await git(['update-ref', 'refs/remotes/origin/main', facts.baseCommit], facts.repo)
+  await git(['config', 'branch.sl-feature.remote', 'origin'], facts.repo)
+  await git(['config', 'branch.sl-feature.merge', 'refs/heads/sl-feature'], facts.repo)
+  await git(['update-ref', 'refs/remotes/origin/sl-feature', facts.workerHead], facts.repo)
+  const status = await git(['status', '--porcelain=v2', '--branch', '--untracked-files=all'], facts.repo)
+  assert.match(status, /# branch\.upstream origin\/main/)
+  const record = recordFor(facts)
+  const view = (await managerFor(taskStore([record])).list([record], signal)).get(taskId)
+  assert.equal(view.git.uncommitted, false)
+  assert.equal(view.git.canMerge, true)
+  assert.equal(view.git.mergeReason, undefined)
 })
 
 test('a reviewed current head is unmerged with merge and publish actions', async () => {
@@ -381,6 +413,18 @@ test('a closed pull request is failed and a merged pull request is completed', a
   const mergedView = (await managerFor(mergedStore, { gh: mergedGh }).list([merged], signal)).get(merged.id)
   assert.equal(mergedView.status, 'completed')
   assert.equal((await mergedStore.readTask(merged.id)).status, 'merged')
+})
+
+test('a merged task with a pull request does not query GitHub on every read', async () => {
+  const facts = await setupRepo()
+  const record = recordFor(facts, { status: 'merged', prUrl, prState: 'MERGED' })
+  const manager = managerFor(taskStore([record]), {
+    gh: async () => assert.fail('must not query GitHub for a merged task'),
+  })
+  const view = (await manager.list([record], signal)).get(taskId)
+  assert.equal(view.status, 'completed')
+  assert.equal(view.git.merged, true)
+  assert.equal(view.git.canDelete, true)
 })
 
 test('merge writes the reviewed head into the chosen local branch and returns to the checkout branch', async () => {
@@ -635,28 +679,86 @@ test('deleting a branch checked out by another worktree is refused', async () =>
   assert.ok((await git(['rev-parse', '--verify', 'refs/heads/sl-other'], facts.repo)).length > 0)
 })
 
-test('deleting a branch refuses a worktree that survives removal', async () => {
+test('deleting a worker branch uses one listing, one status and the branch delete', async () => {
   const facts = await setupRepo()
   const record = recordFor(facts)
   const listing = `worktree ${facts.worktree}\nHEAD ${facts.workerHead}\nbranch refs/heads/sl-feature\n`
+  const status = `# branch.oid ${facts.workerHead}\n# branch.head sl-feature\n`
+  const updates = []
   const ctx = scriptedContext(command => {
-    if (command[0] === 'rev-parse') return { stdout: facts.workerHead }
     if (command[0] === 'worktree' && command[1] === 'list') return { stdout: listing }
+    if (command[0] === 'status' && command.includes('--branch')) return { stdout: status }
     if (command[0] === 'worktree' && command[1] === 'remove') return {}
-    if (command[0] === 'status') return { stdout: '' }
     if (command[0] === 'branch') return {}
     throw new Error(`unexpected git ${command.join(' ')}`)
   })
-  await assert.rejects(
-    deleteWorkerBranch(ctx, record, signal, async () => {}),
-    /still exists; remove it before deleting the branch/,
-  )
-  assert.deepEqual(ctx.calls.slice(0, 4), [
-    ['rev-parse', '--verify', '--quiet', 'refs/heads/sl-feature^{commit}'],
+  const removed = await deleteWorkerBranch(ctx, record, signal, async () => { updates.push(1) })
+  assert.deepEqual(removed, { branch: 'sl-feature', deleted: true })
+  assert.equal(updates.length, 1)
+  assert.deepEqual(ctx.calls, [
     ['worktree', 'list', '--porcelain'],
-    ['status', '--porcelain', '--untracked-files=all'],
+    ['status', '--porcelain=v2', '--branch', '--untracked-files=all'],
     ['worktree', 'remove', facts.worktree],
+    ['branch', '-D', 'sl-feature'],
   ])
+})
+
+test('the branch tab one-step delete reads the Worktree instead of rebuilding the inventory', async () => {
+  const path = '/repo/.agents/worktrees/sl-feature'
+  const record = {
+    id: taskId, title: 'Change', projectRoot: '/repo', status: 'awaiting-merge',
+    worktree: { path, branch: 'sl-feature' },
+  }
+  const store = taskStore([record])
+  const ctx = scriptedContext(command => {
+    const key = command.join(' ')
+    if (key === 'status --porcelain=v2 --branch --untracked-files=all') {
+      return { stdout: `# branch.oid ${'b'.repeat(40)}\n# branch.head sl-feature\n` }
+    }
+    if (key === `worktree remove ${path}`) return {}
+    if (key === 'branch -D sl-feature') return {}
+    throw new Error(`unexpected git ${key}`)
+  })
+  const removed = await createGitManager(ctx, { store })
+    .removeWorktreeAndBranch({ projectRoot: '/repo', branch: 'sl-feature', path }, signal)
+  assert.deepEqual(removed, {
+    branch: 'sl-feature', path, deleted: true, worktreeDeleted: true, branchDeleted: true,
+    message: `Deleted the worktree at ${path} and the worker branch sl-feature.`,
+  })
+  assert.deepEqual(ctx.calls, [
+    ['status', '--porcelain=v2', '--branch', '--untracked-files=all'],
+    ['worktree', 'remove', path],
+    ['branch', '-D', 'sl-feature'],
+  ])
+  assert.equal((await store.readTask(taskId)).worktree, undefined)
+})
+
+test('deleting only a Worktree reads its status and removes it', async () => {
+  const path = '/repo/.agents/worktrees/sl-feature'
+  const ctx = scriptedContext(command => {
+    const key = command.join(' ')
+    if (key === 'status --porcelain=v2 --branch --untracked-files=all') {
+      return { stdout: `# branch.oid ${'b'.repeat(40)}\n# branch.head sl-feature\n` }
+    }
+    if (key === `worktree remove ${path}`) return {}
+    throw new Error(`unexpected git ${key}`)
+  })
+  const removed = await removeWorkerWorktree(ctx, { projectRoot: '/repo', branch: 'sl-feature', path }, signal)
+  assert.deepEqual(removed, { branch: 'sl-feature', path, deleted: true })
+  assert.deepEqual(ctx.calls, [
+    ['status', '--porcelain=v2', '--branch', '--untracked-files=all'],
+    ['worktree', 'remove', path],
+  ])
+})
+
+test('deleting a Worktree-free branch only runs the branch delete', async () => {
+  const ctx = scriptedContext(command => {
+    if (command.join(' ') === 'branch -D sl-orphan') return {}
+    throw new Error(`unexpected git ${command.join(' ')}`)
+  })
+  const removed = await deleteWorkerBranchOnly(ctx, { projectRoot: '/repo', branch: 'sl-orphan' }, signal)
+  assert.deepEqual(removed, { branch: 'sl-orphan', deleted: true })
+  assert.deepEqual(ctx.calls, [['branch', '-D', 'sl-orphan']])
 })
 
 test('a deleted worker branch keeps a failed task failed', async () => {
@@ -1109,20 +1211,17 @@ test('the one-step delete reports a branch still held elsewhere after removing t
 
 test('a failed branch delete after removing the worktree reports the leftover branch', async () => {
   const path = '/repo/.agents/worktrees/sl-feature'
-  const first = `worktree /repo\nHEAD ${'a'.repeat(40)}\nbranch refs/heads/main\n\nworktree ${path}\nHEAD ${'b'.repeat(40)}\nbranch refs/heads/sl-feature\n`
   const remaining = `worktree /repo\nHEAD ${'a'.repeat(40)}\nbranch refs/heads/main\n`
-  let listed = 0
   const updates = []
   const ctx = scriptedContext(command => {
     const key = command.join(' ')
-    if (key === 'worktree list --porcelain') {
-      listed += 1
-      return { stdout: listed === 1 ? first : remaining }
+    if (key === 'status --porcelain=v2 --branch --untracked-files=all') {
+      return { stdout: `# branch.oid ${'b'.repeat(40)}\n# branch.head sl-feature\n` }
     }
     if (key === `worktree remove ${path}`) return {}
-    if (key.startsWith('status --porcelain')) return {}
-    if (key.startsWith('rev-parse --verify --quiet refs/heads/sl-feature')) return { stdout: 'b'.repeat(40) }
     if (key === 'branch -D sl-feature') return { exitCode: 1, stderr: 'error: cannot lock ref' }
+    if (key.startsWith('rev-parse --verify --quiet refs/heads/sl-feature')) return { stdout: 'b'.repeat(40) }
+    if (key === 'worktree list --porcelain') return { stdout: remaining }
     return {}
   })
   await assert.rejects(
@@ -1156,7 +1255,7 @@ test('the branch inventory refuses user branches, master and user worktrees', as
   )
   await assert.rejects(
     manager.removeWorktree({ projectRoot: facts.repo, branch: 'sl-orphan', path: facts.worktree }, signal),
-    /not created by this plugin/,
+    /not on the worker branch/,
   )
   assert.ok((await git(['rev-parse', '--verify', 'refs/heads/sl-feature'], facts.repo)).length > 0)
   assert.ok((await git(['rev-parse', '--verify', 'refs/heads/feature'], facts.repo)).length > 0)

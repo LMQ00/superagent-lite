@@ -14,6 +14,7 @@ test('bundled router prompt keeps replies concrete, single, and merge-authorized
   assert.match(config, /surface one outcome, once/)
   assert.match(config, /Never repeat an unchanged result/)
   assert.match(config, /Merge only after the user explicitly authorizes it from a direct instruction or the Git panel merge action/)
+  assert.match(config, /continue_worker or stop_worker to manage an already dispatched worker/)
   assert.doesNotMatch(config, /Never merge/)
 })
 
