@@ -110,10 +110,12 @@ test('the router persona groups stop_worker with continue_worker as the worker m
 
 test('the router persona dispatches several independent tasks in parallel instead of folding them together', async () => {
   const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  assert.match(persona, /Every task in the user input gets one decision before answering/)
   assert.match(persona, /Route every task in the input/)
   assert.match(persona, /When the input contains several independent tasks, make one dispatch_worker call per task in the same turn/)
   assert.match(persona, /the calls run in parallel, each task gets its own worker/)
   assert.match(persona, /a separate task is never folded into another worker's call/)
+  assert.doesNotMatch(persona, /Every user input gets one decision/)
   assert.doesNotMatch(persona, /Make one routing call per input/)
 })
 
