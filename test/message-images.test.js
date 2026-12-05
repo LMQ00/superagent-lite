@@ -156,14 +156,12 @@ test('image path validation rejects non-string, empty, and overlong entries', ()
   assert.throws(() => validateImagePaths(['a'.repeat(1025)]), /at most 1024/)
 })
 
-test('dispatch validation accepts image paths and refuses them without a worker message', () => {
+test('dispatch validation no longer takes image arguments from the router', () => {
   const args = {
     mode: 'change', worktreeName: 'change-notes', project: home, title: 't', task: 'do it',
   }
-  assert.deepEqual(validateDispatchArguments({ ...args, images: ['shot.png'] }).images, ['shot.png'])
+  assert.equal('images' in validateDispatchArguments({ ...args, images: ['shot.png'] }), false)
   assert.equal('images' in validateDispatchArguments(args), false)
-  assert.throws(() => validateDispatchArguments({ mode: 'answer', images: ['shot.png'] }), /mode=answer/)
-  assert.throws(() => validateDispatchArguments({ mode: 'remove', images: ['shot.png'], branches: ['sl-branch'] }), /mode=remove/)
 })
 
 test('message_router delivers the report text followed by its images', async () => {
@@ -206,39 +204,64 @@ test('report_task delivers the conclusion followed by its images and completes t
   assert.equal((await readTask('2000000000000002')).status, 'completed')
 })
 
-test('continue_worker attaches images to a running worker follow-up', async () => {
+function routerWithUserContent(content) {
+  return {
+    id: 'router',
+    session: {
+      id: 'router',
+      log: [
+        { type: 'turn/start', data: {} },
+        { type: 'user/message', data: { role: 'user', source: { kind: 'user' }, content } },
+      ],
+    },
+  }
+}
+
+test('continue_worker forwards a pasted image from the router input to a running worker', async () => {
   const directory = join(home, 'continue-running')
   await mkdir(directory)
-  await writeImage(directory, 'follow-up.png')
   const agent = await runningTask('2000000000000003')
   const ctx = context({ attachments: attachmentStore(), cwd: directory, workers: { worker: { status: 'running' } } })
   const tool = createContinueTool(ctx)
+  const ref = { attachmentId: `sha256:${'d'.repeat(64)}`, mediaType: 'image/png', bytes: 8, width: 1, height: 1, name: 'follow-up.png' }
+  const router = routerWithUserContent([
+    { type: 'text', text: 'Use this screenshot' },
+    { type: 'image', attachment: ref },
+  ])
 
   await tool.execute(
-    { taskId: '2000000000000003', task: 'Use this screenshot', images: ['follow-up.png'] },
-    { agent: { id: 'router', session: { id: 'router' } }, signal: new AbortController().signal },
+    { taskId: '2000000000000003', task: 'Use this screenshot' },
+    { agent: router, signal: new AbortController().signal },
   )
   assert.equal(ctx.sends.length, 1)
   assert.equal(ctx.sends[0].targetId, 'worker')
   assert.match(ctx.sends[0].content[0].text, /Requirements update for the same task/)
   assert.equal(ctx.sends[0].content[1].type, 'image')
+  assert.equal(ctx.sends[0].content[1].attachment.name, 'follow-up.png')
+  const task = await readTask('2000000000000003')
+  assert.deepEqual(task.followUps[0].images, [ref])
 })
 
-test('continue_worker attaches images to a resumed worker message', async () => {
+test('continue_worker forwards a pasted image from the router input to a resumed worker', async () => {
   const directory = join(home, 'continue-resumed')
   await mkdir(directory)
-  await writeImage(directory, 'resume.png')
   const agent = await runningTask('2000000000000004', { status: 'review-required', worktree: { path: directory, branch: 'sl-test' } })
   const ctx = context({ attachments: attachmentStore(), cwd: directory })
   const tool = createContinueTool(ctx)
+  const ref = { attachmentId: `sha256:${'e'.repeat(64)}`, mediaType: 'image/png', bytes: 8, width: 1, height: 1, name: 'resume.png' }
+  const router = routerWithUserContent([
+    { type: 'text', text: 'Look at the screenshot' },
+    { type: 'image', attachment: ref },
+  ])
 
   await tool.execute(
-    { taskId: '2000000000000004', task: 'Look at the screenshot', images: ['resume.png'] },
-    { agent: { id: 'router', session: { id: 'router' } }, signal: new AbortController().signal },
+    { taskId: '2000000000000004', task: 'Look at the screenshot' },
+    { agent: router, signal: new AbortController().signal },
   )
   assert.equal(ctx.sends.length, 1)
   assert.match(ctx.sends[0].content[0].text, /Task ID: 2000000000000004/)
   assert.equal(ctx.sends[0].content[1].type, 'image')
   assert.equal((await updateTask('2000000000000004', {})).status, 'resuming')
   assert.equal(agent.id, 'worker')
+  assert.deepEqual((await readTask('2000000000000004')).followUps[0].images, [ref])
 })

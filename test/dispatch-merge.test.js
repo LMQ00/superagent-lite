@@ -122,6 +122,52 @@ test('mode=merge resolves a task ID to its worker branch and dispatches a new me
   assert.match(activations[0].prompt[0].text, new RegExp(`Merge targets \\(in this order\\):\\n- ${facts.branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
 })
 
+test('mode=merge without branches uses every unmerged worker branch and skips merged or foreign branches', async () => {
+  const facts = await repoFixture('default-all')
+  const second = 'sl-default-all-second'
+  addBranch(facts.repo, second)
+  const merged = 'sl-default-all-merged'
+  git(facts.repo, ['switch', '-q', '-c', merged, 'main'])
+  git(facts.repo, ['commit', '--allow-empty', '-m', 'already merged'])
+  git(facts.repo, ['switch', '-q', 'main'])
+  git(facts.repo, ['merge', '--no-ff', '-m', 'merge it', merged])
+  const userBranch = 'feature-user-branch'
+  addBranch(facts.repo, userBranch)
+  const records = [
+    ['a100000000000001', facts.branch, '2026-01-01T00:00:00.000Z'],
+    ['a200000000000002', second, '2026-01-02T00:00:00.000Z'],
+    ['a300000000000003', merged, '2026-01-03T00:00:00.000Z'],
+  ]
+  for (const [id, branch, createdAt] of records) {
+    await createTask({
+      id,
+      title: `Delivered ${branch}`,
+      task: 'deliver it',
+      mode: 'change',
+      parentSessionId: 'router',
+      projectRoot: facts.repo,
+      baseCommit: facts.baseCommit,
+      baseBranch: 'main',
+      workerSessionId: `worker-${id}`,
+      worktree: { path: join(home, `worktree-${id}`), branch },
+      status: 'awaiting-merge',
+      createdAt,
+    })
+  }
+  const { ctx, activations } = context(facts.repo)
+  const result = await createDispatchTool(ctx).execute({
+    mode: 'merge',
+    title: 'Merge all delivered branches',
+    worktreeName: 'merge-all-branches',
+    project: facts.repo,
+    task: 'Merge everything that is not merged yet.',
+    land: true,
+  }, exec('default-all-call'))
+  assert.equal(result.delegated, true)
+  assert.equal(activations.length, 1)
+  assert.deepEqual((await readTask(result.taskId)).mergeBranches, [facts.branch, second])
+})
+
 test('mode=merge accepts branch names and rejects missing targets or a missing authorization', async () => {
   const facts = await repoFixture('by-branch')
   const { ctx } = context(facts.repo)
@@ -211,7 +257,7 @@ test('mode=merge appends a new request to a running merge worker instead of disp
   assert.equal(sends[0].sender, 'router')
   assert.equal(sends[0].targetId, 'worker-merge')
   assert.match(sends[0].text, /appended to this running merge task/)
-  assert.match(sends[0].text, /Call merge_branch for each added target/)
+  assert.match(sends[0].text, /When this task merges, call merge_branch for each added target/)
   assert.ok(sends[0].text.includes(`- ${extra}`))
   assert.match(sends[0].text, /Landing is authorized for this task/)
   const task = await readTask(mergeId)
@@ -253,6 +299,18 @@ test('mode=merge appends images to the running merge worker message', async () =
       return { attachmentId: `sha256:${'c'.repeat(64)}`, mediaType: input.mediaType, bytes: input.data.byteLength, width: 1, height: 1, name: input.name }
     },
   }
+  const router = {
+    id: 'router',
+    session: {
+      id: 'router',
+      log: [
+        { type: 'turn/start', data: {} },
+        { type: 'user/message', data: { role: 'user', source: { kind: 'user' }, content: [{
+          type: 'text', text: `Also merge the extra branch. Screenshot: ${imagePath}`,
+        }] } },
+      ],
+    },
+  }
   const result = await createDispatchTool(ctx).execute({
     mode: 'merge',
     title: 'Merge the extra branch',
@@ -261,15 +319,16 @@ test('mode=merge appends images to the running merge worker message', async () =
     task: 'Also merge the extra branch.',
     land: true,
     branches: [extra],
-    images: [imagePath],
-  }, exec('append-images-call'))
+  }, { agent: router, callId: 'append-images-call', signal: new AbortController().signal })
   assert.equal(result.appended, true)
   assert.equal(activations.length, 0)
   assert.equal(saved.length, 1)
   assert.equal(sends.length, 1)
   assert.equal(sends[0].content[0].type, 'text')
+  assert.match(sends[0].content[0].text, /Files and images sent by the user/)
   assert.equal(sends[0].content[1].type, 'image')
   assert.equal(sends[0].content[1].attachment.name, 'append-screenshot.png')
+  assert.deepEqual((await readTask(mergeId)).followUps[0].attachmentPaths, [imagePath])
 })
 
 test('mode=merge records a repeated target once and still delivers the appended request', async () => {

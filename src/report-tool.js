@@ -8,7 +8,7 @@ export const reportToolName = 'report_task'
 export function createReportTool(ctx, agent, taskId, admit, onReported) {
   return {
     name: reportToolName,
-    description: 'Finish a report-only task: send the router the conclusion and evidence of a diagnosis, analysis, lookup, or read-only inspection. Use it instead of creating a worktree, committing, or requesting review; it ends the task without a branch, commit, review, or pull request. Pass local PNG/JPEG/WebP/GIF paths in images to attach them to the conclusion; the router model must accept image input, and a path cannot be a URL or a GUI upload.',
+    description: 'Finish a report-only task: send the router the conclusion and evidence of a diagnosis, analysis, lookup, compile, build, command run, or read-only inspection. Use it instead of creating a worktree, committing, or requesting review; it ends the task without a branch, commit, review, or pull request. Pass local PNG/JPEG/WebP/GIF paths in images to attach them to the conclusion; the router model must accept image input, and a path cannot be a URL or a GUI upload.',
     parameters: {
       type: 'object',
       additionalProperties: false,

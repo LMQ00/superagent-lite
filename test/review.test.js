@@ -103,7 +103,8 @@ function harness({ baseCommit, head, repo, attachments, evidence = 'diff', verdi
 }
 
 let nextId = 0
-async function fixture(options) {
+async function fixture(options = {}) {
+  const { mode, mergeBranches, ...harnessOptions } = options
   const { repo, baseCommit, head } = await setupRepo()
   const id = (++nextId).toString(16).padStart(16, '0')
   const worker = { id: `worker-${id}`, session: { id: `worker-${id}` } }
@@ -119,8 +120,11 @@ async function fixture(options) {
     status: 'running',
     createdAt: new Date().toISOString(),
     worktree: { path: repo, branch: 'main' },
+    ...(mode ? { mode } : {}),
+    ...(mergeBranches ? { mergeBranches } : {}),
+    ...(options.task ?? {}),
   })
-  const { ctx, activations } = harness({ baseCommit, head, repo, ...options })
+  const { ctx, activations } = harness({ baseCommit, head, repo, ...harnessOptions })
   return { id, repo, baseCommit, head, worker, activations, review: createReviewTool(ctx, worker, id) }
 }
 
@@ -139,11 +143,18 @@ test('the reviewer prompt carries scope and the worktree instead of the diff', a
   assert.ok(text.includes(baseCommit), 'base commit is in the prompt')
   assert.ok(text.includes(head), 'head commit is in the prompt')
   assert.match(text, /Inspect it yourself/)
+  assert.match(text, /Verify with actual results whenever the requirements can be checked directly/)
+  assert.match(text, /build and reproduce a reported bug/)
+  assert.match(text, /render a page or UI and inspect a screenshot/)
+  assert.match(text, /Do not approve a directly verifiable change from reading alone/)
+  assert.match(text, /put generated files under \.\/tmp or remove them/)
   assert.match(text, /write\/edit tools may only write files under \.\/tmp/)
-  assert.match(text, /changing branches or history/)
+  assert.match(text, /create or change branches, refs, history, or the index/)
+  assert.match(text, /read-only git commands such as `git diff`/)
   assert.match(text, /cite the file and line/)
   assert.match(text, /submit_review/)
   assert.match(text, /通过/)
+  assert.doesNotMatch(text, /Merge targets/, 'non-merge reviews do not list merge targets')
   assert.doesNotMatch(text, /diff --git/, 'no patch header is inlined')
   assert.doesNotMatch(text, /\+updated/, 'no patch body is inlined')
   assert.doesNotMatch(text, /"patch"/, 'no patch field is inlined')
@@ -157,6 +168,15 @@ test('a reviewer may leave scratch files under ./tmp without failing the head ch
   const { id, head, worker, review } = await fixture({ scratch: true })
   assert.match(await review.execute({}, { agent: worker, signal: new AbortController().signal }), /^Approved for /)
   assert.equal((await readTask(id)).review.head, head)
+})
+
+test('the reviewer prompt lists merge targets in order for merge tasks', async () => {
+  const { worker, activations, review } = await fixture({ mode: 'merge', mergeBranches: ['sl-one', 'sl-two'] })
+  assert.match(await review.execute({}, { agent: worker, signal: new AbortController().signal }), /^Approved for /)
+  const text = activations[0].prompt[0].text
+  assert.match(text, /Merge targets \(in this order\):\n- sl-one\n- sl-two\n/)
+  assert.match(text, /must merge every target branch listed above, in this order, into the base branch/)
+  assert.match(text, /Check that none is missing and that no other branch was merged in/)
 })
 
 test('the review request carries local images after the prompt text', async () => {
@@ -179,6 +199,25 @@ test('the review request carries local images after the prompt text', async () =
   assert.equal(activations[0].prompt.length, 2)
   assert.equal(activations[0].prompt[1].type, 'image')
   assert.equal(activations[0].prompt[1].attachment.name, 'screenshot.png')
+  assert.equal((await readTask(id)).review.head, head)
+})
+
+test('the review request automatically receives the files and images sent with the task', async () => {
+  const image = { attachmentId: `sha256:${'b'.repeat(64)}`, mediaType: 'image/png', bytes: 8, width: 1, height: 1, name: 'layout.png' }
+  const file = { attachmentId: `sha256:${'c'.repeat(64)}`, name: 'requirements.txt', bytes: 12 }
+  const { id, head, worker, activations, review } = await fixture({
+    task: { images: [image], files: [file], attachmentPaths: ['/input/layout.png', '/input/requirements.txt'] },
+  })
+  assert.match(await review.execute({}, { agent: worker, signal: new AbortController().signal }), /^Approved for /)
+
+  const text = activations[0].prompt[0].text
+  assert.match(text, /Files and images sent by the user/)
+  assert.match(text, /\/input\/layout\.png/)
+  assert.match(text, /\/input\/requirements\.txt/)
+  assert.equal(activations[0].prompt[1].type, 'file')
+  assert.deepEqual(activations[0].prompt[1].attachment, file)
+  assert.equal(activations[0].prompt[2].type, 'image')
+  assert.deepEqual(activations[0].prompt[2].attachment, image)
   assert.equal((await readTask(id)).review.head, head)
 })
 

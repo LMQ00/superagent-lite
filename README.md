@@ -2,12 +2,12 @@
 
 一个 DeepSeek Harness 插件：把项目工作从对话里分派出去，交给在 Git 项目里使用独立 Worktree、在非 Git 目录里直接执行、并都接受只读审查的 worker。输入里有几个方面的需求就做几次调度决定，同一轮可以并行派发多个 worker，router 不替 worker 干活。
 
-- router 收到输入后调用 `dispatch_worker` 并写明 `mode`：`change` 改项目文件，`report` 让 worker 只查证并交回结论（查询/查证作为一个新方面时单独派一个 worker），`answer` 只在问题无需项目工作或查证时直接回答且不派 worker、不建任务，`merge` 合并已交付分支（没有正在运行的 merge worker 时派发新的，有则把请求追加给同一个 worker），`remove` 直接删除 worker 分支及其 worktree（不派 worker、不建任务，运行中的任务、base branch、非本插件创建的分支和有未提交改动的工作树会被拒绝，`./tmp` 下未跟踪临时文件除外）；对已派发的 worker，`continue_worker` 追加要求，`stop_worker` 直接终止它当前的执行（任务记录保留为已取消，面板按失败显示），两者是 Router 的 worker 管理工具。每轮注入的路由提醒会写明：把用户说的话拆成几个方面的需求，每个新方面单独派 worker（两个方面就派两个 worker），与正在工作的 worker 重合或属于补充时用 `continue_worker`，查询/查证作为新方面走 report 而不是直接回答或塞进别的任务。输入里有多个独立任务时，为每个任务各调用一次 `dispatch_worker`，同一轮的多个调用并行执行并各自启动 worker。 change、report 和 merge 都要求 `project` 参数填写目标项目的绝对路径，它与面板项目筛选使用的项目根一致；`answer` 不派 worker，也不接受 `project`。worker 因此属于该项目，记忆、skill 和知识库都按该项目解析，Router 可以给当前目录之外的项目派工。
-- worker 在独立分支和 Worktree 中修改文件，提交后调用 `review_worker_commit`，由一个独立子代理审查该提交；reviewer 只能写 `./tmp` 下的临时文件，不能写改其他路径，也不能运行改变分支或历史的 git 命令。新任务的目录和分支用可读的英文短名加 Task ID 后缀命名，如 `sl-fix-plan-color-0123456789ab`。
+- router 收到输入后调用 `dispatch_worker` 并写明 `mode`：`change` 只在需要改项目文件时使用，`report` 承担其余所有不碰代码的 worker 任务（查询/查证、编译、构建，或只靠命令执行就能完成或获知的任务，可写 `./tmp` 临时文件，作为一个新方面时单独派一个 worker），`answer` 只在问题无需项目工作或查证时直接回答且不派 worker、不建任务，`merge` 合并已交付分支或为它们逐个开 PR（没有正在运行的 merge worker 时派发新的，有则把请求追加给同一个 worker；用户没有点名分支时默认处理项目里所有未合并的 worker 分支），`remove` 直接删除 worker 分支及其 worktree（不派 worker、不建任务，运行中的任务、base branch、非本插件创建的分支和有未提交改动的工作树会被拒绝，`./tmp` 下未跟踪临时文件除外）；对已派发的 worker，`continue_worker` 追加要求，`stop_worker` 直接终止它当前的执行（任务记录保留为已取消，面板按失败显示），两者是 Router 的 worker 管理工具。每轮注入的路由提醒会写明：把用户说的话拆成几个方面的需求，每个新方面单独派 worker（两个方面就派两个 worker），与正在工作的 worker 重合或属于补充时用 `continue_worker`，查询/查证作为新方面走 report 而不是直接回答或塞进别的任务。输入里有多个独立任务时，为每个任务各调用一次 `dispatch_worker`，同一轮的多个调用并行执行并各自启动 worker。 change、report 和 merge 都要求 `project` 参数填写目标项目的绝对路径，它与面板项目筛选使用的项目根一致；`answer` 不派 worker，也不接受 `project`。worker 因此属于该项目，记忆、skill 和知识库都按该项目解析，Router 可以给当前目录之外的项目派工。
+- worker 在独立分支和 Worktree 中修改文件，提交后调用 `review_worker_commit`，由一个独立子代理审查该提交；reviewer 只能写 `./tmp` 下的临时文件，不能写改其他路径，也不能运行创建或改变分支、引用、历史或索引的 git 命令；只读的 git 指令按子命令和参数放行（如 `git branch --list`、`git branch -a`、`git tag -l`、`git stash list`、`git worktree list`、`git remote -v`），`git branch <name>` 这类创建或删除分支的写法仍被拒。新任务的目录和分支用可读的英文短名加 Task ID 后缀命名，如 `sl-fix-plan-color-0123456789ab`。
 
 - 不属于任何 Git 仓库的文件夹同样可以走完 change 和 report 流程：worker 直接在该目录执行，不建分支、Worktree 或提交；`review_worker_commit` 改为审查当前项目文件和实际工作区内容，任务以审查通过为完成。Git 专有的合并、发送 PR 和删除分支在非 Git 目录不可用。同一个会话里目录后来执行 `git init` 并提交后，继续/恢复该任务或启动排队中的任务时会重新读取 Git 事实，自动切换到分支和 Worktree 流程。
-- 审查通过的分支默认停在 reviewed commit；change worker 携带 `land=true` 时只可推送指派分支或开 PR。用户明确授权合并时，router 派发 merge worker：如果已有 merge worker 在运行，新请求追加给正在合并的那个 worker，不再派第二个。merge worker 先把目标分支合入自己的 worktree 分支，审查合并结果，再把 reviewed commit 本地合入 base branch。你也可以在面板合并或发送 PR：合并始终是本地 `git merge --no-ff`，不需要 `gh`；发送 PR 时选择一个 GitHub remote，推送审查过的 SHA。
-- 只读的诊断、分析、查找走 `mode=report`：不建分支、不提交、不审查，worker 可在项目 checkout 里只读检查，只允许在 `./tmp` 下写临时文件（worker 启动时若 `./tmp` 不存在会自动创建），也可用网页搜索、网页读取和知识库查询做资料调研，最后用 `report_task` 把结论和证据交回 router；worker 仍按仓库 `AGENTS.md` 的约定执行，但该约定不能扩大只读任务的授权。
+- 审查通过的分支默认停在 reviewed commit；change worker 携带 `land=true` 时只可推送指派分支或开 PR。用户明确授权合并或为已交付分支开 PR 时，router 派发 merge worker：如果已有 merge worker 在运行，新请求追加给正在处理的那个 worker，不再派第二个。merge worker 对合并请求用 `merge_branch` 把目标分支合入自己的 worktree 分支并处理冲突，审查合并结果后用 `request_merge` 记录合入 base branch 的意图；PR 请求则用 `request_pull_request` 记录目标仓库，不合并这些分支。审查通过且 worker 结束后由插件执行实际操作：合并把 reviewed merge branch 本地合入 base branch，PR 则按分支逐个推送 reviewed SHA 并用 `gh` 打开，一个分支一个 PR。你也可以在面板合并或发送 PR：合并始终是本地 `git merge --no-ff`，不需要 `gh`；发送 PR 时选择一个 GitHub remote，推送审查过的 SHA。
+- 只有需要改项目文件时才走 `mode=change`；查询、诊断、编译、构建，或只靠命令执行就能完成或获知的任务走 `mode=report`：不建分支、不提交、不审查，worker 可在项目 checkout 里只读检查，只允许在 `./tmp` 下写临时文件（worker 启动时若 `./tmp` 不存在会自动创建），也可用网页搜索、网页读取和知识库查询做资料调研，最后用 `report_task` 把结论和证据交回 router；worker 仍按仓库 `AGENTS.md` 的约定执行，但该约定不能扩大只读任务的授权。
 - 想知道某个任务是排队中、运行中、已交付、已取消还是失败，直接问 router；它用 `worker_status` 查询本会话派发的任务（包括派到其他项目的任务），不重新派工。任务被停止、排队中的 worker 开始执行时，router 会收到后台状态通知。
 
 ## 安装
@@ -30,12 +30,12 @@ npm i @lmq00/superagent-lite
 
 在「Superagent 轻量版」会话里直接说清要改什么。router 用一句话回复是否已派工和下一步；实现细节留在 worker 的报告里，不刷在对话里。
 
-- 同一个未发布任务需要补充或修改时，继续在 router 会话里说；`continue_worker` 会把要求送给同一个 worker。任务 BLOCKED 后会恢复同一个 worker（即使它还没创建 worktree）；任务还在排队时，`continue_worker` 会明确要求稍后再试。
+- 同一个未发布任务需要补充或修改时，继续在 router 会话里说；`continue_worker` 会把要求送给同一个 worker。任务 BLOCKED 后会恢复同一个 worker（即使它还没创建 worktree）；任务还在排队时，`continue_worker` 也会把要求记录下来，Worker 启动时按顺序在 dispatch 消息之后送达。
 - 要让 router 停止某个任务正在执行的 worker，直接说停掉它；`stop_worker` 直接终止当前执行，任务记录保留为已取消，面板按失败显示，worker 分支和 worktree 不删除。
-- 只读的诊断、分析、查找可以直接问；router 用 report 模式派工，worker 可以联网检索和读取网页做调研，任务结束后不留分支和提交。
-- 消息可以携带本地图片：router 在 `dispatch_worker` / `continue_worker` 的 `images` 里传本地 PNG/JPEG/WebP/GIF 路径，worker 在 `message_router`、`report_task`、`review_worker_commit` 的 `images` 里传路径。插件把图片存进 Host 附件库，再作为消息内容发给对方；接收方模型必须声明支持图片输入。
+- 查询、诊断、分析、查找、编译或构建可以直接问；router 用 report 模式派工（不改项目文件，只可写 `./tmp` 临时文件），worker 可以联网检索和读取网页做调研，任务结束后不留分支和提交。
+- 用户输入里的文件和图片由代码自动转交：用户直接发送的本地文件路径，以及粘贴进 DSH 输入框的图片或上传的文件，插件从 Router 当前回合的用户消息里提取，解析成本地绝对路径和 Host 附件块后发给 worker，并记入 Task 的 `images`、`files`、`attachmentPaths`；审查请求自动带上这些附件，不需要 Router 手动传。Router 工具不再有 `images` 参数；worker 仍可在 `message_router`、`report_task`、`review_worker_commit` 的 `images` 里传本地截图。图片块要求接收方模型声明支持图片输入，路径文本没有这个限制。
 - 在非 Git 目录里也可以直接说清要改什么：派发、执行、审查和记忆走与 Git 项目相同的状态机，只是不建分支、Worktree 和提交；审查通过后任务直接完成。合并、发送 PR 和 `land` 授权需要 Git 仓库。目录后来变成 Git 仓库（`git init` 并提交）后，已有任务在下次继续/恢复或排队启动时自动改用 Worktree 流程。
-- 换一个业务目标就是新任务，router 会派新的 worker，即使和正在跑的任务改同一批文件；同一轮里有多个新任务时，各任务各一次 `dispatch_worker` 调用并行派发。合并请求也是新任务：即使点名了已有任务，router 也走 `dispatch_worker` 的 `mode=merge`，不续派该任务原来的 worker；已经有 merge worker 在跑时，新请求追加给它，不另起一个。要清理已合并或放弃的 worker 分支时，直接让 router 走 `dispatch_worker` 的 `mode=remove`，用分支名或任务 ID 指定目标；删除前的安全边界和面板「删除分支」一致。
+- 换一个业务目标就是新任务，router 会派新的 worker，即使和正在跑的任务改同一批文件；同一轮里有多个新任务时，各任务各一次 `dispatch_worker` 调用并行派发。合并和发 PR 请求也是新任务：即使点名了已有任务，router 也走 `dispatch_worker` 的 `mode=merge`，不续派该任务原来的 worker；已经有 merge worker 在跑时，新请求追加给它，不另起一个。用户只说合并或发 PR 而没有点名分支时不要传 `branches`，插件会处理项目里所有未合并的 worker 分支；发 PR 时一个分支一个 PR，不合并成一个分支。要清理已合并或放弃的 worker 分支时，直接让 router 走 `dispatch_worker` 的 `mode=remove`，用分支名或任务 ID 指定目标；删除前的安全边界和面板「删除分支」一致。
 - 合并与发送 PR 需要动作执行时 Session 具有完整文件访问权限；本地合并还需要 router 会话仍在运行。
 
 ## 记忆
@@ -94,17 +94,17 @@ npm i @lmq00/superagent-lite
 
 - 绑定 DSH `>=0.2.2-rc.1 <=0.2.3-alpha.1`（实测 `0.2.2-rc.1` 到 `0.2.2-rc.5` 及 `0.2.3-alpha.1`）；同一 `worktrees` 服务只由这个 bundle 挂载，启用前确认没有第二个 bundle 挂载它。面板五个 HTTP 端点在区间内全部版本实测可用：`0.2.2-rc.1` 到 `0.2.2-rc.5` 的 `connection` 暴露 `requestRejection`、`admit` 自带认证，`0.2.3-alpha.1` 则要求面板路由在注入 `connection.authentication` 的上下文注册。npm Host 在插件启动时会检查并自动补打客户端任务卡补丁与子代理 `promptSource` 补丁，子代理补丁在进程内做片段替换、不再依赖 `patch` 命令，应用后在 Host 日志提示重启 DSH；DSH-go 的 rootfs 仍按文档用 `--dsh-go` 手动应用。桌面版把 dsh 运行时放在只读的 `resources\app.asar` 内，无法写入任何补丁，也不会落盘插件日志；插件会在「项目任务」面板显示只读提示与运行时目录，消息退回普通文本，任务执行、审查和交付不受影响。客户端任务卡补丁对区间内全部版本生效：`0.2.2-rc.1` 走仅 bundle 的 target，`0.2.2-rc.2` 到 `0.2.2-rc.5` 和 `0.2.3-alpha.1` 共用源码 + bundle 的 target；子代理 `promptSource` 补丁覆盖 `0.2.2-rc.1` 到 `0.2.2-rc.5`（rc.1 用仅 bundle 的 diff），`0.2.3-alpha.1` 由 Host 原生把初始任务记录为 agent 消息，见 [HOST-PATCH-AGENT-MESSAGE](docs/HOST-PATCH-AGENT-MESSAGE.md) 和 [HOST-PATCH](docs/HOST-PATCH.md)。
 - 非 Git 目录支持 change 和 report：worker 直接修改目录，reviewer 审查当前文件和工作区内容，Task 以审查通过为 `completed`；没有分支、Worktree、提交、合并、发布或 `land`。不要把多个 change 任务同时派到同一个非 Git 目录，它们没有 Worktree 隔离。目录后来执行 `git init` 并提交后，同一会话里继续/恢复或排队启动的任务会在派发消息前重新识别 Git 仓库，改用 Worktree、分支和提交。
-- router 与 worker 默认不推送、不合并；只有任务记录里的 `land` 授权才允许推送、开 PR 或合并 reviewed commit，且必须由用户在派发或续派发时明确给出。用户明确授权合并时，默认由 merge worker 执行：没有正在运行的 merge worker 时新派发一个，已有则追加给它；change worker 的续派发只授权推送和 PR，不授权合并。面板合并动作仍是用户直接触发的本地合并入口。
-- 合并始终是本地 Git 操作，不需要 `gh` 账号；发送 PR 要求一个 fetch 与 push URL 指向同一 GitHub 仓库的 remote，以及已登录的 `gh`。
+- router 与 worker 默认不推送、不合并；只有任务记录里的 `land` 授权才允许推送、开 PR 或合并 reviewed commit，且必须由用户在派发或续派发时明确给出。用户明确授权合并或发 PR 时，默认由 merge worker 记录意图（`request_merge` 或 `request_pull_request`），审查通过且 worker 结束后由插件代码执行：合并 reviewed merge branch，或按分支逐个推送并开 PR。没有正在运行的 merge worker 时新派发一个，已有则追加给它；change worker 的续派发只授权推送和 PR，不授权合并。面板合并动作仍是用户直接触发的本地合并入口。
+- 合并始终是本地 Git 操作，不需要 `gh` 账号；merge worker 的 PR 使用本机已有的 git 凭证推送每个目标分支的 reviewed SHA，并通过已登录的 `gh` 向用户指定的仓库逐个创建 PR。
 - 发送 PR 后由 GitHub 执行必需检查和分支保护；插件不预先查询检查状态。
 - 并发分两层：面板「设置」的 worker 上限（默认 3，范围 1–16）决定排队顺序；DSH Host 的 `maxActiveSubagents`（官方默认 8，插件不改写）是 worker 与 review/memory 子代理共用的硬上限。超出的任务按创建顺序排队，排队中的任务可以停止并立即释放名额；Host 名额满时任务保持「排队中」，下一次队列检查再启动，不记为失败。Git 任务各自使用独立 Worktree 和检出；非 Git 目录没有 Worktree 隔离。Worktree 隔离工作文件，不是操作系统账号或凭据的隔离边界。
 - `worker_status` 只查询本 Router Session 派发的任务，不按 Router 当前目录过滤；「已交付」包含已审查待落地、交付中和已合并等交付阶段。停止后的任务保留 `cancelled` 记录并显示在面板的「失败」分组（带「已取消」标签）；旧版本排队取消留下的墓碑记录仍可被查询，但不进入面板任务列表。
 - 面板的「设置」只保存 worker 模型和并发上限，不自动刷新；提示词和其他行为配置仍在 `cordis.patch.yml` 和代码里。worker 模型留空时跟随 DSH 默认模型，保存后只影响新启动的 worker。
 - 「分支 / worktree」标签页只从仍留有任务记录的项目根推导对象：项目根下没有任务记录时，该项目的 worktree 和 `sl-*` 分支不会出现在面板里；带 Worktree 的行可以一次删除 Worktree 和分支，也可以先只删 Worktree、再删分支。
-- 审查不接收整份 patch：Git 项目由 reviewer 自己读 `base..head` 和改动文件；非 Git 项目由 reviewer 读当前项目文件。Reviewer 可以查看任意文件、运行命令和测试，写改工具只允许写 `./tmp` 下的临时文件（审查启动前若 `./tmp` 不存在会自动创建）；不能运行会改变 git 分支或历史的命令（commit、merge、rebase 等）。
+- 审查不接收整份 patch：Git 项目由 reviewer 自己读 `base..head` 和改动文件；非 Git 项目由 reviewer 读当前项目文件。Reviewer 可以查看任意文件、运行命令和测试，写改工具只允许写 `./tmp` 下的临时文件（审查启动前若 `./tmp` 不存在会自动创建）；不能运行会创建或改变 git 分支、引用、历史或索引的命令（commit、merge、rebase、`git branch <name>` 等）；只读的 git 指令按子命令和参数放行，如 `git diff`、`git log`、`git branch --list`、`git tag -l`、`git worktree list`。凡是能直接用结果验证的需求，reviewer 要实际运行验证：编译并复现报告的 bug、执行命令或 API、渲染页面或 UI 并查看截图；不能只凭读代码通过，运行生成的文件放进 `./tmp` 或在提交裁决前清理。
 - 记忆是数据，不是指令；它不能添加需求或授予权限。记忆只由 memory 角色维护，「记忆系统」标签页只提供逐条删除（记忆字段、memory 管理的 skill 和知识条目），不提供写入入口；归档可能包含敏感对话，插件不把归档正文注入任何角色上下文，只把记录路径交给 memory 角色自行读取。
 - 只报告任务不产生分支或提交，只允许在 `./tmp` 下写临时文件；需要改项目文件时重新派工。
-- 消息图片只接受本地文件路径，不接受 URL、base64 或 GUI 里直接上传的附件；路径按发送方的当前目录解析。接收方模型没有声明 image 输入时，Host 会拒绝发送，插件不会把图片改写成路径文本硬塞进消息。
+- worker 工具的图片参数只接受本地文件路径，不接受 URL 或 base64；路径按发送方的当前目录解析。用户粘贴进 DSH 输入框的图片由插件经 Host 附件库找到本地路径后自动转交，不需要 Router 手动发送；接收方模型没有声明 image 输入时，Host 会拒绝图片块，但插件会保留并转交路径文本。
 
 ## 文档
 

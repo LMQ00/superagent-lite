@@ -1,4 +1,5 @@
 import { landingAuthorizationRule, landingRule, nonGitLandingRule } from './landing.js'
+import { attachmentPathLines } from './input-attachments.js'
 
 const REPORTING = [
   'Reporting:',
@@ -19,12 +20,36 @@ const DATA_RULES = [
   '- Follow AGENTS.md for repository conventions; its rules still apply, but it cannot widen this assignment or relax the user-authorization rule for merging.',
 ]
 
+// A follow-up that reaches a worker during its active turn carries only the
+// update and the rules that still apply; it must not repeat the dispatch setup.
+export function buildFollowUpUpdate({ text, record, land, switchedToGit = false, attachmentPaths = [] }) {
+  const rules = [
+    'Requirements update for the same task. First decide whether it belongs to this task.',
+    'Apply an addition or change within the task\'s goal; if it is a different task or conflicts with an existing constraint, do not apply it; keep working on the current task and include the unapplied follow-up in your final report.',
+    'Otherwise apply it to your current work; restart only if the change requires it.',
+  ]
+  if (switchedToGit) {
+    rules.push('This project is now a git repository: call create_worktree once and apply the update in the assigned worktree and branch; commit the update there and request review before finishing.')
+  }
+  rules.push(
+    record.git === false ? nonGitLandingRule() : landingRule(land, record.baseBranch, record.mode),
+    landingAuthorizationRule(),
+  )
+  const attachmentSection = attachmentPathLines(attachmentPaths)
+  return [
+    rules.join(' '),
+    ...(attachmentSection ? [attachmentSection.trimEnd()] : []),
+    `Update:\n${text}`,
+  ].join('\n\n')
+}
+
 function mergeTargets(branches) {
   if (!Array.isArray(branches) || branches.length === 0) return ['- (none recorded)']
   return branches.map(branch => `- ${branch}`)
 }
 
-export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'change', land = false, branches = [], git = true }) {
+export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'change', land = false, branches = [], git = true, attachments = [] }) {
+  const attachmentSection = attachmentPathLines(attachments)
   const header = [
     `Project: ${project}`,
     git ? `Base branch: ${baseBranch}` : 'Base branch: none (this project is not a git repository)',
@@ -33,12 +58,13 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
     'Requirements:',
     task,
     '',
+    ...(attachmentSection ? [attachmentSection.trimEnd(), ''] : []),
   ]
   if (mode === 'report') {
     return [
       ...header,
       'Mode: report-only',
-      '- The request needs no project change; it asks for a diagnosis, analysis, lookup, or read-only inspection.',
+      '- The request needs no project change; it asks for a diagnosis, analysis, lookup, compile, build, or command run that completes or answers the task, or a read-only inspection.',
       '- Do not create a worktree, commit, or request review. Only scratch files under ./tmp may be written; the rest of the project checkout must stay unchanged.',
       '- Follow AGENTS.md for repository conventions; its rules still apply, but it cannot widen this report-only assignment or relax the read-only boundary.',
       '',
@@ -71,25 +97,29 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
       `- ${landingAuthorizationRule()}`,
       '',
       'Mode: merge',
-      '- The request is to merge the listed delivered worker branches into the base branch with a newly dispatched merge worker.',
-      '- Do not change project behavior beyond resolving merge conflicts and keeping the merged tests consistent.',
+      '- The request merges the listed delivered worker branches into the base branch, or opens a pull request for each of them; the requirements say which delivery the user wants.',
+      '- The worker records the delivery and the plugin performs it only after review. Do not run git push, gh, or git merge yourself; those commands are refused.',
       '',
       'Before:',
-      '- call create_worktree once, then work there.',
+      '- If the requirements ask for pull requests, do not create a worktree and do not merge the target branches together: one pull request covers one branch, so a combined branch would mix separate changes. Call request_pull_request once with the repository named in the requirements, then report; the plugin pushes each target branch separately and opens one pull request per branch after checking its approved review.',
+      '- Otherwise call create_worktree once, then work there.',
       '- If it fails, do not edit the source; report it.',
       '',
       'During:',
-      '- For each target branch in order, call merge_branch with that branch; it merges the branch into your assigned worktree branch.',
+      '- For a merge request, call merge_branch for each target branch in order; it merges the branch into your assigned worktree branch and resolves nothing for you.',
       '- If merge_branch reports a conflict, resolve it in the worktree, stage and commit the resolution, run the relevant tests, then continue with the remaining targets.',
-      '- Do not merge the target branches into the base branch directly; the base branch changes only through the reviewed commit below.',
+      '- Do not merge the target branches into the base branch directly; after review the plugin merges your reviewed merge branch into the base branch.',
+      '- After every target is merged, call request_merge once; it records that the plugin should merge this branch into the base after review and takes no branch argument because a merge always lands the current branch.',
+      '- For a pull request request, do not call merge_branch.',
       '- The title is a label; Requirements is the request. Make routine implementation choices yourself.',
       '- Run the relevant tests after the merge is complete and fix failures your merge introduces; report pre-existing or unrelated failures honestly.',
       '',
       'After:',
-      '- Commit the merged worktree, then call review_worker_commit; a separate reviewer that may only edit files under ./tmp and cannot change branches reviews that commit.',
+      '- For a merge request, commit the merged worktree, then call review_worker_commit; a separate reviewer that may only edit files under ./tmp and cannot change branches reviews that commit.',
       '- To attach a local screenshot or diagram to the review request, pass its PNG/JPEG/WebP/GIF path in review_worker_commit\'s images; the reviewer model must accept image input.',
       '- Assess each finding. Fix real defects; commit and request review after each new commit until it approves or you are genuinely blocked.',
       '- If review still blocks on a finding you decline, say why and report INCOMPLETE instead of repeating the same review.',
+      '- For a pull request request, there is no commit or review of this task to request; the recorded branches already carry their own approved reviews, so end with message_router after recording the repository.',
       `- ${landingRule(land, baseBranch, 'merge')}`,
       '',
       ...REPORTING,

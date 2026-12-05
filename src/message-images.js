@@ -94,3 +94,9 @@ export function imageBlocksFromReferences(references) {
     .filter(attachment => attachment && typeof attachment === 'object')
     .map(attachment => ({ type: 'image', attachment }))
 }
+
+export function fileBlocksFromReferences(references) {
+  return (Array.isArray(references) ? references : [])
+    .filter(attachment => attachment && typeof attachment === 'object')
+    .map(attachment => ({ type: 'file', attachment }))
+}

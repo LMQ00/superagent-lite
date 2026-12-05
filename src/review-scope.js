@@ -3,8 +3,11 @@ import { resolve, sep } from 'node:path'
 // The reviewer reads the change itself, so the prompt carries no patch. This
 // module defines that change as the worktree plus base..head. The reviewer may
 // inspect anything and run any command, with one exception: git commands that
-// move branches or history are refused. It also remembers which calls actually
-// covered the change, because a verdict without evidence is rejected.
+// create or change branches, refs, history, or the index are refused. Read-only
+// subcommands pass, and mixed subcommands (branch, tag, stash, ...) are decided
+// by their arguments, since `git branch dev` creates a branch. It also remembers
+// which calls actually covered the change, because a verdict without evidence is
+// rejected.
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'pwsh', 'powershell'])
 const WRAPPERS = new Set([
@@ -12,12 +15,165 @@ const WRAPPERS = new Set([
   'eval', 'xargs', 'watch', 'setsid', 'parallel', 'find',
 ])
 const GIT_OPTION_VALUES = new Set(['-c', '-C', '--namespace', '--exec-path', '--config-env', '--git-dir', '--work-tree'])
-const BLOCKED_GIT_SUBCOMMANDS = new Set([
-  'am', 'branch', 'checkout', 'cherry-pick', 'commit', 'commit-tree', 'fetch',
-  'filter-branch', 'init', 'merge', 'pull', 'push', 'rebase', 'replace', 'reset',
-  'revert', 'stash', 'switch', 'symbolic-ref', 'tag', 'update-ref', 'worktree',
+// Subcommands that only read the repository and never move a branch, a ref, the
+// index, or history. Anything not listed here is refused unless one of the
+// argument-based readers below proves that the invocation is read-only.
+const READ_ONLY_GIT_SUBCOMMANDS = new Set([
+  'blame', 'cat-file', 'check-attr', 'check-ignore', 'check-ref-format', 'cherry',
+  'count-objects', 'describe', 'diff', 'diff-files', 'diff-index', 'diff-tree',
+  'for-each-ref', 'fsck', 'get-tar-commit-id', 'grep', 'help', 'log', 'ls-files',
+  'ls-remote', 'ls-tree', 'merge-base', 'name-rev', 'patch-id', 'range-diff',
+  'rev-list', 'rev-parse', 'shortlog', 'show', 'show-branch', 'show-index',
+  'show-ref', 'status', 'var', 'verify-commit', 'verify-pack', 'verify-tag',
+  'version', 'whatchanged',
 ])
+const BRANCH_WRITE_LONG_FLAGS = new Set([
+  '--copy', '--create-reflog', '--delete', '--edit-description', '--force', '--move',
+  '--no-track', '--recurse-submodules', '--set-upstream-to', '--track', '--unset-upstream',
+])
+const BRANCH_WRITE_SHORT_FLAGS = new Set(['c', 'C', 'd', 'D', 'f', 'm', 'M', 'u'])
+const BRANCH_LIST_LONG_FLAGS = new Set([
+  '--contains', '--list', '--merged', '--no-contains', '--no-merged', '--points-at',
+])
+const BRANCH_VALUE_OPTIONS = new Set([
+  '--abbrev', '--color', '--column', '--contains', '--format', '--merged',
+  '--no-contains', '--no-merged', '--points-at', '--sort',
+])
+const TAG_WRITE_LONG_FLAGS = new Set([
+  '--annotate', '--create-reflog', '--delete', '--edit', '--file', '--force',
+  '--local-user', '--message', '--sign',
+])
+const TAG_WRITE_SHORT_FLAGS = new Set(['a', 'd', 'e', 'f', 'F', 'm', 's', 'u'])
+const TAG_LIST_LONG_FLAGS = new Set([
+  '--contains', '--list', '--merged', '--no-contains', '--no-merged', '--points-at',
+  '--verify',
+])
+const TAG_VALUE_OPTIONS = new Set([
+  '--color', '--column', '--contains', '--format', '--merged', '--no-contains',
+  '--no-merged', '--points-at', '--sort',
+])
+const CONFIG_WRITE_LONG_FLAGS = new Set([
+  '--add', '--edit', '--remove-section', '--rename-section', '--replace-all',
+  '--unset', '--unset-all',
+])
+const CONFIG_READ_LONG_FLAGS = new Set([
+  '--get', '--get-all', '--get-regexp', '--get-urlmatch', '--includes', '--list',
+  '--name-only', '--no-includes', '--show-origin', '--show-scope',
+])
+const CONFIG_VALUE_OPTIONS = new Set(['-f', '--blob', '--default', '--file', '--type'])
+const STASH_VALUE_OPTIONS = new Set(['-m', '--message'])
+const NOTES_VALUE_OPTIONS = new Set(['-C', '-F', '-c', '-m', '--file', '--message', '--ref', '--reuse-message', '--reedit-message'])
+const SUBMODULE_VALUE_OPTIONS = new Set(['-b', '-j', '--branch', '--depth', '--jobs', '--name', '--reference'])
 const PATCH_FLAGS = new Set(['-p', '-u', '--patch', '--patch-with-stat', '--raw'])
+
+function optionName(token) {
+  return token.startsWith('--') ? token.split('=')[0] : token
+}
+
+function shortFlagLetters(token) {
+  if (!token.startsWith('-') || token.startsWith('--') || token === '-') return []
+  return [...token.slice(1)]
+}
+
+function hasLongFlag(args, flags) {
+  return args.some(token => token.startsWith('--') && flags.has(optionName(token)))
+}
+
+function hasShortFlag(args, letters) {
+  return args.some(token => shortFlagLetters(token).some(letter => letters.has(letter)))
+}
+
+// Positional arguments, skipping `--` and the values of the given options so
+// `git branch --sort refname` is not mistaken for a branch name.
+function positionalArgs(args, valueOptions) {
+  const result = []
+  for (let index = 0; index < args.length; index += 1) {
+    const token = args[index]
+    if (token === '--') {
+      result.push(...args.slice(index + 1))
+      break
+    }
+    if (token.startsWith('-') && token !== '-') {
+      if (!token.includes('=') && valueOptions.has(token)) index += 1
+      continue
+    }
+    result.push(token)
+  }
+  return result
+}
+
+// A branch name argument creates a branch unless a listing flag selected list
+// mode; `git branch -a dev` is refused even though git itself rejects it.
+function readOnlyBranch(args) {
+  if (hasLongFlag(args, BRANCH_WRITE_LONG_FLAGS) || hasShortFlag(args, BRANCH_WRITE_SHORT_FLAGS)) return false
+  if (positionalArgs(args, BRANCH_VALUE_OPTIONS).length === 0) return true
+  return hasLongFlag(args, BRANCH_LIST_LONG_FLAGS) || hasShortFlag(args, new Set(['l']))
+}
+
+function readOnlyTag(args) {
+  if (hasLongFlag(args, TAG_WRITE_LONG_FLAGS) || hasShortFlag(args, TAG_WRITE_SHORT_FLAGS)) return false
+  if (positionalArgs(args, TAG_VALUE_OPTIONS).length === 0) return true
+  return hasLongFlag(args, TAG_LIST_LONG_FLAGS) || hasShortFlag(args, new Set(['l', 'n', 'v']))
+}
+
+function readOnlyStash(args) {
+  const action = positionalArgs(args, STASH_VALUE_OPTIONS)[0]
+  return action === 'list' || action === 'show'
+}
+
+function readOnlyWorktree(args) {
+  return positionalArgs(args, new Set())[0] === 'list'
+}
+
+function readOnlyRemote(args) {
+  const action = positionalArgs(args, new Set())[0]
+  return action === undefined || action === 'show' || action === 'get-url'
+}
+
+function readOnlyConfig(args) {
+  if (hasLongFlag(args, CONFIG_WRITE_LONG_FLAGS) || hasShortFlag(args, new Set(['e']))) return false
+  if (hasLongFlag(args, CONFIG_READ_LONG_FLAGS) || hasShortFlag(args, new Set(['l']))) return true
+  // `git config <key>` reads the value; a second positional argument writes it.
+  return positionalArgs(args, CONFIG_VALUE_OPTIONS).length <= 1
+}
+
+function readOnlyReflog(args) {
+  const action = positionalArgs(args, new Set())[0]
+  return action === undefined || action === 'show' || action === 'exists'
+}
+
+function readOnlyNotes(args) {
+  const action = positionalArgs(args, NOTES_VALUE_OPTIONS)[0]
+  return action === undefined || action === 'list' || action === 'show' || action === 'get-ref'
+}
+
+function readOnlyBisect(args) {
+  const action = positionalArgs(args, new Set())[0]
+  return action === 'log' || action === 'view' || action === 'visualize'
+}
+
+function readOnlySubmodule(args) {
+  const action = positionalArgs(args, SUBMODULE_VALUE_OPTIONS)[0]
+  return action === 'status' || action === 'summary'
+}
+
+function readOnlyHashObject(args) {
+  return !args.includes('-w')
+}
+
+const GIT_ARGUMENT_READERS = new Map([
+  ['bisect', readOnlyBisect],
+  ['branch', readOnlyBranch],
+  ['config', readOnlyConfig],
+  ['hash-object', readOnlyHashObject],
+  ['notes', readOnlyNotes],
+  ['reflog', readOnlyReflog],
+  ['remote', readOnlyRemote],
+  ['stash', readOnlyStash],
+  ['submodule', readOnlySubmodule],
+  ['tag', readOnlyTag],
+  ['worktree', readOnlyWorktree],
+])
 
 function splitSegments(command) {
   const segments = []
@@ -121,11 +277,12 @@ function gitSubcommand(tokens, start) {
 }
 
 function gitDenial(tokens, start) {
-  const { subcommand } = gitSubcommand(tokens, start)
-  if (subcommand && BLOCKED_GIT_SUBCOMMANDS.has(subcommand)) {
-    return `Review scope: the reviewer may not create or change git branches, history, or repository state; "git ${subcommand}" is refused.`
-  }
-  return undefined
+  const { subcommand, args } = gitSubcommand(tokens, start)
+  if (!subcommand) return undefined
+  if (READ_ONLY_GIT_SUBCOMMANDS.has(subcommand)) return undefined
+  const reader = GIT_ARGUMENT_READERS.get(subcommand)
+  if (reader?.(args)) return undefined
+  return `Review scope: the reviewer may not create or change git branches, history, or repository state; "git ${subcommand}" is refused.`
 }
 
 function inspectSegment(segment) {

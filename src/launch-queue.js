@@ -1,12 +1,13 @@
 import { dataRoot, listTasks, readTask, updateTask } from './task-store.js'
 import { buildWorkerPrompt } from './worker-prompt.js'
+import { deliverQueuedFollowUps } from './continue.js'
 import { forgetLanding } from './landing.js'
 import { adoptGitTask } from './git-mode.js'
 import { notifyWorkerStatus } from './worker-status.js'
 import { readWorkerSettings, workerAgentOptions } from './worker-settings.js'
 import { activeChildCapacityShortfall, isActiveChildLimit } from './subagent-capacity.js'
 import { interruptWorker } from './worker-control.js'
-import { imageBlocksFromReferences } from './message-images.js'
+import { fileBlocksFromReferences, imageBlocksFromReferences } from './message-images.js'
 import { runCommand } from './process.js'
 import { startActivation } from './subagent-start.js'
 import { ensureTmpFolder } from './tmp-write.js'
@@ -165,8 +166,9 @@ async function launch(ctx, task) {
           mode: task.mode,
           land: task.land === true,
           branches: task.mergeBranches ?? [],
+          attachments: task.attachmentPaths ?? [],
         }),
-      }, ...imageBlocksFromReferences(task.images)],
+      }, ...fileBlocksFromReferences(task.files), ...imageBlocksFromReferences(task.images)],
       ...(agentOptions ? { agentOptions } : {}),
       promptSource: { kind: 'agent-message', form: 'relay', senderSessionId: parent.id },
       signal: lifetime(),
@@ -179,6 +181,13 @@ async function launch(ctx, task) {
     if (!settled || settled.status === 'cancelled') {
       interruptWorker(ctx, task.workerSessionId)
       return true
+    }
+    // Continue messages that arrived while the task waited are delivered after
+    // the dispatch message, in the order the router wrote them.
+    try {
+      await deliverQueuedFollowUps(ctx, task, parent, lifetime())
+    } catch (error) {
+      ctx.logger?.warn(`superagent-lite queued follow-up delivery: ${error instanceof Error ? error.message : String(error)}`)
     }
     notifyWorkerStatus(ctx, task, 'starting')
     return true

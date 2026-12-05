@@ -71,10 +71,12 @@ test('land defaults to false, accepts true, and rejects other values or report t
   )
 })
 
-test('merge dispatches require land, targets, and keep branches in order without duplicates', () => {
+test('merge dispatches require land, make targets optional, and keep branches in order without duplicates', () => {
   const args = { mode: 'merge', project, title: 'Merge branches', worktreeName: 'merge-branches', task: 'merge these', land: true }
   assert.throws(() => validateDispatchArguments({ ...args, land: false }), /merge tasks require land=true/)
-  assert.throws(() => validateDispatchArguments({ ...args, branches: [] }), /branches/)
+  assert.equal(validateDispatchArguments(args).branches, undefined)
+  assert.equal(validateDispatchArguments({ ...args, branches: [] }).branches, undefined)
+  assert.throws(() => validateDispatchArguments({ ...args, branches: 'sl-one' }), /array of branch names/)
   assert.throws(() => validateDispatchArguments({ ...args, branches: ['bad branch'] }), /merge target/)
   assert.throws(() => validateDispatchArguments({ ...args, branches: ['-bad'] }), /merge target/)
   assert.deepEqual(validateDispatchArguments({
@@ -105,7 +107,6 @@ test('mode=remove needs only branches and accepts an optional absolute project',
   assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: [] }), /branches/)
   assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: ['bad branch'] }), /remove target/)
   assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: ['-bad'] }), /remove target/)
-  assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: ['sl-one'], images: ['shot.png'] }), /mode=remove/)
   assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: ['sl-one'], land: true }), /land/)
   assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: ['sl-one'], worktreeName: 'remove-one' }), /worktreeName/)
 })

@@ -39,7 +39,7 @@ test('the router prompt parses the request into aspects and splits them across w
   assert.match(text, /Parse the user's words into the distinct aspects of the request/)
   assert.match(text, /Each new aspect gets its own worker: two aspects mean two workers/)
   assert.match(text, /If an aspect overlaps with the task a working worker already owns, or just adds to or corrects it, send that aspect with continue_worker and start no second worker/)
-  assert.match(text, /A query or investigation that needs work or verification is its own report task, not a direct answer/)
+  assert.match(text, /Any task that needs work or verification without changing project files—a query, an investigation, a compile, or a command run—is its own report task, not a direct answer/)
   assert.match(text, /must not be folded into another worker's task/)
   assert.match(text, /Use mode=answer only when the input asks something the conversation or your knowledge already answers and needs no project work or verification/)
 })

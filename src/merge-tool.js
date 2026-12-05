@@ -1,4 +1,4 @@
-import { readTask } from './task-store.js'
+import { readTask, updateTask } from './task-store.js'
 import { runCommand } from './process.js'
 import { isUntrackedTmpChange } from './tmp-write.js'
 
@@ -10,12 +10,12 @@ function mergeTargets(task) {
 
 // Merging a delivered branch into the new merge worker's own worktree branch is
 // ordinary work, not landing. The tool keeps that write inside the assigned
-// worktree; the reviewed result reaches the base branch only through the
-// worker's landing command.
+// worktree; the reviewed result reaches the base branch only through the code
+// that runs after review.
 export function createMergeTool(ctx, agent, taskId) {
   return {
     name: 'merge_branch',
-    description: 'Merge one branch from this merge task\'s target list into the assigned worktree branch. Call it once per target after create_worktree and before review_worker_commit; resolve and commit any conflict it reports.',
+    description: 'Merge one branch from this merge task\'s target list into the assigned worktree branch. Call it once per target after create_worktree and before request_merge and review_worker_commit; resolve and commit any conflict it reports. This is local consolidation work, never landing: it does not push, open a pull request, or change the base branch.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -29,6 +29,9 @@ export function createMergeTool(ctx, agent, taskId) {
       const task = await readTask(taskId)
       if (exec.agent !== agent || task?.status !== 'running' || task.mode !== 'merge' || !task.worktree) {
         throw new Error('No active merge worktree')
+      }
+      if (task.deliveryIntent === 'pull-request') {
+        throw new Error('This task records a pull request; do not merge the target branches into one branch. Record the pull request instead, or use a separate merge task.')
       }
       const target = typeof branch === 'string' ? branch.trim() : ''
       if (!BRANCH_NAME.test(target) || !mergeTargets(task).includes(target)) {
@@ -65,6 +68,39 @@ export function createMergeTool(ctx, agent, taskId) {
       }
       const head = await runCommand(ctx, ['rev-parse', '--verify', 'HEAD^{commit}'], path, exec.signal)
       return `Merged ${target} into ${current} at ${head}.`
+    },
+  }
+}
+
+// The final merge is a delivery intent, not worker work: the tool takes no
+// branch because a merge always lands the current branch into the base branch,
+// and the plugin performs it only after the review passes.
+export function createMergeIntentTool(ctx, agent, taskId) {
+  return {
+    name: 'request_merge',
+    description: 'Record that the plugin must merge this merge task\'s reviewed branch into the base branch after review. Call it once after merge_branch has merged every recorded target, and before review_worker_commit. It takes no branch: a merge always lands the current branch, and the tool only records the intent; it never merges, pushes, or opens a pull request.',
+    parameters: { type: 'object', additionalProperties: false, properties: {} },
+    output: { schema: { type: 'string' }, render: (_args, text) => [{ type: 'text', text }] },
+    async execute(_args, exec) {
+      const task = await readTask(taskId)
+      if (exec.agent !== agent || task?.status !== 'running' || task.mode !== 'merge' || !task.worktree) {
+        throw new Error('No active merge worktree')
+      }
+      if (task.deliveryIntent === 'pull-request') {
+        throw new Error('This task records a pull request; do not merge the target branches into one branch for it')
+      }
+      for (const branch of mergeTargets(task)) {
+        const contained = await runCommand(ctx, ['merge-base', '--is-ancestor', `refs/heads/${branch}`, 'HEAD'], task.worktree.path, exec.signal)
+          .then(() => true, () => false)
+        if (!contained) throw new Error(`Merge the recorded target ${branch} with merge_branch before recording the merge`)
+      }
+      const updated = await updateTask(taskId, latest => {
+        if (latest.deliveryIntent === 'pull-request') {
+          throw new Error('This task records a pull request; do not merge the target branches into one branch for it')
+        }
+        return { deliveryIntent: 'merge', mergeRequestedAt: new Date().toISOString() }
+      })
+      return `Recorded the merge of ${updated.worktree?.branch} into ${updated.baseBranch}; the plugin performs it after review.`
     },
   }
 }
