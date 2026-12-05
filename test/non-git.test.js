@@ -236,9 +236,11 @@ test('a running non-git worker is told to create the worktree after its folder b
   assert.doesNotMatch(sends[0].text, /not a git repository/)
 })
 
-test('a dispatch attaches local images to the worker first message and records their references', async () => {
+test('a dispatch forwards a file path typed in the user input and records it for review', async () => {
   const projectRoot = await projectFixture('dispatch-images')
-  await writeFile(join(projectRoot, 'screenshot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]))
+  const screenshot = join(projectRoot, 'screenshot.png')
+  await writeFile(screenshot, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]))
+  await writeFile(join(projectRoot, 'notes.txt'), 'review notes\n')
   const { ctx, activations } = commandContext(projectRoot)
   const saved = []
   ctx.attachments = {
@@ -248,23 +250,37 @@ test('a dispatch attaches local images to the worker first message and records t
       return { attachmentId: `sha256:${'b'.repeat(64)}`, mediaType: input.mediaType, bytes: input.data.byteLength, width: 1, height: 1, name: input.name }
     },
   }
+  const router = {
+    id: 'router',
+    session: {
+      id: 'router',
+      log: [
+        { type: 'turn/start', data: {} },
+        { type: 'user/message', data: { role: 'user', source: { kind: 'user' }, content: [{
+          type: 'text', text: `Use ${screenshot} and ${join(projectRoot, 'notes.txt')}.`,
+        }] } },
+      ],
+    },
+  }
   const result = await createDispatchTool(ctx).execute({
     mode: 'change',
     title: 'Update notes with screenshot',
     worktreeName: 'update-notes',
     project: projectRoot,
     task: 'Use the attached screenshot.',
-    images: ['screenshot.png'],
-  }, exec('dispatch-images'))
+  }, { agent: router, callId: 'dispatch-images', signal: new AbortController().signal })
   assert.equal(result.delegated, true)
   assert.equal(saved.length, 1)
   assert.equal(saved[0].mediaType, 'image/png')
   const task = await readTask(result.taskId)
   assert.equal(task.images.length, 1)
   assert.equal(task.images[0].name, 'screenshot.png')
+  assert.deepEqual(task.attachmentPaths, [screenshot, join(projectRoot, 'notes.txt')])
   assert.equal(activations.length, 1)
   assert.equal(activations[0].prompt.length, 2)
   assert.equal(activations[0].prompt[0].type, 'text')
+  assert.match(activations[0].prompt[0].text, /Files and images sent by the user/)
+  assert.match(activations[0].prompt[0].text, new RegExp(join(projectRoot, 'notes.txt')))
   assert.equal(activations[0].prompt[1].type, 'image')
   assert.equal(activations[0].prompt[1].attachment.name, 'screenshot.png')
 })
