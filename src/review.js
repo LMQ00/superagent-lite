@@ -64,6 +64,8 @@ The diff is not included. Inspect it yourself: run \`git diff ${baseCommit}..${h
 The change under review is commits ${baseCommit}..${head} in the worktree at ${worktree}; use that as the subject even when you look elsewhere.
 Direction:
 - Judge whether the committed change satisfies the requirements. Uncommitted local changes and assumptions about the repository are not part of the change.
+- Verify with actual results whenever the requirements can be checked directly: build and reproduce a reported bug, run the command or API, or render a page or UI and inspect a screenshot. Do not approve a directly verifiable change from reading alone; if it cannot be exercised, say what you inspected instead.
+- Leave the reviewed tree clean: put generated files under ./tmp or remove them before submitting the verdict.
 - Follow-ups are context only: they can explain additional changes, but approval is judged against the original requirements.
 - Call \`${reviewResultToolName}\` exactly once with the content ${APPROVED_REVIEW} when the change is correct. Otherwise put the concrete findings in its content.
 - Approve only when the change is correct for the request.
@@ -79,6 +81,8 @@ This project is not a git repository, so there is no commit and no diff. Inspect
 The change under review is the current content of the project folder at ${projectRoot}; use that as the subject even when you look elsewhere.
 Direction:
 - Judge whether the current project content satisfies the requirements. The working tree is the change: there is no commit list and no base revision.
+- Verify with actual results whenever the requirements can be checked directly: build and reproduce a reported bug, run the command or API, or render a page or UI and inspect a screenshot. Do not approve a directly verifiable change from reading alone; if it cannot be exercised, say what you inspected instead.
+- Leave the reviewed tree clean: put generated files under ./tmp or remove them before submitting the verdict.
 - Follow-ups are context only: they can explain additional changes, but approval is judged against the original requirements.
 - Call \`${reviewResultToolName}\` exactly once with the content ${APPROVED_REVIEW} when the change is correct. Otherwise put the concrete findings in its content.
 - Approve only when the change is correct for the request.

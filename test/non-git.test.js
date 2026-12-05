@@ -354,6 +354,9 @@ test('a non-git review inspects the project files and records a workspace verdic
   const text = activations[0].prompt[0].text
   assert.match(text, /This project is not a git repository, so there is no commit and no diff/)
   assert.match(text, /current content of the project folder/)
+  assert.match(text, /Verify with actual results whenever the requirements can be checked directly/)
+  assert.match(text, /render a page or UI and inspect a screenshot/)
+  assert.match(text, /put generated files under \.\/tmp or remove them/)
   assert.match(text, /workspace":true/)
   assert.doesNotMatch(text, /git diff/)
   assert.doesNotMatch(text, /baseCommit/)
