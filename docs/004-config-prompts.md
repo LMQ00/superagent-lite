@@ -13,7 +13,7 @@
 | Router 每轮路由提醒 | 每个请求注入的路由决定提醒；每轮首次装配时写入本轮时间标记，使运行时上下文快照每轮重新记录、在 GUI 中每轮可见；写明把输入解析成几个方面的需求、每个新方面单独派 worker、多个独立任务在同一轮并行派发、与正在工作的 worker 重合或属于补充时用 `continue_worker`、查询方面走 report 而可直接回答时用 `answer`，以及给 worker 的任务文字要改正语病和没逻辑的表述、通顺有逻辑且保留原意、不增加修饰和用户未提到的功能 | `src/router-prompt.js:1-44`、`router.js:18` |
 | Worker 任务消息 | 头部、需求、change/report/merge 模式（report 段也要求按仓库 `AGENTS.md` 的约定执行，但不扩大只读授权，并写明只允许写 `./tmp`）、`land` 条件规则、非 Git 项目的直接修改规则、change 模式先查知识库的要求、`images` 附加图片说明，以及 `Before` / `During` / `After` / `Reporting` 段 | `src/worker-prompt.js:1-154` |
 | 恢复消息 | 任务标识（Task ID、分支、Worktree、base）、不可变规则、标明为唯一权威指令的 `Follow-up`，以及条件式 `land` 规则；change 续派发先要求查询知识库，非 Git 项目改为项目目录和直接修改规则，report 任务改为只读检查、只允许在 `./tmp` 下写临时文件、联网检索和 `report_task` 规则；`images` 按 Router 当前目录附加；仅检测到上下文压缩时回放需求 | `src/continue.js:83-190` |
-| 审查提示词、裁决工具与限制 | Git 项目审查指令（base..head、diff 自分）、非 Git 项目工作区审查指令、审查请求附带的 `images`，`submit_review` 裁决工具（内容「通过」即通过）、JSON 负载，以及写改工具只允许写 `./tmp`、禁止改变分支或历史的 git 命令 | `src/review.js:15-37`、`src/review.js:60-116`、`src/helper-guard.js:122-135`、`src/review-scope.js:1-294` |
+| 审查提示词、裁决工具与限制 | Git 项目审查指令（base..head、diff 自分）、非 Git 项目工作区审查指令、审查请求附带的 `images`，`submit_review` 裁决工具（内容「通过」即通过）、JSON 负载，以及写改工具只允许写 `./tmp`、按子命令和参数禁止创建或改变分支、引用与历史的 git 命令 | `src/review.js:15-37`、`src/review.js:60-116`、`src/helper-guard.js:122-135`、`src/review-scope.js:1-451` |
 | 报告与路由消息 | 工具描述、`images` 参数和长度限制 | `src/report-tool.js:11-21`、`src/message-router.js:7-17` |
 
 

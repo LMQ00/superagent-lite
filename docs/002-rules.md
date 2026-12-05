@@ -62,7 +62,7 @@
 | 观察 | 作为 Router Session | 读取输入，调用 `dispatch_worker`、`continue_worker` 和 `stop_worker`；只问状态时调用 `worker_status` | 每个输入 |
 | 委派 | `dispatch_worker` 且 `mode=change`、`mode=report` 或 `mode=merge` | 创建一个 Task 和一个 Worker Session，或把 merge 请求追加给运行中的 merge worker | 否；需要决定 |
 | 编辑 | change 任务中调用 `create_worktree`（仅 Git 项目） | Git 项目在分配的 Worktree 工作，未进入前除只读的 `knowledge_query` / `knowledge_get` 外其他工具被拦；非 Git 项目直接使用项目根 | 否；Git 项目 Worker 必须先进入 Worktree（只读知识库查询除外），非 Git 项目无需进入 |
-| 审查 | 完成后调用 `review_worker_commit` | Git 项目读取已提交 diff，非 Git 项目读取当前项目文件和工作区内容，并启动一个独立 reviewer；reviewer 只能在 `./tmp` 写临时文件，不能改变分支 | 否；Git 项目需要干净的已提交 Worktree |
+| 审查 | 完成后调用 `review_worker_commit` | Git 项目读取已提交 diff，非 Git 项目读取当前项目文件和工作区内容，并启动一个独立 reviewer；reviewer 只能在 `./tmp` 写临时文件，不能创建或改变分支、引用与历史 | 否；Git 项目需要干净的已提交 Worktree |
 | 报告 | report 任务中调用 `report_task` | 带着结论结束 Task | 否；仅 report 任务 |
 | 落地 | change/report 派发或续派发时携带 `land=true` | change worker 可推送指派分支、开 PR；只限指派分支与 reviewed HEAD | 否；未携带时不推送、不开 PR、不合并 |
 | 合并 | 用户直接指示时由 router 派发 `mode=merge`：没有运行中的 merge worker 就新派发，已有则追加；面板任务行的合并操作 | merge worker 先把 `mergeBranches` 合入自己的 worktree 分支并审查合并结果，再把 reviewed commit 本地合入 base branch；面板直接把 reviewed HEAD 合入所选分支，不需要 `gh` | 否；需要明确授权、审查通过的 HEAD、干净的项目 checkout 和 full access |
@@ -156,17 +156,18 @@ Router Session 运行 `superagent-lite` 预设。派发守卫只对该预设生�
 
 ### 审查限制
 
-Reviewer 可以查看任意文件、运行命令和测试；只有两条限制：写改工具只允许写 Worktree（非 Git 项目为项目根）下 `./tmp` 里的临时文件，不能创建或改变 git 分支、历史或仓库状态。审查启动前如果 `./tmp` 不存在会自动创建。以下规则由 `src/helper-guard.js` 和 `src/review-scope.js` 执行。
+Reviewer 可以查看任意文件、运行命令和测试；只有两条限制：写改工具只允许写 Worktree（非 Git 项目为项目根）下 `./tmp` 里的临时文件，不能创建或改变 git 分支、引用、索引或历史。审查启动前如果 `./tmp` 不存在会自动创建。git 规则按子命令和参数区分：只读子命令直接放行，`branch`、`tag`、`stash`、`worktree`、`remote`、`config` 等混合子命令由参数判断只读写法，未列出的子命令一律拒绝。以下规则由 `src/helper-guard.js` 和 `src/review-scope.js` 执行。
 
 | 项目 | 放行 | 拒绝 |
 | --- | --- | --- |
 | 工具 | 除写改工具限制外的全部继承工具，包括 `submit_review`、`read`、`read_image`、`glob`、`grep`、`bash`、`pwsh`、网络与 job 工具（`src/helper-guard.js:122-135`） | `write` / `edit` 写 `./tmp` 以外的路径，`apply_patch`、`str_replace_editor`（`src/helper-guard.js:29`、`src/tmp-write.js:6-11`） |
-| Git 子命令 | 读取与检查类命令，如 `diff`、`show`、`log`、`status`、`blame` | `init`、`commit`、`merge`、`rebase`、`cherry-pick`、`revert`、`reset`、`checkout`、`switch`、`branch`、`tag`、`stash`、`push`、`fetch`、`pull`、`am`、`update-ref`、`symbolic-ref`、`worktree`、`filter-branch`、`replace`、`commit-tree`（`src/review-scope.js:15-19`、`src/review-scope.js:123-130`） |
+| Git 子命令 | 只读子命令直接放行：`diff`、`show`、`log`、`status`、`blame`、`rev-parse`、`ls-files`、`cat-file`、`for-each-ref` 等；混合子命令按参数放行只读写法：`branch`（无参数、`--list`/`-l`、`-a`/`-r`、`--show-current`、`--contains` 等列表模式）、`tag`（无参数、`-l`/`-n`/`-v`）、`stash list`/`stash show`、`worktree list`、`remote`/`remote -v`/`remote show`/`get-url`、`config` 的读取（`--get`/`--list` 或单个键）、`reflog`/`reflog show`/`reflog exists`、`notes`/`list`/`show`、`bisect log`/`view`、`submodule status`/`summary`、`hash-object`（无 `-w`）（`src/review-scope.js:18-29`、`src/review-scope.js:88-176`） | 任何创建或改变分支、引用、索引或历史的写法：`git branch <name>` 与 `-d/-D/-m/-M/-c/-C/-f/-u`、`git tag <name>` 与 `-d/-a/-m/-f`、`git stash`/`push`/`pop`、`git worktree add/remove/prune`、`git remote add/set-url/prune`、`git config <key> <value>`/`--unset`/`--add`、`git reflog expire/delete`、`init`、`commit`、`merge`、`rebase`、`cherry-pick`、`revert`、`reset`、`checkout`、`switch`、`push`、`fetch`、`pull`、`am`、`update-ref`、`symbolic-ref`、`filter-branch`、`replace`、`commit-tree` 等，以及未知子命令（`src/review-scope.js:279-286`） |
 | 命令形态 | 任意 shell 命令，包括管道、重定向、引号、后台运行、任意 workdir 和沙箱参数；`sh -c`、`bash -lc`、`pwsh -Command`、`env`、`sudo`、`xargs` 等包装中的命令同样检查 | 包装或分段后出现的被禁 git 子命令 |
 | 路径 | Worktree（非 Git 项目为项目根）内外均可，绝对路径、符号链接和 `.git` 不再额外拦截 | 由写改工具完成的、`./tmp` 以外的文件写入 |
-| 证据 | 必须实际读过改动：Git 项目为一次 `git diff base..head`、带 patch 的 `git log base..head`、`git show <head>`，或对改动文件的 `read`、`read_image`、`grep` 调用；非 Git 项目为对项目根内任意文件的 `read`、`read_image`、`grep`（`src/review-scope.js:260-281`） | 没有证据的裁决被拒绝：Git 项目为 `The reviewer did not inspect the committed change; read the base..head diff or a changed file before deciding`，非 Git 项目为 `The reviewer did not inspect the project files; read a file in the project folder before deciding`（`src/review.js:164-166`） |
+| 证据 | 必须实际读过改动：Git 项目为一次 `git diff base..head`、带 patch 的 `git log base..head`、`git show <head>`，或对改动文件的 `read`、`read_image`、`grep` 调用；非 Git 项目为对项目根内任意文件的 `read`、`read_image`、`grep`（`src/review-scope.js:430-449`） | 没有证据的裁决被拒绝：Git 项目为 `The reviewer did not inspect the committed change; read the base..head diff or a changed file before deciding`，非 Git 项目为 `The reviewer did not inspect the project files; read a file in the project folder before deciding`（`src/review.js:164-166`） |
 
 - 命令检查会跳过 git 的全局选项（如 `-c`、`-C`、`--git-dir`、`--work-tree`）再取子命令，所以 `git -C <path> commit` 同样被拒。
+- 只读判定按子命令和参数进行：`git branch --list`、`git branch -a`、`git tag -l`、`git stash list`、`git worktree list`、`git remote -v` 放行；`git branch <name>`、`git branch -d <name>`、`git tag <name>`、`git stash push`、`git worktree add`、`git remote add` 被拒。`branch` 的自由参数只有在显式列表模式（`--list`/`--contains`/`--merged`/`--points-at` 等）下才视为模式而不是新分支名（`src/review-scope.js:86-103`、`src/review-scope.js:105-111`）。
 - 审查结束后仍会复核 Worktree 的分支、干净工作区和 HEAD；未跟踪的 `./tmp` 临时文件不算脏，HEAD 变动时审查失败并需重跑（`src/review.js:168`、`src/review.js:48-58`）。
 
 ## Git 操作规则

@@ -72,7 +72,7 @@ Worker 的 subagent 结束时冻结工具调用能力：冻结后所有工具被
 
 `review_worker_commit` 启动独立子代理，标签 `Independent code review`，工作目录为 Worktree；非 Git 项目为项目根，delivery 为 `caller`，深度 2；启动前在审查根目录补建缺失的 `./tmp`（`src/review.js:93-148`）。worker 可以在审查请求里附带本地图片，图片块追加在提示词文本之后；接收方模型必须声明图片输入。
 
-Git 项目 Reviewer 收到保存的需求、follow-up 文本、项目 + 全局记忆、base 与 head commit、Worktree 路径；提示词明确不附 diff，Reviewer 自己运行 `git diff <base>..<head>` 或 `git show <head>` 并读取改动文件（`src/review.js:61-75`）。非 Git 项目 Reviewer 收到需求、follow-up、项目 + 全局记忆和项目根；提示词说明没有 commit 和 diff，Reviewer 读取当前项目文件和工作区内容，裁决记为工作区标识 `workspace`。helper 守卫在子代理创建前登记改动范围，创建后只允许写改工具写 Worktree 下 `./tmp` 的临时文件，并拒绝会改变分支或历史的 git 命令（`src/review.js:119`、`src/helper-guard.js:122-135`）。Git 项目审查结束复核 Worktree 的分支、干净工作区和 HEAD 未移动，未跟踪的 `./tmp` 临时文件不算脏（`src/review.js:168`、`src/review.js:48-58`）；非 Git 项目没有 HEAD 可复核。
+Git 项目 Reviewer 收到保存的需求、follow-up 文本、项目 + 全局记忆、base 与 head commit、Worktree 路径；提示词明确不附 diff，Reviewer 自己运行 `git diff <base>..<head>` 或 `git show <head>` 并读取改动文件（`src/review.js:61-75`）。非 Git 项目 Reviewer 收到需求、follow-up、项目 + 全局记忆和项目根；提示词说明没有 commit 和 diff，Reviewer 读取当前项目文件和工作区内容，裁决记为工作区标识 `workspace`。helper 守卫在子代理创建前登记改动范围，创建后只允许写改工具写 Worktree 下 `./tmp` 的临时文件，并按子命令和参数拒绝创建或改变分支、引用与历史的 git 命令，只读的 git 指令放行（`src/review.js:119`、`src/helper-guard.js:122-135`）。Git 项目审查结束复核 Worktree 的分支、干净工作区和 HEAD 未移动，未跟踪的 `./tmp` 临时文件不算脏（`src/review.js:168`、`src/review.js:48-58`）；非 Git 项目没有 HEAD 可复核。
 
 Reviewer 用 `submit_review` 记录裁决：内容「通过」是通过，其他内容记为审查意见。工具确认裁决存在、Reviewer 实际读过改动、Worker HEAD 未移动后，才写入 `review.head`、`review.reviewerSessionId`、`review.approved`（`src/review.js:158-173`、`src/review.js:189-191`）。
 
