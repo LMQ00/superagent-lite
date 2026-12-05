@@ -275,7 +275,11 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | `Merging is performed by a newly dispatched merge worker; this task may only push or open a pull request.` | change worker 的 `land` 只授权推送/PR；合并请求要由 router 派发 `mode=merge` 的 merge worker |
 | `merge tasks require land=true` | `mode=merge` 必须携带用户本轮对合并的明确授权；不能用缺省 `land` 启动 merge worker |
 | `The base branch cannot be a merge target` | `branches` 里包含 base branch；改成待合并的 worker 分支或任务 ID |
-| `Merge only a branch recorded in this task's merge targets` | merge worker 只能合并任务记录里的目标；重新派发时把目标写进 `branches` |
+| `Merge only a branch recorded in this task's merge targets` | merge worker 只能合并任务记录里的目标；用户点名目标时由 Router 写进 `branches`，没有点名时默认使用所有未合并的 worker 分支 |
+| `This merge task records delivery with request_merge or request_pull_request; ...` | merge worker 的 shell 落地一律拒绝；用 `request_merge` 或 `request_pull_request` 记录意图，由插件在审查通过后执行 |
+| `This task records a pull request; do not merge the target branches into one branch` | PR 任务不能合并目标分支；一个 PR 只对应一个分支，多个分支要逐个开 PR |
+| `The target branch <branch> has no approved review; open a pull request only after its review passes` | PR 投递前目标分支必须已有通过的审查且 HEAD 等于 reviewed HEAD；先审查该分支 |
+| `There are no unmerged worker branches to merge in this project` | 用户只说合并但项目里没有未合并的 worker 分支；点名要处理的分支或先交付 worker 分支 |
 | `Only a task that finished its worker turn can be delivered` | Task 处于 `resuming`、`running`、`publishing`、`merging`、`failed`、`delivery-blocked` 等非交付状态；等 Worker 回合结束或刷新面板后重试 |
 | `The task left its deliverable state during preparation` | 交付准备期间 Task 被续派发或状态变化；重新确认后重试，本次没有执行写操作 |
 | `The review changed during delivery` | 准备期间 Review 被替换或 HEAD 移动；重新审查当前 HEAD |

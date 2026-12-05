@@ -136,7 +136,7 @@ test('a recorded land authorization lets a change worker push but not merge', as
   assert.match(guard({ name: 'bash', arguments: { command: 'git push origin main' }, agent: worker }), /outside it/)
 })
 
-test('a merge task may merge only its reviewed commit from the project checkout', async () => {
+test('a merge task records delivery and its shell may not land', async () => {
   const facts = await createRepo('merge-wiring')
   const env = harness()
   await apply(env.ctx)
@@ -146,9 +146,12 @@ test('a merge task may merge only its reviewed commit from the project checkout'
   await env.listeners.get('agent/created')({ agent: worker })
 
   assert.equal(tools.find(tool => tool.name === 'merge_branch')?.when({ agent: worker }), true)
-  assert.equal(guard({ name: 'bash', arguments: { command: `git merge ${facts.head}`, workdir: facts.repo }, agent: worker }), undefined)
-  assert.match(guard({ name: 'bash', arguments: { command: `git merge ${facts.head}` }, agent: worker }), /project checkout/)
-  assert.match(guard({ name: 'bash', arguments: { command: `git merge ${facts.baseCommit}`, workdir: facts.repo }, agent: worker }), /reviewed commit/)
+  assert.equal(tools.find(tool => tool.name === 'request_merge')?.when({ agent: worker }), true)
+  assert.equal(tools.find(tool => tool.name === 'request_pull_request')?.when({ agent: worker }), true)
+  assert.match(guard({ name: 'bash', arguments: { command: `git merge ${facts.head}`, workdir: facts.repo }, agent: worker }),
+    /records delivery with request_merge or request_pull_request/)
+  assert.match(guard({ name: 'bash', arguments: { command: `git push origin ${facts.branch}` }, agent: worker }), /records delivery/)
+  assert.equal(guard({ name: 'request_pull_request' }), undefined)
 })
 
 test('a peer task authorization does not authorize this task', async () => {

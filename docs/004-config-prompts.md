@@ -9,9 +9,9 @@
 | Router persona | 路由范围、`project` 绝对路径与项目归属、客观回答、按方面决定（多个独立任务可在同一轮并行派发）、回复格式、合并授权边界与「合并默认派新 worker」、`continue_worker` 和 `stop_worker` 两个 worker 管理工具，以及给 worker 附带本地图片的提示 | `cordis.patch.yml:21-51`，预设 `superagent-lite` 的 `persona.prefix` |
 | Worker persona | 一行身份和模型变量 | `cordis.patch.yml:94`，预设 `superagent-lite-worker` |
 | 捆绑组成 | worktree 服务、两个预设、工具行、compaction | `cordis.patch.yml:1-137` |
-| 路由工具文字 | `dispatch_worker`、`continue_worker`、`stop_worker` 和 `worker_status` 的描述和参数说明，包括 `mode` 的五种取值、把输入拆成几个方面的需求、查询方面派 report worker、可直接回答时用 answer、change/report/merge 的 `project` 绝对路径、一次调用只路由一个任务（多个独立任务在同一轮各调用一次并并行启动 worker）、change/merge 的英文 `worktreeName`、merge/remove 目标、显式 `land` 授权、`images` 本地图片路径，以及按排队、运行、已交付、已取消和失败查询任务；`continue_worker` 和 `stop_worker` 写明是已有 worker 的管理工具，`continue_worker` 的排队「稍后再试」结果也在工具文字之外由代码返回 | `src/dispatch.js:254-303`、`src/continue.js:230-247`、`src/continue.js:278-280`、`src/worker-stop.js:34-68`、`src/worker-status.js` |
+| 路由工具文字 | `dispatch_worker`、`continue_worker`、`stop_worker` 和 `worker_status` 的描述和参数说明，包括 `mode` 的五种取值、把输入拆成几个方面的需求、查询方面派 report worker、可直接回答时用 answer、change/report/merge 的 `project` 绝对路径、一次调用只路由一个任务（多个独立任务在同一轮各调用一次并并行启动 worker）、change/merge 的英文 `worktreeName`、merge 模式合并或逐个开 PR 与省略 `branches` 时处理所有未合并 worker 分支的语义、remove 目标、显式 `land` 授权、`images` 本地图片路径，以及按排队、运行、已交付、已取消和失败查询任务；`continue_worker` 和 `stop_worker` 写明是已有 worker 的管理工具，`continue_worker` 的排队「稍后再试」结果也在工具文字之外由代码返回 | `src/dispatch.js:279-326`、`src/continue.js:230-247`、`src/continue.js:278-280`、`src/worker-stop.js:34-68`、`src/worker-status.js` |
 | Router 每轮路由提醒 | 每个请求注入的路由决定提醒；每轮首次装配时写入本轮时间标记，使运行时上下文快照每轮重新记录、在 GUI 中每轮可见；写明把输入解析成几个方面的需求、每个新方面单独派 worker、多个独立任务在同一轮并行派发、与正在工作的 worker 重合或属于补充时用 `continue_worker`、查询方面走 report 而可直接回答时用 `answer`，以及给 worker 的任务文字要改正语病和没逻辑的表述、通顺有逻辑且保留原意、不增加修饰和用户未提到的功能 | `src/router-prompt.js:1-44`、`router.js:18` |
-| Worker 任务消息 | 头部、需求、change/report/merge 模式（report 段也要求按仓库 `AGENTS.md` 的约定执行，但不扩大只读授权，并写明只允许写 `./tmp`）、`land` 条件规则、非 Git 项目的直接修改规则、change 模式先查知识库的要求、`images` 附加图片说明，以及 `Before` / `During` / `After` / `Reporting` 段 | `src/worker-prompt.js:1-154` |
+| Worker 任务消息 | 头部、需求、change/report/merge 模式（report 段也要求按仓库 `AGENTS.md` 的约定执行，但不扩大只读授权，并写明只允许写 `./tmp`）、`land` 条件规则、非 Git 项目的直接修改规则、change 模式先查知识库的要求、`images` 附加图片说明，以及 `Before` / `During` / `After` / `Reporting` 段 | `src/worker-prompt.js:1-158` |
 | 恢复消息 | 任务标识（Task ID、分支、Worktree、base）、不可变规则、标明为唯一权威指令的 `Follow-up`，以及条件式 `land` 规则；change 续派发先要求查询知识库，非 Git 项目改为项目目录和直接修改规则，report 任务改为只读检查、只允许在 `./tmp` 下写临时文件、联网检索和 `report_task` 规则；`images` 按 Router 当前目录附加；仅检测到上下文压缩时回放需求 | `src/continue.js:83-190` |
 | 审查提示词、裁决工具与限制 | Git 项目审查指令（base..head、diff 自分）、非 Git 项目工作区审查指令、审查请求附带的 `images`，`submit_review` 裁决工具（内容「通过」即通过）、JSON 负载，以及写改工具只允许写 `./tmp`、禁止改变分支或历史的 git 命令 | `src/review.js:15-37`、`src/review.js:60-116`、`src/helper-guard.js:122-135`、`src/review-scope.js:1-294` |
 | 报告与路由消息 | 工具描述、`images` 参数和长度限制 | `src/report-tool.js:11-21`、`src/message-router.js:7-17` |
@@ -43,7 +43,7 @@
 | `change` | 用户请求需要改动项目文件、运行命令或交付代码 | 创建 Task 和 change worker；Git 项目在 Worktree 修改、提交并请求审查，非 Git 项目直接在工作区修改并请求工作区审查 |
 | `report` | 查询、诊断或查证作为一个新方面，包括回答需要查证仓库、运行只读命令，或联网检索/读取网页 | 为这个方面单独创建 Task 和 report worker，在项目 checkout 只读检查，并可用只读的网页搜索、网页读取和知识库查询做调研，用 `report_task` 交回结论 |
 | `answer` | 输入只需直接回答、无需项目工作或查证 | Router 直接回答；不启动 worker、不建 Worktree、不写 Task 记录 |
-| `merge` | 用户明确授权合并已交付分支 | 创建 Task 和 merge worker；已有运行中的 merge worker 时把目标追加给同一个 Task，不另起 worker。先 `merge_branch` 合并目标分支，审查合并结果，再把 reviewed commit 合入 base branch；`land=true` 与 `branches` 必填 |
+| `merge` | 用户明确授权合并已交付分支或为它们开 PR | 创建 Task 和 merge worker；已有运行中的 merge worker 时把目标追加给同一个 Task，不另起 worker。合并请求用 `merge_branch` 合并目标分支、审查合并结果并 `request_merge`；PR 请求用 `request_pull_request` 记录目标仓库，不合并目标分支。审查通过且 worker 结束后由插件合并 reviewed merge branch 或按分支逐个推送并开 PR；`land=true` 必填，`branches` 可选（省略时处理项目里所有未合并的 worker 分支） |
 | `remove` | 用户明确要求删除 worker 分支及其 worktree | Router 直接删除，不建 Task、不启动 worker；`branches` 必填，接受本项目的 Task ID，或本插件创建的 `sl-*` 分支 / `.agents/worktrees/` 下的 Worktree。base branch、运行中的任务、非本插件创建的分支、脏 Worktree（`./tmp` 下未跟踪临时文件除外）和被其他 Worktree 检出的分支拒绝 |
 
 判定口径：先把输入拆成几个方面的需求；每个新方面一个 `dispatch_worker` 调用和一个 worker（有两个方面就派两个 worker），和正在工作的 worker 重合或属于补充的方面用 `continue_worker`。不需要改动项目文件的新方面用 `report` 派一个独立的查询 worker，不要把查询直接回答，也不要塞进相邻的 change 任务；整个输入只需直接回答、无需项目工作或查证时可以用 `answer`。用户明确要求清理分支或 Worktree 时用 `remove`，不要为了删除而派 change/merge worker。合并请求即使用户点名已有任务，也按新工作走 `mode=merge`，不续派原任务；已有运行中的 merge worker 时追加给它。判定只读输入本身，不先检查仓库。项目是否属于 Git 仓库不影响 change/report 的选择；派发时再检测，非 Git 项目自动走直接工作区路径，`merge`、`land=true` 和 `remove` 会被拒绝。
@@ -55,7 +55,7 @@ Host `0.2.2-rc.5` 的消息内容支持图片块：`{ type: 'image', attachment:
 | 链路 | 工具参数 | 消息构造 | 模型要求 |
 | --- | --- | --- | --- |
 | router → worker 首次派发 | `dispatch_worker.images` | 附件引用写入 Task 的 `images`，启动时追加到 `startActivation` 的首条消息（`src/dispatch.js:333-335`、`src/launch-queue.js:146-168`） | worker 模型声明图片输入，否则 Host 拒绝启动并报 `MODEL_DOES_NOT_SUPPORT_IMAGES` |
-| router → worker 续派发/追加合并 | `continue_worker.images`、`dispatch_worker mode=merge` 的追加请求 | 追加到 `sendMessage` 的文本之后（`src/continue.js:255`、`src/dispatch.js:73-108`） | 目标 worker 模型声明图片输入 |
+| router → worker 续派发/追加合并 | `continue_worker.images`、`dispatch_worker mode=merge` 的追加请求 | 追加到 `sendMessage` 的文本之后（`src/continue.js:269`、`src/dispatch.js:73-108`） | 目标 worker 模型声明图片输入 |
 
 | worker → router 报告 | `message_router.images` | 追加到报告文本之后（`src/message-router.js:23-24`） | router 模型声明图片输入 |
 | worker → router report 结论 | `report_task.images` | 追加到报告文本之后（`src/report-tool.js:38-39`） | router 模型声明图片输入 |
@@ -140,7 +140,7 @@ Host 拼装系统提示，再在模型调用前附上运行时上下文。插件
 
 合并使用新 worker、已有运行中的话复用它的规则同时写在 persona、`dispatch_worker` 描述、worker 任务消息和 `src/landing.js` 的合并围栏里；文字不能被 follow-up 或任务内容改写。
 
-合并授权写在 persona、Worker 消息和 Task 记录里；Worker 的落地授权由 `index.js` 的 shell 守卫按 `src/landing.js` 检查：change worker 只能推送/开 PR，只有 `mode=merge` 的 Task 能用 shell 把 reviewed commit 合入 base branch。目标分支合入 merge worker 的 worktree 由 `src/merge-tool.js` 执行；运行中收到追加目标的 worker 合并新分支、提交并重新审查。面板的合并/发布仍由 `src/git-actions.js`、`src/merge.js` 和 `src/github.js` 检查。
+合并授权写在 persona、Worker 消息和 Task 记录里；Worker 的落地授权由 `index.js` 的 shell 守卫按 `src/landing.js` 检查：change worker 只能推送/开 PR；`mode=merge` 的 Task 的 shell 一律拒绝落地，worker 只用 `merge_branch` 做本地合并、用 `request_merge` / `request_pull_request` 记录意图，审查通过且 worker 结束后由 `src/delivery-runner.js` 执行合并或按分支逐个开 PR。目标分支合入 merge worker 的 worktree 由 `src/merge-tool.js` 执行；运行中收到追加目标的 worker 合并新分支、提交并重新审查。面板的合并/发布仍由 `src/git-actions.js`、`src/merge.js` 和 `src/github.js` 检查。
 
 ## 版本与持久化
 

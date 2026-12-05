@@ -7,7 +7,9 @@ import { gitModeAdopted } from './src/git-mode.js'
 import { createWorktreeTool } from './src/worktree-tool.js'
 import { createBoardHandler, createGitActionHandler } from './src/board.js'
 import { createReviewTool, createReviewResultTool, worktreeHead } from './src/review.js'
-import { createMergeTool } from './src/merge-tool.js'
+import { createMergeIntentTool, createMergeTool } from './src/merge-tool.js'
+import { runRecordedDelivery } from './src/delivery-runner.js'
+import { createPullRequestTool } from './src/pull-request.js'
 import { createGitManager } from './src/git-actions.js'
 import { createDispatchGuard } from './src/turn-guard.js'
 import { createMessageRouterTool } from './src/message-router.js'
@@ -217,7 +219,9 @@ export async function apply(ctx) {
     // message_router is also allowed there so a worker can report BLOCKED when
     // creating its worktree fails.
     const knowledgeReadTools = new Set(['knowledge_query', 'knowledge_get'])
-    const preWorktreeTools = new Set([...knowledgeReadTools, 'message_router'])
+    // A pull-request merge task records its repository without creating a
+    // worktree; the plugin pushes the recorded target branches instead.
+    const preWorktreeTools = new Set([...knowledgeReadTools, 'message_router', 'request_pull_request'])
     // External lookup reads nothing in the checkout, so a report-only task may
     // use it from anywhere while the project writes stay refused.
     const externalReadTools = new Set([
@@ -259,6 +263,12 @@ export async function apply(ctx) {
     const merge = agent.ctx.tools.register(createMergeTool(ctx, agent, task.id), {
       when: ({ agent: candidate }) => candidate === agent && !state.frozen && mergeMode,
     })
+    const requestMerge = agent.ctx.tools.register(createMergeIntentTool(ctx, agent, task.id), {
+      when: ({ agent: candidate }) => candidate === agent && !state.frozen && mergeMode,
+    })
+    const requestPullRequest = agent.ctx.tools.register(createPullRequestTool(ctx, agent, task.id), {
+      when: ({ agent: candidate }) => candidate === agent && !state.frozen && mergeMode,
+    })
     const review = agent.ctx.tools.register(createReviewTool(ctx, agent, task.id), {
       when: () => !state.frozen && !reportOnly,
     })
@@ -285,7 +295,7 @@ export async function apply(ctx) {
     })
     workers.set(agent.id, {
       taskId: task.id, state, session: agent.session,
-      dispose: () => { memory?.(); projectSkill?.(); report(); message(); review(); merge(); checkout(); guard() },
+      dispose: () => { memory?.(); projectSkill?.(); report(); message(); review(); requestPullRequest(); requestMerge(); merge(); checkout(); guard() },
     })
     markers.set(agent.id, 'message_router')
   }
@@ -357,21 +367,27 @@ export async function apply(ctx) {
             : { ...stopped, status: 'review-required' })
           return
         }
-        if (info.stopReason !== 'completed' || !task.worktree) {
+        // A pull-request merge task records its repository and ends without a
+        // worktree or its own review; the plugin verifies each target branch's
+        // approved review and opens one pull request per branch.
+        const pullRequestDelivery = task.mode === 'merge' && task.deliveryIntent === 'pull-request' && task.land === true
+        if (info.stopReason !== 'completed' || (!task.worktree && !pullRequestDelivery)) {
           await publish({ ...stopped, status: 'failed' })
           return
         }
-        if (task.review?.approved !== true) {
+        if (task.review?.approved !== true && !pullRequestDelivery) {
           await publish({ ...stopped, status: 'review-required' })
           return
         }
         const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(15 * 60_000)])
+        let current
         try {
-          if (await worktreeHead(ctx, task, signal) !== task.review.head) {
+          if (task.review?.approved === true && await worktreeHead(ctx, task, signal) !== task.review.head) {
             await publish({ ...stopped, status: 'review-required' })
             return
           }
-          await publish({ ...stopped, status: 'awaiting-merge' })
+          current = await publish({ ...stopped, status: 'awaiting-merge' })
+          await runRecordedDelivery(ctx, current, signal)
         } catch (error) {
           await publish({ ...stopped, status: 'delivery-blocked', failure: error.message })
         }

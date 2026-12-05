@@ -77,17 +77,16 @@ test('an authorized change worker may push and open a pull request but not merge
   assert.match(checkLandingCommand(`git merge --no-ff ${facts.head}`, state, facts.repo), /newly dispatched merge worker/)
 })
 
-test('only a merge task may merge its reviewed commit into the project checkout', async () => {
+test('a merge task records delivery and never runs landing commands itself', async () => {
   const facts = await fixture('merge-worker')
   const state = stateFor({ ...facts, land: true, mode: 'merge' })
-  assert.equal(checkLandingCommand(`git merge --no-ff ${facts.head}`, state, facts.repo), undefined)
-  assert.equal(
-    checkLandingCommand(`git merge --no-ff --log -m "Merge branch '${facts.branch}'" ${facts.head}`, state, facts.repo),
-    undefined,
-  )
-  assert.match(checkLandingCommand(`git merge --squash ${facts.head}`, state, facts.repo), /not supported/)
-  assert.match(checkLandingCommand(`git merge ${facts.base}`, state, facts.repo), /reviewed commit/)
-  assert.match(checkLandingCommand(`git merge ${facts.head}`, state, facts.worktree), /project checkout/)
+  for (const command of [
+    `git merge --no-ff ${facts.head}`,
+    `git push origin ${facts.branch}`,
+    'gh pr create --head ' + facts.branch + ' --base main',
+  ]) {
+    assert.match(checkLandingCommand(command, state, facts.repo), /records delivery with request_merge or request_pull_request/)
+  }
 })
 
 test('authorized pushes to another branch, another commit, or another checkout are refused', async () => {
@@ -100,12 +99,11 @@ test('authorized pushes to another branch, another commit, or another checkout a
   assert.match(checkLandingCommand(`git push origin :${facts.branch}`, state, facts.worktree), /may not delete/)
 })
 
-test('authorized merges outside the reviewed commit or the project checkout are refused', async () => {
+test('a merge task cannot land from another checkout or commit either', async () => {
   const facts = await fixture('merge-scope')
   const state = stateFor({ ...facts, land: true, mode: 'merge' })
-  assert.match(checkLandingCommand(`git merge ${facts.base}`, state, facts.repo), /reviewed commit/)
-  assert.match(checkLandingCommand(`git merge ${facts.head}`, state, facts.worktree), /project checkout/)
-  assert.equal(checkLandingCommand(`git merge ${facts.head}`, state, facts.repo), undefined)
+  assert.match(checkLandingCommand(`git merge ${facts.base}`, state, facts.repo), /records delivery/)
+  assert.match(checkLandingCommand(`git merge ${facts.head}`, state, facts.worktree), /records delivery/)
 })
 
 test('pull requests stay on this task branch, base, and recorded pull request', async () => {

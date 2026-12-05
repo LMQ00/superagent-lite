@@ -13,7 +13,7 @@ test('bundled router prompt keeps replies concrete, single, and merge-authorized
   assert.match(config, /When blocked, name the one decision or resource/)
   assert.match(config, /surface one outcome, once/)
   assert.match(config, /Never repeat an unchanged result/)
-  assert.match(config, /Merge only after the user explicitly authorizes it from a direct instruction or the Git panel merge action/)
+  assert.match(config, /Merge or open a pull request only after the user explicitly authorizes it from a direct instruction or the Git panel merge action/)
   assert.match(config, /continue_worker or stop_worker to manage an already dispatched worker/)
   assert.doesNotMatch(config, /Never merge/)
 })
@@ -30,7 +30,7 @@ test('merge authorization policy is consistent across the router prompt, worker 
     assert.doesNotMatch(text, /Never merge|merges nothing|router 与 worker 都不推送、不合并/, name)
   }
   assert.match(texts.config, /Set dispatch_worker or continue_worker land=true only when this user input explicitly authorizes/)
-  assert.match(texts.config, /Merge only after the user explicitly authorizes it/)
+  assert.match(texts.config, /Merge or open a pull request only after the user explicitly authorizes it/)
   assert.match(texts.rules, /worker 默认不推送、不合并；只有任务记录里的 `land` 授权才允许/)
   assert.match(texts.prompts, /router 只在用户明确授权后合并/)
   assert.match(texts.prompts, /派发或续派发只在用户本轮明确授权落地时才传 `land=true`/)
