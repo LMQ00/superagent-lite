@@ -70,7 +70,7 @@ The reviewed commit must merge every target branch listed above, in this order, 
 
 function reviewPrompt({ task, followUps, baseCommit, head, worktree, memory, attachmentPaths = [] }) {
   return `Review the committed change against the requirements.
-The diff is not included. Inspect it yourself: run \`git diff ${baseCommit}..${head}\` (or \`git show ${head}\`) and read the changed files you rely on before deciding. You may read any file, run commands and tests, and use the rest of your tools as you see fit. The only limits are that file write/edit tools may only write files under ./tmp and that git commands changing branches or history (commit, merge, rebase, and the like) are refused. A verdict returned without inspecting the change is rejected.
+The diff is not included. Inspect it yourself: run \`git diff ${baseCommit}..${head}\` (or \`git show ${head}\`) and read the changed files you rely on before deciding. You may read any file, run commands and tests, and use the rest of your tools as you see fit. The only limits are that file write/edit tools may only write files under ./tmp and that git commands that create or change branches, refs, history, or the index (commit, merge, rebase, \`git branch <name>\`, and the like) are refused; read-only git commands such as \`git diff\`, \`git log\`, \`git branch --list\`, and \`git tag -l\` pass. A verdict returned without inspecting the change is rejected.
 The change under review is commits ${baseCommit}..${head} in the worktree at ${worktree}; use that as the subject even when you look elsewhere.
 ${mergeTargets(task)}Direction:
 - Judge whether the committed change satisfies the requirements. Uncommitted local changes and assumptions about the repository are not part of the change.

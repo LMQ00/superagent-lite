@@ -49,7 +49,7 @@ flowchart LR
 
 
 | Worker branch | Worktree 所在的分支。 | 仅 Git 项目有；分支名取自 worktree 服务的返回值并写入 `task.worktree.branch`；只有审查过的 HEAD 会被合并或发布（`src/worktree-tool.js:40-49`、`src/git-actions.js:200-211`）。 |
-| Review | 独立子代理对已提交 diff 或非 Git 工作区内容的裁决。 | Reviewer 用 `submit_review` 记录裁决：内容「通过」即通过，其他内容记为审查意见；工具记录 reviewed HEAD 或工作区标识与 reviewer Session；裁决针对 Task 保存的需求，follow-up 只作上下文；凡是能直接用结果验证的需求，Reviewer 要实际运行验证（复现 bug、执行命令或 API、渲染页面截图），不能只凭读代码通过；审查本身不改 Task 状态；审查请求自动带上 Task 记录的 `images`、`files`、`attachmentPaths`（可再附 worker 指定的截图）（`src/review.js:18-40`、`src/review.js:106-188`、`src/review.js:190-209`）。 |
+| Review | 独立子代理对已提交 diff 或非 Git 工作区内容的裁决。 | Reviewer 用 `submit_review` 记录裁决：内容「通过」即通过，其他内容记为审查意见；工具记录 reviewed HEAD 或工作区标识与 reviewer Session；裁决针对 Task 保存的需求，follow-up 只作上下文；凡是能直接用结果验证的需求，Reviewer 要实际运行验证（复现 bug、执行命令或 API、渲染页面截图），不能只凭读代码通过；审查本身不改 Task 状态；审查请求自动带上 Task 记录的 `images`、`files`、`attachmentPaths`（可再附 worker 指定的截图）（`src/review.js:19-41`、`src/review.js:107-194`、`src/review.js:196-215`）。 |
 | Report | Worker 通过 `message_router` 发给 Router 的最终结论。 | 1–4,000 字符；只发一次，不发过程进度；可附带 worker 当前目录下的本地图片，图片作为消息内容跟在文本后；文本不写 Task 状态，状态由生命周期事件写（`src/message-router.js:16-24`、`src/message-router.js:4-29`）。 |
 | Follow-up | 对同一未发布 Task 的补充或修正。 | 只有目标 Deliverable 相同时用 `continue_worker`；记录在 `task.followUps`；用户输入里的文件路径和图片由插件自动附加到续派消息并记录在该条 follow-up 上，发送失败时回滚记录、不留下半条消息；尚未启动的 Task 返回「稍后再试」而不投递（`src/continue.js:241-329`、`src/continue.js:215-239`）。 |
 | Worker 管理工具（Management tool） | Router 对已派发 Worker 的两个工具：`continue_worker` 和 `stop_worker`。 | 只操作本 Router Session 的 Task，不按 Router 当前目录过滤；`continue_worker` 追加要求，`stop_worker` 直接终止当前执行并把记录写成 `cancelled`，面板把该记录按失败显示；两者都不创建 Task 或 Worktree，`stop_worker` 不删除 worker 分支或 Worktree（`src/continue.js:241-329`、`src/worker-stop.js:34-68`）。 |
