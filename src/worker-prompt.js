@@ -1,4 +1,5 @@
 import { landingAuthorizationRule, landingRule, nonGitLandingRule } from './landing.js'
+import { attachmentPathLines } from './input-attachments.js'
 
 const REPORTING = [
   'Reporting:',
@@ -24,7 +25,8 @@ function mergeTargets(branches) {
   return branches.map(branch => `- ${branch}`)
 }
 
-export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'change', land = false, branches = [], git = true }) {
+export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'change', land = false, branches = [], git = true, attachments = [] }) {
+  const attachmentSection = attachmentPathLines(attachments)
   const header = [
     `Project: ${project}`,
     git ? `Base branch: ${baseBranch}` : 'Base branch: none (this project is not a git repository)',
@@ -33,6 +35,7 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
     'Requirements:',
     task,
     '',
+    ...(attachmentSection ? [attachmentSection.trimEnd(), ''] : []),
   ]
   if (mode === 'report') {
     return [

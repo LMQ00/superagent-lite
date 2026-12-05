@@ -57,7 +57,7 @@ export function createReadTaskTool(agent, taskId, read = taskForSession) {
 ```
 
 - **身份从闭包来。** `agent` 和 `taskId` 在注册时绑定，不从模型参数读取；`exec.agent !== agent` 拒绝其他 Session。
-- **状态门槛与现有工具一致。** 只允许 `running`，与 `create_worktree`、`review_worker_commit` 的 Task 状态检查一致（`src/worktree-tool.js:25-26`、`src/review.js:48-58`）。
+- **状态门槛与现有工具一致。** 只允许 `running`，与 `create_worktree`、`review_worker_commit` 的 Task 状态检查一致（`src/worktree-tool.js:25-26`、`src/review.js:49-59`）。
 - **输出只含公开字段。** 不返回需求全文、Review findings 或失败原因；Task 记录里这些字段不进入返回值。
 - **不写记录。** 工具只调用 `taskForSession` 读取，不调用 `updateTask`。
 
@@ -152,20 +152,32 @@ npm test
 
 完整测试以 `fail 0` 结束才算接通。
 
-## 消息附带图片
+## 附件与文件路径
 
-Host 的消息内容支持 `{ type: 'image', attachment }`，附件引用由 `ctx.attachments.saveImage` 生成。所有内置消息工具共用 `imagesParameter`：值是本地 PNG/JPEG/WebP/GIF 路径数组，按发送方的当前会话目录解析。例如：
+Router 不再通过工具参数手动传图：用户直接发送的本地文件路径、粘贴进 DSH 输入框的图片和上传的文件由代码从当前回合的用户消息自动提取，记入 Task 的 `attachmentPaths`、`files`、`images`，再随首条消息、续派消息和审查请求发送。例如，用户在输入里写：
+
+```
+按 /home/me/docs/layout-bug.png 修复布局，并参考 /home/me/docs/spec.md。
+```
+
+Router 只需正常派发：
 
 ```js
-dispatch_worker({ mode: 'change', project: '/home/me/web', title: 'Fix layout', worktreeName: 'fix-layout', task: '按截图修复布局。', images: ['docs/layout-bug.png'] })
+dispatch_worker({ mode: 'change', project: '/home/me/web', title: 'Fix layout', worktreeName: 'fix-layout', task: '按截图修复布局并参考规格。' })
+```
+
+worker 会收到这两个绝对路径；图片路径还会作为图片块送达，审查请求也会自动带上它们。worker 自己生成的截图仍可用 `imagesParameter` 附加：
+
+```js
 message_router({ message: 'COMPLETED；截图见附件。', images: ['artifacts/result.png'] })
 review_worker_commit({ images: ['artifacts/before.png', 'artifacts/after.png'] })
 ```
 
-- 实现顺序：先用 `imagesParameter` 声明参数，再用 `imageBlocks(ctx, images, cwd, signal)` 保存并生成图片块，最后把图片块追加在文本块之后发给 `sendMessage` 或 `startActivation`（`src/message-images.js:31-96`）。
-- 路径必须是本地文件；URL、base64 和 GUI 上传的附件不会被接受。图片格式按文件签名识别。
-- 单条消息的图片数量和总字节数受 Host `imageLimits` 约束；缺文件、格式不支持或附件保存失败时整次工具调用失败，不发送半条消息。
-- 目标模型必须声明 image 输入；Host 在投递时检查，失败报 `MODEL_DOES_NOT_SUPPORT_IMAGES` 或 `Model "<model>" does not support image input.`。
+- 用户输入附件由 `src/input-attachments.js` 处理；文本路径只接受存在的普通文件，相对路径先按 Router 当前目录、再按目标项目根解析（`src/input-attachments.js:108-205`）。
+- 粘贴图片用 `ctx.attachments.imageHostPath` 找 Host 本地路径，上传文件用 `fileHostPath`；文本里的图片路径交给 `imageBlocks` 保存并校验格式（`src/message-images.js:54-90`）。
+- worker 工具的 `imagesParameter` 值必须是本地 PNG/JPEG/WebP/GIF 路径；URL、base64 和 GUI 上传的附件不会被接受。
+- 单条消息的图片数量和总字节数受 Host `imageLimits` 约束；worker 图片缺文件、格式不支持或附件保存失败时整次工具调用失败，不发送半条消息。
+- 目标模型必须声明 image 输入才能收图片块；Host 在投递时检查，失败报 `MODEL_DOES_NOT_SUPPORT_IMAGES` 或 `Model "<model>" does not support image input.`。路径文本仍会送达。
 
 ## 5. 检查清单
 

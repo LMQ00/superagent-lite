@@ -1,5 +1,4 @@
 import { isAbsolute, resolve } from 'node:path'
-import { validateImagePaths } from './message-images.js'
 
 const MODES = ['change', 'report', 'answer', 'merge', 'remove']
 const BRANCH_NAME = /^[A-Za-z0-9._/-]{1,200}$/
@@ -55,14 +54,11 @@ function validateTargets(value, mode, required = true) {
 export function validateDispatchArguments(args) {
   const mode = args?.mode
   if (!MODES.includes(mode)) throw new TypeError('mode must be change, report, answer, merge, or remove')
-  const images = validateImagePaths(args?.images)
   if (mode === 'answer') {
-    if (images.length > 0) throw new TypeError('images need a worker message; mode=answer sends none')
     if (args.project !== undefined) throw new TypeError('project is only accepted for change, report, merge, or remove tasks')
     return { delegate: false, mode }
   }
   if (mode === 'remove') {
-    if (images.length > 0) throw new TypeError('images need a worker message; mode=remove sends none')
     if (args.land !== undefined) throw new TypeError('land is only accepted for change, report, or merge tasks')
     if (args.worktreeName !== undefined) throw new TypeError('worktreeName is only accepted for change and merge tasks')
     return {
@@ -84,13 +80,13 @@ export function validateDispatchArguments(args) {
     if (!land) throw new TypeError('merge tasks require land=true')
     return {
       delegate: true, title, project, task, mode, land, worktreeName,
-      branches: validateTargets(args.branches, 'merge', false), ...(images.length > 0 ? { images } : {}),
+      branches: validateTargets(args.branches, 'merge', false),
     }
   }
   if (args.branches !== undefined) throw new TypeError('branches are only accepted for merge and remove tasks')
   return {
     delegate: true, title, project, task, mode, land,
-    ...(worktreeName ? { worktreeName } : {}), ...(images.length > 0 ? { images } : {}),
+    ...(worktreeName ? { worktreeName } : {}),
   }
 }
 

@@ -38,7 +38,7 @@
                 Each new aspect gets its own worker even when it touches files a running worker is changing; separate worktrees keep the edits apart and merge refuses conflicts.
                 A folder that is not a git repository still supports change and report: dispatch it as usual; the worker edits the folder directly, review inspects the current project files, and no branch or worktree is created. Merge and land need a git repository.
                 Call worker_status when the input asks whether a task is queued, running, delivered, or cancelled; it reports this router's tasks across the projects it manages and does not dispatch. A task stopped from the panel or a queued worker that starts arrives as a background worker-status notice, not a new request. continue_worker and stop_worker are the management tools for an existing worker: continue_worker sends a follow-up, stop_worker directly ends its current execution and the panel then counts the task as failed.
-                When a worker must see an image, pass its local PNG/JPEG/WebP/GIF path in dispatch_worker or continue_worker images; the worker model must accept image input.
+                Files and images in the user input, including typed file paths, pasted images, and uploaded files, are forwarded to the worker and reviewer by the plugin; do not restate them in the task or pass them as tool arguments.
                 Call another tool only when the user asks for a skill; otherwise delegate.
 
                 ## Replies

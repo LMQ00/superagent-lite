@@ -107,7 +107,6 @@ test('mode=remove needs only branches and accepts an optional absolute project',
   assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: [] }), /branches/)
   assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: ['bad branch'] }), /remove target/)
   assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: ['-bad'] }), /remove target/)
-  assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: ['sl-one'], images: ['shot.png'] }), /mode=remove/)
   assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: ['sl-one'], land: true }), /land/)
   assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: ['sl-one'], worktreeName: 'remove-one' }), /worktreeName/)
 })

@@ -122,6 +122,7 @@ async function fixture(options = {}) {
     worktree: { path: repo, branch: 'main' },
     ...(mode ? { mode } : {}),
     ...(mergeBranches ? { mergeBranches } : {}),
+    ...(options.task ?? {}),
   })
   const { ctx, activations } = harness({ baseCommit, head, repo, ...harnessOptions })
   return { id, repo, baseCommit, head, worker, activations, review: createReviewTool(ctx, worker, id) }
@@ -197,6 +198,25 @@ test('the review request carries local images after the prompt text', async () =
   assert.equal(activations[0].prompt.length, 2)
   assert.equal(activations[0].prompt[1].type, 'image')
   assert.equal(activations[0].prompt[1].attachment.name, 'screenshot.png')
+  assert.equal((await readTask(id)).review.head, head)
+})
+
+test('the review request automatically receives the files and images sent with the task', async () => {
+  const image = { attachmentId: `sha256:${'b'.repeat(64)}`, mediaType: 'image/png', bytes: 8, width: 1, height: 1, name: 'layout.png' }
+  const file = { attachmentId: `sha256:${'c'.repeat(64)}`, name: 'requirements.txt', bytes: 12 }
+  const { id, head, worker, activations, review } = await fixture({
+    task: { images: [image], files: [file], attachmentPaths: ['/input/layout.png', '/input/requirements.txt'] },
+  })
+  assert.match(await review.execute({}, { agent: worker, signal: new AbortController().signal }), /^Approved for /)
+
+  const text = activations[0].prompt[0].text
+  assert.match(text, /Files and images sent by the user/)
+  assert.match(text, /\/input\/layout\.png/)
+  assert.match(text, /\/input\/requirements\.txt/)
+  assert.equal(activations[0].prompt[1].type, 'file')
+  assert.deepEqual(activations[0].prompt[1].attachment, file)
+  assert.equal(activations[0].prompt[2].type, 'image')
+  assert.deepEqual(activations[0].prompt[2].attachment, image)
   assert.equal((await readTask(id)).review.head, head)
 })
 
