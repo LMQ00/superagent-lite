@@ -40,8 +40,8 @@
 
 | 模式 | 适用 | 结果 |
 | --- | --- | --- |
-| `change` | 用户请求需要改动项目文件、运行命令或交付代码 | 创建 Task 和 change worker；Git 项目在 Worktree 修改、提交并请求审查，非 Git 项目直接在工作区修改并请求工作区审查 |
-| `report` | 查询、诊断或查证作为一个新方面，包括回答需要查证仓库、运行只读命令，或联网检索/读取网页 | 为这个方面单独创建 Task 和 report worker，在项目 checkout 只读检查，并可用只读的网页搜索、网页读取和知识库查询做调研，用 `report_task` 交回结论 |
+| `change` | 只在用户请求需要改动项目文件或交付代码时使用 | 创建 Task 和 change worker；Git 项目在 Worktree 修改、提交并请求审查，非 Git 项目直接在工作区修改并请求工作区审查 |
+| `report` | 其余不修改项目文件、需要一个 worker 的方面：查询、诊断、查证、编译、构建、命令执行，包括回答需要查证仓库、运行只读命令，或联网检索/读取网页 | 为这个方面单独创建 Task 和 report worker，在项目 checkout 只读检查（只可写 `./tmp` 临时文件），并可用只读的网页搜索、网页读取和知识库查询做调研，用 `report_task` 交回结论 |
 | `answer` | 输入只需直接回答、无需项目工作或查证 | Router 直接回答；不启动 worker、不建 Worktree、不写 Task 记录 |
 | `merge` | 用户明确授权合并已交付分支 | 创建 Task 和 merge worker；已有运行中的 merge worker 时把目标追加给同一个 Task，不另起 worker。先 `merge_branch` 合并目标分支，审查合并结果，再把 reviewed commit 合入 base branch；`land=true` 与 `branches` 必填 |
 | `remove` | 用户明确要求删除 worker 分支及其 worktree | Router 直接删除，不建 Task、不启动 worker；`branches` 必填，接受本项目的 Task ID，或本插件创建的 `sl-*` 分支 / `.agents/worktrees/` 下的 Worktree。base branch、运行中的任务、非本插件创建的分支、脏 Worktree（`./tmp` 下未跟踪临时文件除外）和被其他 Worktree 检出的分支拒绝 |
