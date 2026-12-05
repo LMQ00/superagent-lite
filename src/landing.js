@@ -11,6 +11,7 @@ export function initLanding(task) {
   const state = {
     authorized: task.land === true,
     allowMerge: task.mode === 'merge',
+    mode: task.mode,
     branch: task.worktree?.branch,
     baseBranch: task.baseBranch,
     projectRoot: task.projectRoot,
@@ -62,7 +63,7 @@ export function forgetLanding(taskId) {
 
 export function landingRule(authorized, baseBranch = 'the base branch', mode = 'change') {
   if (authorized && mode === 'merge') {
-    return `Landing is authorized for this task: after review, merge only this task's reviewed merge commit into ${baseBranch}; run the merge from the project checkout with \`git merge --no-ff --log\` and an explicit \`-m\` merge message naming the reviewed branch, so the branch's functional commits and their commit messages stay in history; never squash the branch. Do not push, open a pull request, or merge another branch, another task's commit, or an unreviewed commit. Commands outside that scope are refused.`
+    return `Landing is authorized for this task, and the plugin performs it after review: request_merge merges only this task's reviewed merge branch into ${baseBranch}, while request_pull_request pushes each recorded target branch separately and opens one pull request per branch in the recorded repository with gh and the machine's existing git credentials. Do not run git push, gh, or git merge yourself; commands are refused. Do not combine target branches into one branch for a pull request.`
   }
   if (authorized) {
     return `Landing is authorized for this task: you may push the assigned branch and open a pull request for it. Do not merge; a merge request gets a newly dispatched merge worker. Never push or open a pull request for another branch, another task's commit, or an unreviewed commit. Commands outside that scope are refused.`
@@ -422,6 +423,12 @@ function checkPullRequestMerge(state, action) {
 
 export function landingDenial(actions, state, facts) {
   if (actions.length === 0) return undefined
+  // A merge worker records the delivery with request_merge or
+  // request_pull_request and the plugin runs it after review, so its own shell
+  // may never land anything.
+  if (state?.mode === 'merge') {
+    return 'This merge task records delivery with request_merge or request_pull_request; the plugin performs the merge, push, or pull request after review. Landing commands are refused.'
+  }
   if (!state?.authorized) return 'Landing is not authorized for this task: push, pull request, and merge commands are refused.'
   if (!state.reviewHead) return 'Landing requires an approved review of this task; commit, call review_worker_commit, and retry.'
   for (const action of actions) {

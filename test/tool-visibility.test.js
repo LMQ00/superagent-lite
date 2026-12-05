@@ -88,12 +88,16 @@ test('merge and review tools appear before the worktree and refuse the call expl
     const visible = name => tools.find(entry => entry.tool.name === name)?.when({ agent })
     assert.equal(visible('create_worktree'), true)
     assert.equal(visible('merge_branch'), true)
+    assert.equal(visible('request_merge'), true)
+    assert.equal(visible('request_pull_request'), true)
     assert.equal(visible('review_worker_commit'), true)
     assert.equal(visible('message_router'), true)
 
     const merge = tools.find(entry => entry.tool.name === 'merge_branch').tool
     await assert.rejects(merge.execute({ branch: 'sl-delivered' }, exec(agent)),
       /No active merge worktree/)
+    const request = tools.find(entry => entry.tool.name === 'request_pull_request').tool
+    assert.match(await request.execute({ repository: 'owner/repo' }, exec(agent)), /Recorded pull requests/)
     const review = tools.find(entry => entry.tool.name === 'review_worker_commit').tool
     await assert.rejects(review.execute({}, exec(agent)), /No active worker worktree/)
 
@@ -107,6 +111,7 @@ test('merge and review tools appear before the worktree and refuse the call expl
 
     assert.equal(guard({ name: 'message_router' }), undefined)
     assert.match(guard({ name: 'merge_branch' }), /Create the assigned project worktree/)
+    assert.match(guard({ name: 'request_merge' }), /Create the assigned project worktree/)
     assert.match(guard({ name: 'review_worker_commit' }), /Create the assigned project worktree/)
     assert.match(guard({ name: 'read' }), /Create the assigned project worktree/)
   } finally {

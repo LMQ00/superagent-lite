@@ -32,8 +32,16 @@ function validateProject(value) {
   return resolve(project)
 }
 
-function validateTargets(value, mode) {
-  if (!Array.isArray(value) || value.length === 0) throw new TypeError('branches must list at least one branch or task ID')
+function validateTargets(value, mode, required = true) {
+  if (value === undefined) {
+    if (required) throw new TypeError('branches must list at least one branch or task ID')
+    return undefined
+  }
+  if (!Array.isArray(value)) throw new TypeError('branches must be an array of branch names or task IDs')
+  if (value.length === 0) {
+    if (required) throw new TypeError('branches must list at least one branch or task ID')
+    return undefined
+  }
   if (value.length > MAX_TARGETS) throw new RangeError(`branches must list at most ${MAX_TARGETS} targets`)
   const targets = value.map(target => typeof target === 'string' ? target.trim() : '')
   for (const target of targets) {
@@ -76,7 +84,7 @@ export function validateDispatchArguments(args) {
     if (!land) throw new TypeError('merge tasks require land=true')
     return {
       delegate: true, title, project, task, mode, land, worktreeName,
-      branches: validateTargets(args.branches, 'merge'), ...(images.length > 0 ? { images } : {}),
+      branches: validateTargets(args.branches, 'merge', false), ...(images.length > 0 ? { images } : {}),
     }
   }
   if (args.branches !== undefined) throw new TypeError('branches are only accepted for merge and remove tasks')

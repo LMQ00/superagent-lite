@@ -47,7 +47,7 @@ test('an explicitly authorized change task may push but must not merge', () => {
   assert.doesNotMatch(text, /Landing is not authorized/)
 })
 
-test('merge tasks get their targets, merge tool, review, and landing order', () => {
+test('merge tasks get their targets, merge tool, review, and recorded delivery order', () => {
   const text = buildWorkerPrompt({
     title: 'Merge delivered branches',
     project: '/projects/alpha',
@@ -62,17 +62,35 @@ test('merge tasks get their targets, merge tool, review, and landing order', () 
   assert.match(text, /Merge targets \(in this order\):\n- sl-one\n- sl-two/)
   assert.match(text, /Mode: merge/)
   assert.match(text, /call create_worktree once/)
-  assert.match(text, /call merge_branch with that branch/)
+  assert.match(text, /call merge_branch for each target branch in order/)
   assert.match(text, /Do not merge the target branches into the base branch directly/)
   assert.match(text, /commit the merged worktree, then call review_worker_commit/i)
-  assert.match(text, /merge only this task's reviewed merge commit into main/)
-  assert.match(text, /run the merge from the project checkout/)
-  assert.match(text, /git merge --no-ff --log/)
-  assert.match(text, /explicit `-m` merge message naming the reviewed branch/)
-  assert.match(text, /functional commits and their commit messages stay in history/)
-  assert.match(text, /never squash the branch/)
+  assert.match(text, /call request_merge once/)
+  assert.match(text, /takes no branch argument because a merge always lands the current branch/)
+  assert.match(text, /the plugin performs it after review/)
+  assert.match(text, /Do not run git push, gh, or git merge yourself/)
+  assert.match(text, /Do not combine target branches into one branch for a pull request/)
   assert.match(text, /call message_router once with the final conclusion/)
   assert.doesNotMatch(text, /Mode: change/)
+})
+
+test('a pull-request merge task records the repository without merging the targets', () => {
+  const text = buildWorkerPrompt({
+    title: 'Open pull requests',
+    project: '/projects/alpha',
+    baseBranch: 'main',
+    task: 'Open one pull request per delivered branch in owner/repo.',
+    mode: 'merge',
+    land: true,
+    branches: ['sl-one', 'sl-two'],
+  })
+
+  assert.match(text, /do not create a worktree and do not merge the target branches together/)
+  assert.match(text, /Call request_pull_request once with the repository named in the requirements/)
+  assert.match(text, /pushes each target branch separately and opens one pull request per branch/)
+  assert.match(text, /one pull request covers one branch/)
+  assert.match(text, /For a pull request request, do not call merge_branch/)
+  assert.match(text, /the recorded branches already carry their own approved reviews/)
 })
 
 test('authorization language inside the requirements does not authorize landing', () => {
