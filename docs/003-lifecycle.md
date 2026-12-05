@@ -70,11 +70,11 @@ Worker 的 subagent 结束时冻结工具调用能力：冻结后所有工具被
 
 ### Reviewer
 
-`review_worker_commit` 启动独立子代理，标签 `Independent code review`，工作目录为 Worktree；非 Git 项目为项目根，delivery 为 `caller`，深度 2；启动前在审查根目录补建缺失的 `./tmp`（`src/review.js:97-152`）。worker 可以在审查请求里附带本地图片，图片块追加在提示词文本之后；接收方模型必须声明图片输入。
+`review_worker_commit` 启动独立子代理，标签 `Independent code review`，工作目录为 Worktree；非 Git 项目为项目根，delivery 为 `caller`，深度 2；启动前在审查根目录补建缺失的 `./tmp`（`src/review.js:106-164`）。worker 可以在审查请求里附带本地图片，图片块追加在提示词文本之后；接收方模型必须声明图片输入。
 
-Git 项目 Reviewer 收到保存的需求、follow-up 文本、项目 + 全局记忆、base 与 head commit、Worktree 路径；提示词明确不附 diff，Reviewer 自己运行 `git diff <base>..<head>` 或 `git show <head>` 并读取改动文件（`src/review.js:61-76`）。非 Git 项目 Reviewer 收到需求、follow-up、项目 + 全局记忆和项目根；提示词说明没有 commit 和 diff，Reviewer 读取当前项目文件和工作区内容，裁决记为工作区标识 `workspace`。提示词还要求凡是能直接用结果验证的需求都实际运行验证：编译并复现报告的 bug、执行命令或 API、渲染页面或 UI 并查看截图，不能只凭读代码通过；运行生成的文件放进 `./tmp` 或在提交裁决前清理（`src/review.js:61-93`）。helper 守卫在子代理创建前登记改动范围，创建后只允许写改工具写 Worktree 下 `./tmp` 的临时文件，并拒绝会改变分支或历史的 git 命令（`src/review.js:123`、`src/helper-guard.js:122-135`）。Git 项目审查结束复核 Worktree 的分支、干净工作区和 HEAD 未移动，未跟踪的 `./tmp` 临时文件不算脏（`src/review.js:172`、`src/review.js:48-58`）；非 Git 项目没有 HEAD 可复核。
+Git 项目 Reviewer 收到保存的需求、follow-up 文本、项目 + 全局记忆、base 与 head commit、Worktree 路径；merge 任务还会收到派发时解析的目标分支名与合并顺序，用于核对全部分支都已合入；提示词明确不附 diff，Reviewer 自己运行 `git diff <base>..<head>` 或 `git show <head>` 并读取改动文件（`src/review.js:70-85`）。非 Git 项目 Reviewer 收到需求、follow-up、项目 + 全局记忆和项目根；提示词说明没有 commit 和 diff，Reviewer 读取当前项目文件和工作区内容，裁决记为工作区标识 `workspace`。提示词还要求凡是能直接用结果验证的需求都实际运行验证：编译并复现报告的 bug、执行命令或 API、渲染页面或 UI 并查看截图，不能只凭读代码通过；运行生成的文件放进 `./tmp` 或在提交裁决前清理（`src/review.js:70-103`）。helper 守卫在子代理创建前登记改动范围，创建后只允许写改工具写 Worktree 下 `./tmp` 的临时文件，并拒绝会改变分支或历史的 git 命令（`src/review.js:132`、`src/helper-guard.js:122-135`）。Git 项目审查结束复核 Worktree 的分支、干净工作区和 HEAD 未移动，未跟踪的 `./tmp` 临时文件不算脏（`src/review.js:181`、`src/review.js:48-58`）；非 Git 项目没有 HEAD 可复核。
 
-Reviewer 用 `submit_review` 记录裁决：内容「通过」是通过，其他内容记为审查意见。工具确认裁决存在、Reviewer 实际读过改动、Worker HEAD 未移动后，才写入 `review.head`、`review.reviewerSessionId`、`review.approved`（`src/review.js:162-177`、`src/review.js:193-195`）。
+Reviewer 用 `submit_review` 记录裁决：内容「通过」是通过，其他内容记为审查意见。工具确认裁决存在、Reviewer 实际读过改动、Worker HEAD 未移动后，才写入 `review.head`、`review.reviewerSessionId`、`review.approved`（`src/review.js:172-187`、`src/review.js:203-205`）。
 
 面板的 `review` 动作从活着的 Worker Session 对 `unreviewed` 的 HEAD 运行同一审查；通过后 Task 修正为 `awaiting-merge`，有意见则落到 `review-required`（`src/git-actions.js:451-472`）。
 

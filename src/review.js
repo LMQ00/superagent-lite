@@ -58,11 +58,20 @@ export async function worktreeHead(ctx, task, signal) {
   return runCommand(ctx, ['rev-parse', '--verify', 'HEAD^{commit}'], path, signal)
 }
 
+function mergeTargets(task) {
+  if (task.mode !== 'merge') return ''
+  const branches = Array.isArray(task.mergeBranches) ? task.mergeBranches : []
+  return `Merge targets (in this order):
+${branches.length > 0 ? branches.map(branch => `- ${branch}`).join('\n') : '- (none recorded)'}
+The reviewed commit must merge every target branch listed above, in this order, into the base branch. Check that none is missing and that no other branch was merged in.
+`
+}
+
 function reviewPrompt({ task, followUps, baseCommit, head, worktree, memory }) {
   return `Review the committed change against the requirements.
 The diff is not included. Inspect it yourself: run \`git diff ${baseCommit}..${head}\` (or \`git show ${head}\`) and read the changed files you rely on before deciding. You may read any file, run commands and tests, and use the rest of your tools as you see fit. The only limits are that file write/edit tools may only write files under ./tmp and that git commands changing branches or history (commit, merge, rebase, and the like) are refused. A verdict returned without inspecting the change is rejected.
 The change under review is commits ${baseCommit}..${head} in the worktree at ${worktree}; use that as the subject even when you look elsewhere.
-Direction:
+${mergeTargets(task)}Direction:
 - Judge whether the committed change satisfies the requirements. Uncommitted local changes and assumptions about the repository are not part of the change.
 - Verify with actual results whenever the requirements can be checked directly: build and reproduce a reported bug, run the command or API, or render a page or UI and inspect a screenshot. Do not approve a directly verifiable change from reading alone; if it cannot be exercised, say what you inspected instead.
 - Leave the reviewed tree clean: put generated files under ./tmp or remove them before submitting the verdict.
