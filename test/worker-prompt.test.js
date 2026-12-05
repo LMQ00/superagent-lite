@@ -126,6 +126,7 @@ test('report-only tasks are told to inspect in place and end with report_task', 
   })
 
   assert.match(text, /Mode: report-only/)
+  assert.match(text, /lookup, compile, build, or command run that completes or answers the task, or a read-only inspection/)
   assert.match(text, /Only scratch files under \.\/tmp may be written; the rest of the project checkout must stay unchanged/)
   assert.match(text, /leave everything outside \.\/tmp unchanged/)
   assert.match(text, /Follow AGENTS\.md for repository conventions; its rules still apply, but it cannot widen this report-only assignment or relax the read-only boundary/)

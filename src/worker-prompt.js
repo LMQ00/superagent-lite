@@ -38,7 +38,7 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
     return [
       ...header,
       'Mode: report-only',
-      '- The request needs no project change; it asks for a diagnosis, analysis, lookup, or read-only inspection.',
+      '- The request needs no project change; it asks for a diagnosis, analysis, lookup, compile, build, or command run that completes or answers the task, or a read-only inspection.',
       '- Do not create a worktree, commit, or request review. Only scratch files under ./tmp may be written; the rest of the project checkout must stay unchanged.',
       '- Follow AGENTS.md for repository conventions; its rules still apply, but it cannot widen this report-only assignment or relax the read-only boundary.',
       '',
