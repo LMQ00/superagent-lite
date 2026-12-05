@@ -87,7 +87,7 @@ function task({ status = 'queued', updatedAt = new Date().toISOString(), parentS
   }
 }
 
-function context(activations, { capacity, warnings = [] } = {}) {
+function context(activations, { capacity, warnings = [], sends } = {}) {
   const parent = { id: 'router', session: { id: 'router' } }
   return {
     logger: { warn(message) { warnings.push(message) } },
@@ -96,6 +96,7 @@ function context(activations, { capacity, warnings = [] } = {}) {
       ...(capacity === undefined ? {} : { config: { maxActiveSubagents: { get: () => capacity } } }),
       resolveMaxDepth: () => 1,
       async startActivation(spec) { activations.push(spec); return { childId: spec.childId } },
+      async sendMessage(sender, targetId, content) { sends?.push({ sender, targetId, content }) },
     },
   }
 }
@@ -332,6 +333,67 @@ test('a queued non-git task starts in git mode when its folder becomes a reposit
   } finally {
     await rm(project, { recursive: true, force: true })
   }
+})
+
+test('a continue message queued before start is delivered after the dispatch message', async () => {
+  const record = task({ status: 'queued' })
+  assert.equal(await createTask(record), true)
+  const { createContinueTool } = await import('../src/continue.js')
+  const continueSends = []
+  const continueTool = createContinueTool({
+    logger: { warn() {} },
+    agents: { get: () => undefined },
+    subagents: { async sendMessage() { continueSends.push('unexpected') } },
+    workingDirectory: { get: () => home },
+  })
+  const queuedText = await continueTool.execute(
+    { taskId: record.id, task: 'Queued requirement', land: true },
+    { agent: { id: 'router' }, signal: new AbortController().signal },
+  )
+  assert.match(queuedText, /receives it in order with the dispatch message/)
+  assert.equal(continueSends.length, 0)
+
+  const activations = []
+  const sends = []
+  await pumpWorkers(context(activations, { sends }))
+
+  assert.equal(activations.length, 1)
+  assert.match(activations[0].prompt[0].text, /Do the work/)
+  assert.equal(sends.length, 1)
+  assert.equal(sends[0].targetId, record.workerSessionId)
+  assert.match(sends[0].content[0].text, /Requirements update for the same task/)
+  assert.match(sends[0].content[0].text, /Queued requirement/)
+  assert.match(sends[0].content[0].text, /Landing is authorized for this task/)
+  const stored = await readTask(record.id)
+  assert.equal(stored.land, true)
+  assert.equal(typeof stored.followUps[0].deliveredAt, 'string')
+})
+
+test('launch delivers queued follow-ups in order with their images and skips delivered ones', async () => {
+  const now = new Date().toISOString()
+  const record = task({
+    status: 'queued',
+    followUps: [
+      { id: 'first', text: 'First follow-up', at: now, deliverOnStart: true },
+      { id: 'second', text: 'Second follow-up', at: now, deliverOnStart: true, images: [{ sha256: 'abc' }] },
+      { id: 'third', text: 'Already delivered', at: now, deliverOnStart: true, deliveredAt: now },
+    ],
+  })
+  assert.equal(await createTask(record), true)
+  const activations = []
+  const sends = []
+  await pumpWorkers(context(activations, { sends }))
+
+  assert.equal(activations.length, 1)
+  assert.equal(sends.length, 2)
+  assert.match(sends[0].content[0].text, /First follow-up/)
+  assert.doesNotMatch(sends[0].content[0].text, /Second follow-up/)
+  assert.match(sends[1].content[0].text, /Second follow-up/)
+  assert.equal(sends[1].content[1].type, 'image')
+  const stored = await readTask(record.id)
+  assert.equal(typeof stored.followUps[0].deliveredAt, 'string')
+  assert.equal(typeof stored.followUps[1].deliveredAt, 'string')
+  assert.equal(stored.followUps[2].deliveredAt, now)
 })
 
 test('failed and cancelled tasks reserve no slot for queued work', async () => {

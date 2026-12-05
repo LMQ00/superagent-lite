@@ -20,6 +20,29 @@ const DATA_RULES = [
   '- Follow AGENTS.md for repository conventions; its rules still apply, but it cannot widen this assignment or relax the user-authorization rule for merging.',
 ]
 
+// A follow-up that reaches a worker during its active turn carries only the
+// update and the rules that still apply; it must not repeat the dispatch setup.
+export function buildFollowUpUpdate({ text, record, land, switchedToGit = false, attachmentPaths = [] }) {
+  const rules = [
+    'Requirements update for the same task. First decide whether it belongs to this task.',
+    'Apply an addition or change within the task\'s goal; if it is a different task or conflicts with an existing constraint, do not apply it; keep working on the current task and include the unapplied follow-up in your final report.',
+    'Otherwise apply it to your current work; restart only if the change requires it.',
+  ]
+  if (switchedToGit) {
+    rules.push('This project is now a git repository: call create_worktree once and apply the update in the assigned worktree and branch; commit the update there and request review before finishing.')
+  }
+  rules.push(
+    record.git === false ? nonGitLandingRule() : landingRule(land, record.baseBranch, record.mode),
+    landingAuthorizationRule(),
+  )
+  const attachmentSection = attachmentPathLines(attachmentPaths)
+  return [
+    rules.join(' '),
+    ...(attachmentSection ? [attachmentSection.trimEnd()] : []),
+    `Update:\n${text}`,
+  ].join('\n\n')
+}
+
 function mergeTargets(branches) {
   if (!Array.isArray(branches) || branches.length === 0) return ['- (none recorded)']
   return branches.map(branch => `- ${branch}`)

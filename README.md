@@ -30,7 +30,7 @@ npm i @lmq00/superagent-lite
 
 在「Superagent 轻量版」会话里直接说清要改什么。router 用一句话回复是否已派工和下一步；实现细节留在 worker 的报告里，不刷在对话里。
 
-- 同一个未发布任务需要补充或修改时，继续在 router 会话里说；`continue_worker` 会把要求送给同一个 worker。任务 BLOCKED 后会恢复同一个 worker（即使它还没创建 worktree）；任务还在排队时，`continue_worker` 会明确要求稍后再试。
+- 同一个未发布任务需要补充或修改时，继续在 router 会话里说；`continue_worker` 会把要求送给同一个 worker。任务 BLOCKED 后会恢复同一个 worker（即使它还没创建 worktree）；任务还在排队时，`continue_worker` 也会把要求记录下来，Worker 启动时按顺序在 dispatch 消息之后送达。
 - 要让 router 停止某个任务正在执行的 worker，直接说停掉它；`stop_worker` 直接终止当前执行，任务记录保留为已取消，面板按失败显示，worker 分支和 worktree 不删除。
 - 查询、诊断、分析、查找、编译或构建可以直接问；router 用 report 模式派工（不改项目文件，只可写 `./tmp` 临时文件），worker 可以联网检索和读取网页做调研，任务结束后不留分支和提交。
 - 只读的诊断、分析、查找可以直接问；router 用 report 模式派工，worker 可以联网检索和读取网页做调研，任务结束后不留分支和提交。

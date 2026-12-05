@@ -9,10 +9,10 @@
 | Router persona | 路由范围、`project` 绝对路径与项目归属、客观回答、按方面决定（多个独立任务可在同一轮并行派发）、回复格式、合并授权边界与「合并默认派新 worker」、`continue_worker` 和 `stop_worker` 两个 worker 管理工具，以及用户输入附件自动转交的说明 | `cordis.patch.yml:21-51`，预设 `superagent-lite` 的 `persona.prefix` |
 | Worker persona | 一行身份和模型变量 | `cordis.patch.yml:94`，预设 `superagent-lite-worker` |
 | 捆绑组成 | worktree 服务、两个预设、工具行、compaction | `cordis.patch.yml:1-137` |
-| 路由工具文字 | `dispatch_worker`、`continue_worker`、`stop_worker` 和 `worker_status` 的描述和参数说明，包括 `mode` 的五种取值、只有需要改项目文件才用 change 而其余不改文件的查询/编译/命令任务走 report（可写 `./tmp`）、把输入拆成几个方面的需求、可直接回答时用 answer、change/report/merge 的 `project` 绝对路径、一次调用只路由一个任务（多个独立任务在同一轮各调用一次并并行启动 worker）、change/merge 的英文 `worktreeName`、merge 模式合并或逐个开 PR 以及省略 `branches` 时处理所有未合并 worker 分支的语义、remove 目标、显式 `land` 授权、用户输入附件由代码自动转交（Router 工具不再接收 `images`），以及按排队、运行、已交付、已取消和失败查询任务；`continue_worker` 和 `stop_worker` 写明是已有 worker 的管理工具，`continue_worker` 的排队「稍后再试」结果也在工具文字之外由代码返回 | `src/dispatch.js:287-445`、`src/continue.js:241-329`、`src/worker-stop.js:34-68`、`src/worker-status.js` |
+| 路由工具文字 | `dispatch_worker`、`continue_worker`、`stop_worker` 和 `worker_status` 的描述和参数说明，包括 `mode` 的五种取值、只有需要改项目文件才用 change 而其余不改文件的查询/编译/命令任务走 report（可写 `./tmp`）、把输入拆成几个方面的需求、可直接回答时用 answer、change/report/merge 的 `project` 绝对路径、一次调用只路由一个任务（多个独立任务在同一轮各调用一次并并行启动 worker）、change/merge 的英文 `worktreeName`、merge 模式合并或逐个开 PR 以及省略 `branches` 时处理所有未合并 worker 分支的语义、remove 目标、显式 `land` 授权、用户输入附件由代码自动转交（Router 工具不再接收 `images`），以及按排队、运行、已交付、已取消和失败查询任务；`continue_worker` 和 `stop_worker` 写明是已有 worker 的管理工具，`continue_worker` 在排队时记录待启动 follow-up、Worker 启动后按顺序在 dispatch 消息之后送达的结果也在工具文字之外由代码返回 | `src/dispatch.js:287-445`、`src/continue.js:321-427`、`src/worker-stop.js:34-68`、`src/worker-status.js` |
 | Router 每轮路由提醒 | 每个请求注入的路由决定提醒；每轮首次装配时写入本轮时间标记，使运行时上下文快照每轮重新记录、在 GUI 中每轮可见；写明把输入解析成几个方面的需求、每个新方面单独派 worker、多个独立任务在同一轮并行派发、与正在工作的 worker 重合或属于补充时用 `continue_worker`、不改项目文件的查询/编译/命令任务走 report、只有改项目文件才用 change、可直接回答时用 `answer`，以及给 worker 的任务文字要改正语病和没逻辑的表述、通顺有逻辑且保留原意、不增加修饰和用户未提到的功能 | `src/router-prompt.js:1-44`、`router.js:18` |
-| Worker 任务消息 | 头部、需求、change/report/merge 模式（report 段也要求按仓库 `AGENTS.md` 的约定执行，但不扩大只读授权，并写明只允许写 `./tmp`）、`land` 条件规则、非 Git 项目的直接修改规则、change 模式先查知识库的要求、自动附加的附件路径段，以及 `Before` / `During` / `After` / `Reporting` 段 | `src/worker-prompt.js:1-161` |
-| 恢复消息 | 任务标识（Task ID、分支、Worktree、base）、不可变规则、标明为唯一权威指令的 `Follow-up`，以及条件式 `land` 规则；change 续派发先要求查询知识库，非 Git 项目改为项目目录和直接修改规则，report 任务改为只读检查、只允许在 `./tmp` 下写临时文件、联网检索和 `report_task` 规则；当前用户输入的附件自动附加并记录在该条 follow-up；仅检测到上下文压缩时回放需求 | `src/continue.js:84-188` |
+| Worker 任务消息 | 头部、需求、change/report/merge 模式（report 段也要求按仓库 `AGENTS.md` 的约定执行，但不扩大只读授权，并写明只允许写 `./tmp`）、`land` 条件规则、非 Git 项目的直接修改规则、change 模式先查知识库的要求、自动附加的附件路径段，以及 `Before` / `During` / `After` / `Reporting` 段 | `src/worker-prompt.js:1-184` |
+| 恢复消息 | 任务标识（Task ID、分支、Worktree、base）、不可变规则、标明为唯一权威指令的 `Follow-up`，以及条件式 `land` 规则；change 续派发先要求查询知识库，非 Git 项目改为项目目录和直接修改规则，report 任务改为只读检查、只允许在 `./tmp` 下写临时文件、联网检索和 `report_task` 规则；当前用户输入的附件自动附加并记录在该条 follow-up；仅检测到上下文压缩时回放需求 | `src/continue.js:157-261` |
 | 审查提示词、裁决工具与限制 | Git 项目审查指令（base..head、diff 自分、merge 任务的目标分支名与合并顺序）、非 Git 项目工作区审查指令、审查请求自动附带的 Task 附件和 worker 额外 `images`，能直接验证时实际运行并检查结果（复现 bug、执行命令或 API、渲染页面截图），`submit_review` 裁决工具（内容「通过」即通过）、JSON 负载，以及写改工具只允许写 `./tmp`、按子命令和参数禁止创建或改变分支、引用与历史的 git 命令 | `src/review.js:19-41`、`src/review.js:71-103`、`src/helper-guard.js:122-135`、`src/review-scope.js:1-451` |
 | 报告与路由消息 | 工具描述、`images` 参数和长度限制 | `src/report-tool.js:11-21`、`src/message-router.js:7-17` |
 
@@ -51,6 +51,10 @@
 ## 附件与文件路径
 
 Host 的消息内容支持图片块 `{ type: 'image', attachment }` 和文件块 `{ type: 'file', attachment }`。插件从 Router 当前回合的用户消息自动提取附件，Router 的工具参数不再接收 `images`：
+
+| 链路 | 工具参数 | 消息构造 | 模型要求 |
+| --- | --- | --- | --- |
+| router → worker 首次派发、续派发或追加合并 | 无 `images` 参数；用户输入附件由代码自动提取 | 附件引用写入 Task 的 `attachmentPaths`、`files`、`images`，随首条消息、续派发消息和追加合并消息发送（`src/input-attachments.js:108-205`、`src/dispatch.js:373-388`、`src/continue.js:351-362`、`src/launch-queue.js:158-171`） | worker 模型声明图片输入；路径文本不需要 |
 
 | worker → router 报告 | `message_router.images` | 追加到报告文本之后（`src/message-router.js:23-24`） | router 模型声明图片输入 |
 | worker → router report 结论 | `report_task.images` | 追加到报告文本之后（`src/report-tool.js:38-39`） | router 模型声明图片输入 |
@@ -119,7 +123,7 @@ Host 拼装系统提示，再在模型调用前附上运行时上下文。插件
 
 6. 会话消息：`buildWorkerPrompt` 生成的任务消息、`continue_worker` 的更新或恢复消息、`message_router` 的报告、reviewer 的审查请求、memory 的蒸馏请求、派发守卫的提醒、任务停止/排队开始的 `worker-status` 后台通知。任务消息和续派消息会附带代码从用户输入提取的文件路径与附件块，审查请求自动带上 Task 记录的附件；报告和审查请求仍可通过 `images` 附加 worker 自己生成的本地截图。
 
-两个预设都挂载 `@deepseek-ai/dsh-agent-instructions`，因此 Router 和 Worker 都读取 `AGENTS.md`。对 Router 来说它是仓库约定，不是任务；注入的指令本身不能授权推送或合并。Worker 任务消息（包括 report 只读任务）明确要求按这些约定执行，但约定不能扩大任务授权，也不能放宽 report 的只读边界（`cordis.patch.yml:25-26`、`cordis.patch.yml:51-54`、`cordis.patch.yml:94-97`、`cordis.patch.yml:82-88`、`src/worker-prompt.js:19-22`、`src/worker-prompt.js:41-67`）。
+两个预设都挂载 `@deepseek-ai/dsh-agent-instructions`，因此 Router 和 Worker 都读取 `AGENTS.md`。对 Router 来说它是仓库约定，不是任务；注入的指令本身不能授权推送或合并。Worker 任务消息（包括 report 只读任务）明确要求按这些约定执行，但约定不能扩大任务授权，也不能放宽 report 的只读边界（`cordis.patch.yml:25-26`、`cordis.patch.yml:51-54`、`cordis.patch.yml:94-97`、`cordis.patch.yml:82-88`、`src/worker-prompt.js:19-45`、`src/worker-prompt.js:63-88`）。
 
 ## 优先级
 
