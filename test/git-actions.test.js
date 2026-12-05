@@ -688,6 +688,27 @@ test('deleting a branch whose worktree has uncommitted changes is refused', asyn
   assert.ok((await git(['rev-parse', '--verify', 'refs/heads/sl-feature'], facts.repo)).length > 0)
 })
 
+test('a worktree left in a conflicted merge is refused until the merge is aborted', async () => {
+  const facts = await setupRepo()
+  await writeFile(join(facts.repo, 'notes.txt'), 'main change\n')
+  await git(['commit', '-am', 'change main'], facts.repo)
+  await assert.rejects(git(['merge', 'main'], facts.worktree))
+  const store = taskStore([recordFor(facts)])
+  const record = await store.readTask(taskId)
+  await assert.rejects(
+    deleteWorkerBranch(context(), record, signal, store.updateTask),
+    /worktree has uncommitted changes/,
+  )
+  assert.equal((await store.readTask(taskId)).worktree.branch, 'sl-feature')
+  await git(['merge', '--abort'], facts.worktree)
+  const removed = await deleteWorkerBranch(context(), record, signal, store.updateTask)
+  assert.deepEqual(removed, { branch: 'sl-feature', deleted: true })
+  const stored = await store.readTask(taskId)
+  assert.equal(stored.worktree, undefined)
+  assert.equal(stored.branchDeletedAt.length > 0, true)
+  await assert.rejects(git(['rev-parse', '--verify', 'refs/heads/sl-feature'], facts.repo))
+})
+
 test('deleting a branch checked out by another worktree is refused', async () => {
   const facts = await setupRepo()
   const other = join(facts.root, 'other-holder')

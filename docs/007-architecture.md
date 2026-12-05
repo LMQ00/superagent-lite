@@ -4,33 +4,36 @@
 
 ## 核心流程
 
-Host 插件 `index.js` 管理 Worker 生命周期、记忆注入和面板路由；Router 插件 `router.js` 注册派发工具、worker 管理工具（`continue_worker`、`stop_worker`）、状态查询工具、全局记忆上下文和每轮路由提醒。merge 任务的目标分支合入由 `src/merge-tool.js` 执行，最终合并或按分支逐个开 PR 由 `src/delivery-runner.js` 在审查通过且 worker 结束后调用 `src/merge.js` / `src/pull-request.js` 执行；merge worker 的 shell 落地命令一律拒绝。用户明确要求的 `mode=remove` 由 `src/dispatch.js` 在 router 调用里直接走 `src/merge.js` 的删除函数，不经过 Worker。两个入口都通过 `ctx` 使用 DSH 服务，源文件不 import DSH 包（`index.js:1-417`、`router.js:1-19`）。
+Host 插件 `index.js` 管理 Worker 生命周期、记忆注入和面板路由；Router 插件 `router.js` 注册派发工具、worker 管理工具（`continue_worker`、`stop_worker`）、状态查询工具、全局记忆上下文和每轮路由提醒。merge 任务的目标分支由 Worker 调用 `src/merge-tool.js` 的 `merge_branch` 合入自己的 Worktree 分支并记录交付意图；worker 结束且审查通过后，`index.js` 的 `subagent/end` 经 `src/delivery-runner.js` 执行最终合并或按分支逐个开 PR，分别调用 `src/merge.js` / `src/pull-request.js`；merge worker 的 shell 落地命令一律拒绝。用户明确要求的 `mode=remove` 由 `src/dispatch.js` 在 router 调用里直接走 `src/merge.js` 的删除函数，不经过 Worker。面板的 `merge`、`publish`、`review`、`delete-branch` 动作由 `src/board.js` 交给 `src/git-actions.js` 执行。两个入口都通过 `ctx` 使用 DSH 服务，源文件不 import DSH 包（`index.js:1-417`、`router.js:1-19`）。
 
 ```mermaid
 flowchart TB
   U[用户输入] --> R[Router Session]
-  R -->|dispatch_worker / continue_worker| D[src/dispatch.js / src/continue.js]
-  R -->|stop_worker| S[src/worker-stop.js]
-  R -->|dispatch_worker mode=remove| X[src/merge.js 删除 worker 分支和 Worktree]
-  D --> T[(Task 记录)]
-  D --> W[Worker Session]
+  R -->|dispatch_worker / continue_worker| DSP[src/dispatch.js / src/continue.js]
+  R -->|stop_worker| STP[src/worker-stop.js]
+  R -->|dispatch_worker mode=remove| RMV[src/merge.js 删除 worker 分支和 Worktree]
+  DSP --> TR[(Task 记录)]
+  DSP --> W[Worker Session]
   W --> WT[Worktree]
   W -->|review_worker_commit| RV[src/review.js]
   RV --> HR[独立 Reviewer]
   HR -->|submit_review| RV
   W -->|message_router| R
-  T --> G[src/git-actions.js]
-  G --> M[src/merge.js]
-  G --> T[src/merge-tool.js]
-  G --> D[src/delivery-runner.js]
-  D --> P[src/pull-request.js]
-  G --> GH[src/github.js]
-  G --> RV
-  M --> P[Project checkout]
-  GH --> PR[Pull request]
-  T --> B[src/board.js]
+  W -->|merge_branch| MT[src/merge-tool.js]
+  W -->|subagent:end 交付意图| DR[src/delivery-runner.js]
+  DR --> M[src/merge.js]
+  DR --> PRQ[src/pull-request.js]
+  TR --> GA[src/git-actions.js]
+  TR --> B[src/board.js]
   B --> C[client.js 面板]
   C -->|merge、publish、review、delete-branch、delete-task| B
+  B -->|merge、publish、review、delete-branch| GA
+  GA --> M
+  GA --> GH[src/github.js]
+  GA --> RV
+  M --> CO[(Project checkout)]
+  GH --> PR[Pull request]
+  PRQ --> PR
   R --> TG[src/turn-guard.js]
   R --> RP[src/router-prompt.js]
   W -->|最终报告| ME[src/memory.js]
