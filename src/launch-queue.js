@@ -1,5 +1,6 @@
 import { dataRoot, listTasks, readTask, updateTask } from './task-store.js'
 import { buildWorkerPrompt } from './worker-prompt.js'
+import { deliverQueuedFollowUps } from './continue.js'
 import { forgetLanding } from './landing.js'
 import { adoptGitTask } from './git-mode.js'
 import { notifyWorkerStatus } from './worker-status.js'
@@ -179,6 +180,13 @@ async function launch(ctx, task) {
     if (!settled || settled.status === 'cancelled') {
       interruptWorker(ctx, task.workerSessionId)
       return true
+    }
+    // Continue messages that arrived while the task waited are delivered after
+    // the dispatch message, in the order the router wrote them.
+    try {
+      await deliverQueuedFollowUps(ctx, task, parent, lifetime())
+    } catch (error) {
+      ctx.logger?.warn(`superagent-lite queued follow-up delivery: ${error instanceof Error ? error.message : String(error)}`)
     }
     notifyWorkerStatus(ctx, task, 'starting')
     return true

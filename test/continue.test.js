@@ -401,7 +401,7 @@ test('a BLOCKED report task resumes with read-only report instructions', async (
   assert.equal((await readTask(id)).status, 'resuming')
 })
 
-test('continue_worker tells the router to retry a queued or starting task', async () => {
+test('continue_worker records a queued or starting follow-up for delivery when the worker starts', async () => {
   const { createContinueTool } = await import('../src/continue.js')
   const { readTask } = await import('../src/task-store.js')
   for (const [index, status] of ['queued', 'starting'].entries()) {
@@ -410,15 +410,35 @@ test('continue_worker tells the router to retry a queued or starting task', asyn
     const sends = []
     const tool = createContinueTool(context(sends))
     const text = await tool.execute({ taskId: id, task: 'New requirement', land: true }, { agent: { id: 'router' }, signal: new AbortController().signal })
-    assert.match(text, new RegExp(`is still ${status}`))
-    assert.match(text, /its worker has not started, so the follow-up was not delivered/)
-    assert.match(text, /Retry continue_worker after it starts/)
+    assert.match(text, new RegExp(`Follow-up recorded for ${status} task`))
+    assert.match(text, /receives it in order with the dispatch message once it starts/)
     assert.equal(sends.length, 0)
     const task = await readTask(id)
     assert.equal(task.status, status)
-    assert.equal(task.land, undefined)
-    assert.deepEqual(task.followUps ?? [], [])
+    assert.equal(task.land, true)
+    assert.equal(task.landAuthorizedVia, 'continue')
+    assert.equal(task.followUps.length, 1)
+    assert.equal(task.followUps[0].text, 'New requirement')
+    assert.equal(task.followUps[0].deliverOnStart, true)
   }
+})
+
+test('continue_worker delivers a queued follow-up once a worker agent is already loaded', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const { readTask } = await import('../src/task-store.js')
+  const id = '7777777777777772'
+  await taskFixture(id, 'starting')
+  const sends = []
+  const tool = createContinueTool(context(sends, 'idle'))
+  const text = await tool.execute({ taskId: id, task: 'New requirement' }, { agent: { id: 'router' }, signal: new AbortController().signal })
+  assert.match(text, /Follow-up delivered to worker worker/)
+  assert.equal(sends.length, 1)
+  assert.match(sends[0].text, /Requirements update for the same task/)
+  assert.match(sends[0].text, /New requirement/)
+  const task = await readTask(id)
+  assert.equal(task.status, 'starting')
+  assert.equal(task.followUps.length, 1)
+  assert.equal(typeof task.followUps[0].deliveredAt, 'string')
 })
 
 test('continue_worker retries a task stuck in resuming instead of refusing it', async () => {
