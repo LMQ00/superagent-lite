@@ -33,7 +33,6 @@ npm i @lmq00/superagent-lite
 - 同一个未发布任务需要补充或修改时，继续在 router 会话里说；`continue_worker` 会把要求送给同一个 worker。任务 BLOCKED 后会恢复同一个 worker（即使它还没创建 worktree）；任务还在排队时，`continue_worker` 也会把要求记录下来，Worker 启动时按顺序在 dispatch 消息之后送达。
 - 要让 router 停止某个任务正在执行的 worker，直接说停掉它；`stop_worker` 直接终止当前执行，任务记录保留为已取消，面板按失败显示，worker 分支和 worktree 不删除。
 - 查询、诊断、分析、查找、编译或构建可以直接问；router 用 report 模式派工（不改项目文件，只可写 `./tmp` 临时文件），worker 可以联网检索和读取网页做调研，任务结束后不留分支和提交。
-- 只读的诊断、分析、查找可以直接问；router 用 report 模式派工，worker 可以联网检索和读取网页做调研，任务结束后不留分支和提交。
 - 用户输入里的文件和图片由代码自动转交：用户直接发送的本地文件路径，以及粘贴进 DSH 输入框的图片或上传的文件，插件从 Router 当前回合的用户消息里提取，解析成本地绝对路径和 Host 附件块后发给 worker，并记入 Task 的 `images`、`files`、`attachmentPaths`；审查请求自动带上这些附件，不需要 Router 手动传。Router 工具不再有 `images` 参数；worker 仍可在 `message_router`、`report_task`、`review_worker_commit` 的 `images` 里传本地截图。图片块要求接收方模型声明支持图片输入，路径文本没有这个限制。
 - 在非 Git 目录里也可以直接说清要改什么：派发、执行、审查和记忆走与 Git 项目相同的状态机，只是不建分支、Worktree 和提交；审查通过后任务直接完成。合并、发送 PR 和 `land` 授权需要 Git 仓库。目录后来变成 Git 仓库（`git init` 并提交）后，已有任务在下次继续/恢复或排队启动时自动改用 Worktree 流程。
 - 换一个业务目标就是新任务，router 会派新的 worker，即使和正在跑的任务改同一批文件；同一轮里有多个新任务时，各任务各一次 `dispatch_worker` 调用并行派发。合并和发 PR 请求也是新任务：即使点名了已有任务，router 也走 `dispatch_worker` 的 `mode=merge`，不续派该任务原来的 worker；已经有 merge worker 在跑时，新请求追加给它，不另起一个。用户只说合并或发 PR 而没有点名分支时不要传 `branches`，插件会处理项目里所有未合并的 worker 分支；发 PR 时一个分支一个 PR，不合并成一个分支。要清理已合并或放弃的 worker 分支时，直接让 router 走 `dispatch_worker` 的 `mode=remove`，用分支名或任务 ID 指定目标；删除前的安全边界和面板「删除分支」一致。
