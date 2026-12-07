@@ -91,7 +91,7 @@ Router 的状态查询与通知模块。`createWorkerStatusTool` 提供 `worker_
 
 ### `src/worker-prompt.js`
 
-生成 change 和 report 两种任务消息。它统一 `Project`、`Base branch`、`Task`、`Requirements`、模式段和 `Before` / `During` / `After` / `Reporting` 段；非 Git 项目把头部写成无基础分支，并把 change 段换成直接在工作区修改、不建 Worktree/不提交、调用工作区审查；Git 和非 Git 的 change 段都先要求用 `knowledge_query` 查知识库；report 段也要求按仓库 `AGENTS.md` 的约定执行，但不扩大只读任务的授权，并写明只允许在 `./tmp` 下写临时文件；用户输入附件的本地路径写在需求段之后，续派消息由 `buildFollowUpUpdate` 生成并同样带附件路径；报告、结论和审查请求如何附带 worker 自己的 `images` 也写在这些段落里（`src/worker-prompt.js:51-184`、`src/worker-prompt.js:25-44`）。
+生成 change 和 report 两种任务消息。它统一 `Project`、`Base branch`、`Task`、`Requirements`、模式段和 `Before` / `During` / `After` / `Reporting` 段；非 Git 项目把头部写成无基础分支，并把 change 段换成直接在工作区修改、不建 Worktree/不提交、调用工作区审查；Git 和非 Git 的 change 段都先要求用 `knowledge_query` 查知识库；Git change 段还写明用户需要 CI/CD 时把 reviewed commit 推送到远端指派分支来触发，前提是 `land` 授权；report 段也要求按仓库 `AGENTS.md` 的约定执行，但不扩大只读任务的授权，并写明只允许在 `./tmp` 下写临时文件；用户输入附件的本地路径写在需求段之后，续派消息由 `buildFollowUpUpdate` 生成并同样带附件路径；报告、结论和审查请求如何附带 worker 自己的 `images` 也写在这些段落里（`src/worker-prompt.js:51-185`、`src/worker-prompt.js:25-44`）。
 
 ### `src/turn-guard.js`
 

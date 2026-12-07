@@ -178,6 +178,7 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
     '- Assess each finding. Fix real defects; commit and request review after each new commit until it approves or you are genuinely blocked.',
     '- If review still blocks on a finding you decline, say why and report INCOMPLETE instead of repeating the same review.',
     `- ${landingRule(land, baseBranch)}`,
+    '- When the requirements need CI/CD, pushing the reviewed commit on the assigned branch to the remote triggers it; push only when the landing rule above authorizes it.',
     '',
     ...REPORTING,
   ].join('\n')
