@@ -59,20 +59,31 @@ export async function worktreeHead(ctx, task, signal) {
   return runCommand(ctx, ['rev-parse', '--verify', 'HEAD^{commit}'], path, signal)
 }
 
-function mergeTargets(task) {
+function deliveryTargets(task) {
   if (task.mode !== 'merge') return ''
-  const branches = Array.isArray(task.mergeBranches) ? task.mergeBranches : []
-  return `Merge targets (in this order):
-${branches.length > 0 ? branches.map(branch => `- ${branch}`).join('\n') : '- (none recorded)'}
+  const merges = Array.isArray(task.mergeBranches) ? task.mergeBranches : []
+  const reverts = Array.isArray(task.revertBranches) ? task.revertBranches : []
+  const blocks = []
+  if (merges.length > 0 || reverts.length === 0) {
+    blocks.push(`Merge targets (in this order):
+${merges.length > 0 ? merges.map(branch => `- ${branch}`).join('\n') : '- (none recorded)'}
 The reviewed commit must merge every target branch listed above, in this order, into the base branch. Check that none is missing and that no other branch was merged in.
-`
+`)
+  }
+  if (reverts.length > 0) {
+    blocks.push(`Revert targets (in this order):
+${reverts.map(branch => `- ${branch}`).join('\n')}
+The reviewed commit must undo the merge of every target branch listed above, in this order, without removing unrelated changes. Check that each recorded branch is reverted, that no other branch was reverted, and that conflicts were resolved correctly.
+`)
+  }
+  return blocks.join('')
 }
 
 function reviewPrompt({ task, followUps, baseCommit, head, worktree, memory, attachmentPaths = [] }) {
   return `Review the committed change against the requirements.
 The diff is not included. Inspect it yourself: run \`git diff ${baseCommit}..${head}\` (or \`git show ${head}\`) and read the changed files you rely on before deciding. You may read any file, run commands and tests, and use the rest of your tools as you see fit. The only limits are that file write/edit tools may only write files under ./tmp and that git commands that create or change branches, refs, history, or the index (commit, merge, rebase, \`git branch <name>\`, and the like) are refused; read-only git commands such as \`git diff\`, \`git log\`, \`git branch --list\`, and \`git tag -l\` pass. A verdict returned without inspecting the change is rejected.
 The change under review is commits ${baseCommit}..${head} in the worktree at ${worktree}; use that as the subject even when you look elsewhere.
-${mergeTargets(task)}Direction:
+${deliveryTargets(task)}Direction:
 - Judge whether the committed change satisfies the requirements. Uncommitted local changes and assumptions about the repository are not part of the change.
 - Verify with actual results whenever the requirements can be checked directly: build and reproduce a reported bug, run the command or API, or render a page or UI and inspect a screenshot. Do not approve a directly verifiable change from reading alone; if it cannot be exercised, say what you inspected instead.
 - Leave the reviewed tree clean: put generated files under ./tmp or remove them before submitting the verdict.

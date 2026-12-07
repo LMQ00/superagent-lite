@@ -84,6 +84,14 @@ test('merge dispatches require land, make targets optional, and keep branches in
     branches: ['sl-one', 'a4939a132f499bb4', 'sl-one'],
   }).branches, ['sl-one', 'a4939a132f499bb4'])
   assert.throws(() => validateDispatchArguments({ ...args, mode: 'change', branches: ['sl-one'] }), /only accepted for merge and remove/)
+  assert.equal(validateDispatchArguments(args).operation, 'merge')
+  assert.equal(validateDispatchArguments({ ...args, operation: 'merge' }).operation, 'merge')
+  assert.deepEqual(validateDispatchArguments({ ...args, operation: 'revert', branches: ['sl-one'] }).branches, ['sl-one'])
+  assert.equal(validateDispatchArguments({ ...args, operation: 'revert', branches: ['sl-one'] }).operation, 'revert')
+  assert.throws(() => validateDispatchArguments({ ...args, operation: 'revert' }), /operation=revert requires branches/)
+  assert.throws(() => validateDispatchArguments({ ...args, operation: 'reset', branches: ['sl-one'] }), /operation must be merge or revert/)
+  assert.throws(() => validateDispatchArguments({ ...args, operation: 'revert', branches: ['bad branch'] }), /revert target/)
+  assert.throws(() => validateDispatchArguments({ ...args, mode: 'change', operation: 'merge' }), /operation is only accepted for merge tasks/)
 })
 
 test('mode=remove needs only branches and accepts an optional absolute project', () => {

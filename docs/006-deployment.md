@@ -202,7 +202,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 5. 重载或重启 DSH Web；如果升级同时重装了 DSH，启动日志出现 `superagent-lite host patch: applied ...; restart DSH to load it` 时再重启一次，让 Host 导入补好的 subagent bundle。这条日志只属于 npm 安装；桌面版和只读安装不会写补丁，而是在「项目任务」面板显示只读提示。
 6. 打开「项目任务」，确认已有 Task 和分支仍在列表里。
 
-升级不改写 Task 或记忆文件，它们留在 `~/.dsh/superagent-lite/`；全局和项目 skill 也保留在各自的 skill 目录，旧的固定名字在下次 memory 写入时补上 `author: memory`。重启时仍在运行的 Worker 可能显示「未确认」；Worker Session 可用时可以用 `continue_worker` 继续，否则需要重新派发。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动时扫描一次，之后派发、Worker 结束、停止任务或保存设置触发的启动队列也会扫描：读 Review 记录、worker 分支和 Worktree HEAD，Review 通过且 HEAD 与 `review.head` 一致时落为 `awaiting-merge`，否则落为 `failed`，回收在 Task 锁内复核，不碰真正在跑的会话（`src/board.js:129-146`、`src/launch-queue.js:56-122`、`src/launch-queue.js:221-243`、`index.js:391-394`）。
+升级不改写 Task 或记忆文件，它们留在 `~/.dsh/superagent-lite/`；全局和项目 skill 也保留在各自的 skill 目录，旧的固定名字在下次 memory 写入时补上 `author: memory`。重启时仍在运行的 Worker 可能显示「未确认」；Worker Session 可用时可以用 `continue_worker` 继续，否则需要重新派发。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动时扫描一次，之后派发、Worker 结束、停止任务或保存设置触发的启动队列也会扫描：读 Review 记录、worker 分支和 Worktree HEAD，Review 通过且 HEAD 与 `review.head` 一致时落为 `awaiting-merge`，否则落为 `failed`，回收在 Task 锁内复核，不碰真正在跑的会话（`src/board.js:129-146`、`src/launch-queue.js:56-122`、`src/launch-queue.js:222-244`、`index.js:394-397`）。
 
 回滚：停用 bundle，检出上一个 commit，必要时恢复备份，再重载 DSH Web。
 
@@ -273,13 +273,17 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | `The worktree recorded for task <id> is gone; dispatch new work instead of resuming it` | Task 记录的 Worktree 目录已不存在；重新派发，不要再恢复旧路径 |
 | `Task <id> is <status> and can no longer be resumed; dispatch new work instead` | Task 处于 `awaiting-ci`、`publishing`、`merging`、`delivery-blocked` 等已进入交付或交付失败的状态，不再是可续派的未发布工作；等它结束或重新派发 |
 | `Merging is performed by a newly dispatched merge worker; this task may only push or open a pull request.` | change worker 的 `land` 只授权推送/PR；合并请求要由 router 派发 `mode=merge` 的 merge worker |
-| `merge tasks require land=true` | `mode=merge` 必须携带用户本轮对合并的明确授权；不能用缺省 `land` 启动 merge worker |
+| `merge tasks require land=true` | `mode=merge` 必须携带用户本轮对合并或回退的明确授权；不能用缺省 `land` 启动 merge worker |
 | `The base branch cannot be a merge target` | `branches` 里包含 base branch；改成待合并的 worker 分支或任务 ID |
 | `Merge only a branch recorded in this task's merge targets` | merge worker 只能合并任务记录里的目标；用户点名目标时由 Router 写进 `branches`，没有点名时默认使用所有未合并的 worker 分支 |
+| `Revert only a branch recorded in this task's revert targets` | `operation=revert` 的 worker 只能回退 `revertBranches` 里的分支；由 Router 在 `branches` 中给出 |
+| `The revert target branch "<name>" is not merged into the base branch; only a branch merged with a merge commit can be reverted` | 回退只能撤销已合入 base 且带 merge commit 的分支；先确认该分支已经合并，fast-forward 合入的分支没有 merge commit 可回退 |
+| `The revert target branch "<name>" is not merged into the running merge worker's base commit <hash>; ... The branch was merged after this worker started; wait for it to finish and dispatch the revert as a new merge task` | 该分支在运行中的 merge worker 启动之后才合入 base，不在它的分支历史里；等它结束再作为新 merge 任务回退，或停止后重新派发 |
 | `This merge task records delivery with request_merge or request_pull_request; ...` | merge worker 的 shell 落地一律拒绝；用 `request_merge` 或 `request_pull_request` 记录意图，由插件在审查通过后执行 |
 | `This task records a pull request; do not merge the target branches into one branch` | PR 任务不能合并目标分支；一个 PR 只对应一个分支，多个分支要逐个开 PR |
 | `The target branch <branch> has no approved review; open a pull request only after its review passes` | PR 投递前目标分支必须已有通过的审查且 HEAD 等于 reviewed HEAD；先审查该分支 |
 | `There are no unmerged worker branches to merge in this project` | 用户只说合并但项目里没有未合并的 worker 分支；点名要处理的分支或先交付 worker 分支 |
+| `There are no merged branches to revert in this project` | `operation=revert` 但 `branches` 解析后为空；回退必须点名已合入 base 的分支或 Task ID |
 | `Only a task that finished its worker turn can be delivered` | Task 处于 `resuming`、`running`、`publishing`、`merging`、`failed`、`delivery-blocked` 等非交付状态；等 Worker 回合结束或刷新面板后重试 |
 | `The task left its deliverable state during preparation` | 交付准备期间 Task 被续派发或状态变化；重新确认后重试，本次没有执行写操作 |
 | `The review changed during delivery` | 准备期间 Review 被替换或 HEAD 移动；重新审查当前 HEAD |

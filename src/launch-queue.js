@@ -166,6 +166,7 @@ async function launch(ctx, task) {
           mode: task.mode,
           land: task.land === true,
           branches: task.mergeBranches ?? [],
+          revertBranches: task.revertBranches ?? [],
           attachments: task.attachmentPaths ?? [],
         }),
       }, ...fileBlocksFromReferences(task.files), ...imageBlocksFromReferences(task.images)],
