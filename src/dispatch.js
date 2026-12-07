@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { createTask, listTasks, readTask, linkWorkerSession, updateTask } from './task-store.js'
 import { initLanding, forgetLanding, landingAuthorizationRule, landingRule } from './landing.js'
 import { enqueueWorker } from './launch-queue.js'
-import { deleteWorkerBranch, deleteWorkerBranchOnly, deleteWorkerWorktreeAndBranch, parseWorktrees } from './merge.js'
+import { deleteWorkerBranch, deleteWorkerBranchOnly, deleteWorkerWorktreeAndBranch, parseWorktrees, tipMergedInto } from './merge.js'
 import { runCommand } from './process.js'
 import { validateDispatchArguments } from './validation.js'
 import { attachmentPathLines, collectUserAttachments } from './input-attachments.js'
@@ -159,8 +159,8 @@ async function unmergedWorkerBranches(ctx, projectRoot, baseBranch, signal) {
     const tip = await runCommand(ctx, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`], projectRoot, signal)
       .catch(() => undefined)
     if (!tip) continue
-    const merged = await runCommand(ctx, ['merge-base', '--is-ancestor', tip, baseTip], projectRoot, signal)
-      .then(() => true, () => false)
+    // worker_status uses the same ancestor check for its project inventory.
+    const merged = await tipMergedInto(ctx, projectRoot, tip, baseTip, signal)
     if (!merged) branches.push(branch)
   }
   return branches

@@ -287,3 +287,12 @@ export async function deleteWorkerBranchOnly(ctx, { projectRoot, branch, task },
     return { branch, deleted: true }
   })
 }
+
+// Read-only ancestor check shared by the dispatch and status inventories: a
+// worker tip already contained in the base tip needs no merge.
+export async function tipMergedInto(ctx, projectRoot, tip, baseTip, signal) {
+  if (!tip || !baseTip) return false
+  if (tip === baseTip) return true
+  return runCommand(ctx, ['merge-base', '--is-ancestor', tip, baseTip], projectRoot, signal)
+    .then(() => true, () => false)
+}

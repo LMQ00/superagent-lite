@@ -125,6 +125,12 @@ test('the router persona names all five modes, splits tasks, and defaults merges
 test('worker_status names every router-visible task state and one optional task', () => {
   assert.equal(status.name, 'worker_status')
   assert.match(status.description, /queued, running, delivered, cancelled, and failed/)
+  assert.match(status.description, /groups .* by project/)
+  assert.match(status.description, /worker branches and worktrees/)
+  assert.match(status.description, /branch tip/)
+  assert.match(status.description, /worktree path/)
+  assert.match(status.description, /merged into the base branch/)
+  assert.match(status.description, /worktree is clean/)
   assert.match(status.description, /pass taskId to inspect one task/)
   assert.match(status.description, /status question instead of dispatching/)
   assert.match(status.description, /background worker-status notices/)
@@ -137,6 +143,10 @@ test('the router persona routes status questions to worker_status and treats not
   const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
   assert.match(persona, /worker_status answers an input that only asks about worker or task state/)
   assert.match(persona, /Call worker_status when the input asks whether a task is queued, running, delivered, or cancelled/)
+  assert.match(persona, /or asks which worker branches and worktrees a project has/)
+  assert.match(persona, /reports this router's tasks grouped by project/)
+  assert.match(persona, /whether the branch is merged into the base branch/)
+  assert.match(persona, /whether the worktree is clean/)
   assert.match(persona, /A task stopped from the panel or a queued worker that starts arrives as a background worker-status notice, not a new request/)
 })
 
