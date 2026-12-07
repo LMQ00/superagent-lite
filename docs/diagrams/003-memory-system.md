@@ -70,7 +70,7 @@ flowchart TB
 | Raw conversation | `workerConversation` builds the transcript, `writeSessionRecord` writes it to `task/archive/sessions/<sha256(Session ID)>.md` (`src/memory.js`, `src/memory-store.js`) |
 | Memory role | `memoryRole` / `memoryPrompt`, label `Distill memory`, depth 2, read-only helper with the knowledge query, read, and write tools plus the inherited `skill` loader; the prompt carries the record path, the task/role/branch metadata, the project skill usage out of 10 and one line per skill with only its name and author (`memory` or `none`), but not the conversation body, skill description or body, path, or skill root (`src/memory.js`, `src/helper-guard.js`, `index.js`) |
 | Summary write | `runMemoryExtraction` writes only non-empty changed fields and changed skills, in bulk per scope; project skills are written first so an over-cap batch rejects before any field or shared skill is written (`src/memory.js`, `src/memory-store.js`) |
-| Archive | `archiveWorkerTurn` writes each turn under `task/archive/`; `runMemoryExtraction` writes the session record under `task/archive/sessions/` (`src/memory.js`, `src/memory-store.js`) |
+| Archive | `archiveWorkerTurn` writes each turn under `task/archive/`; `runMemoryExtraction` writes the session record under `task/archive/sessions/`. The panel settings cap archive disk usage with fixed tiers; over-limit cleanup removes the oldest records and keeps archives for running or unfinished tasks, while one-click cleanup removes finished-task and orphan archives (`src/memory.js`, `src/memory-store.js`, `src/archive-cleanup.js`, `src/settings-panel.js`) |
 
 ## Rules
 
