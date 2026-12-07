@@ -213,3 +213,45 @@ test('a branch merged by fast-forward has no merge commit to revert', async () =
     /no merge commit in this branch/,
   )
 })
+
+test('reverting one branch of a combined delivery undoes only that branch', async () => {
+  const repo = join(home, 'combined-revert')
+  await mkdir(repo)
+  git(repo, ['init', '-b', 'main'])
+  await writeFile(join(repo, 'notes.txt'), 'original\n')
+  git(repo, ['add', '.'])
+  git(repo, ['commit', '-m', 'initial'])
+  for (const name of ['sl-combined-b', 'sl-combined-c']) {
+    git(repo, ['switch', '-q', '-c', name])
+    await writeFile(join(repo, `${name}.txt`), `${name}\n`)
+    git(repo, ['add', '.'])
+    git(repo, ['commit', '-m', `work on ${name}`])
+    git(repo, ['switch', '-q', 'main'])
+  }
+  const combined = 'sl-combined-merge'
+  const combinedWorktree = join(home, 'combined-merge-worktree')
+  git(repo, ['worktree', 'add', '-b', combined, combinedWorktree])
+  git(combinedWorktree, ['merge', '--no-ff', '-m', 'merge b', 'sl-combined-b'])
+  git(combinedWorktree, ['merge', '--no-ff', '-m', 'merge c', 'sl-combined-c'])
+  git(repo, ['merge', '--no-ff', '-m', 'deliver the combined branch', combined])
+  const worktree = join(home, 'combined-revert-worktree')
+  const branch = 'sl-combined-revert'
+  git(repo, ['worktree', 'add', '-b', branch, worktree])
+  const { id, agent } = await taskFor('1000000000000007', { repo, worktree, branch }, [], {
+    revertBranches: ['sl-combined-b', 'sl-combined-c'],
+  })
+  const tool = createRevertTool(ctx, agent, id)
+  assert.match(
+    await tool.execute({ branch: 'sl-combined-b' }, { agent, signal: new AbortController().signal }),
+    /Reverted the merge of sl-combined-b/,
+  )
+  assert.notEqual(git(worktree, ['cat-file', '-e', 'HEAD:sl-combined-b.txt'], true).status, 0)
+  assert.equal(git(worktree, ['show', 'HEAD:sl-combined-c.txt']).stdout, 'sl-combined-c\n')
+  assert.match(git(worktree, ['log', '-1', '--format=%B']).stdout, /Revert "merge b"/)
+  assert.match(
+    await tool.execute({ branch: 'sl-combined-c' }, { agent, signal: new AbortController().signal }),
+    /Reverted the merge of sl-combined-c/,
+  )
+  assert.notEqual(git(worktree, ['cat-file', '-e', 'HEAD:sl-combined-c.txt'], true).status, 0)
+  assert.match(git(worktree, ['log', '-1', '--format=%B']).stdout, /Revert "merge c"/)
+})

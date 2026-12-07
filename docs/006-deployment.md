@@ -278,6 +278,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | `Merge only a branch recorded in this task's merge targets` | merge worker 只能合并任务记录里的目标；用户点名目标时由 Router 写进 `branches`，没有点名时默认使用所有未合并的 worker 分支 |
 | `Revert only a branch recorded in this task's revert targets` | `operation=revert` 的 worker 只能回退 `revertBranches` 里的分支；由 Router 在 `branches` 中给出 |
 | `The revert target branch "<name>" is not merged into the base branch; only a branch merged with a merge commit can be reverted` | 回退只能撤销已合入 base 且带 merge commit 的分支；先确认该分支已经合并，fast-forward 合入的分支没有 merge commit 可回退 |
+| `The revert target branch "<name>" is not merged into the running merge worker's base commit <hash>; ... The branch was merged after this worker started; wait for it to finish and dispatch the revert as a new merge task` | 该分支在运行中的 merge worker 启动之后才合入 base，不在它的分支历史里；等它结束再作为新 merge 任务回退，或停止后重新派发 |
 | `This merge task records delivery with request_merge or request_pull_request; ...` | merge worker 的 shell 落地一律拒绝；用 `request_merge` 或 `request_pull_request` 记录意图，由插件在审查通过后执行 |
 | `This task records a pull request; do not merge the target branches into one branch` | PR 任务不能合并目标分支；一个 PR 只对应一个分支，多个分支要逐个开 PR |
 | `The target branch <branch> has no approved review; open a pull request only after its review passes` | PR 投递前目标分支必须已有通过的审查且 HEAD 等于 reviewed HEAD；先审查该分支 |

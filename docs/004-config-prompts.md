@@ -9,7 +9,7 @@
 | Router persona | 路由范围、`project` 绝对路径与项目归属、客观回答、按方面决定（多个独立任务可在同一轮并行派发）、回复格式、合并授权边界与「合并默认派新 worker」、`continue_worker` 和 `stop_worker` 两个 worker 管理工具，以及用户输入附件自动转交的说明 | `cordis.patch.yml:21-51`，预设 `superagent-lite` 的 `persona.prefix` |
 | Worker persona | 一行身份和模型变量 | `cordis.patch.yml:94`，预设 `superagent-lite-worker` |
 | 捆绑组成 | worktree 服务、两个预设、工具行、compaction | `cordis.patch.yml:1-137` |
-| 路由工具文字 | `dispatch_worker`、`continue_worker`、`stop_worker` 和 `worker_status` 的描述和参数说明，包括 `mode` 的五种取值、只有需要改项目文件才用 change 而其余不改文件的查询/编译/命令任务走 report（可写 `./tmp`）、把输入拆成几个方面的需求、可直接回答时用 answer、change/report/merge 的 `project` 绝对路径、一次调用只路由一个任务（多个独立任务在同一轮各调用一次并并行启动 worker）、change/merge 的英文 `worktreeName`、merge 模式合并、回退或逐个开 PR，回退用 `operation=revert` 点名已合入分支，合并省略 `branches` 时处理所有未合并 worker 分支的语义、remove 目标、显式 `land` 授权、用户输入附件由代码自动转交（Router 工具不再接收 `images`），以及按项目查询排队、运行、已交付、已取消和失败任务，并列出每个 Git 项目现有的 worker 分支和 worktree（分支名、tip、worktree 路径、是否已合入 base、worktree 是否干净）；`continue_worker` 和 `stop_worker` 写明是已有 worker 的管理工具，`continue_worker` 在排队时记录待启动 follow-up、Worker 启动后按顺序在 dispatch 消息之后送达的结果也在工具文字之外由代码返回 | `src/dispatch.js:332-504`、`src/continue.js:321-427`、`src/worker-stop.js:34-68`、`src/worker-status.js` |
+| 路由工具文字 | `dispatch_worker`、`continue_worker`、`stop_worker` 和 `worker_status` 的描述和参数说明，包括 `mode` 的五种取值、只有需要改项目文件才用 change 而其余不改文件的查询/编译/命令任务走 report（可写 `./tmp`）、把输入拆成几个方面的需求、可直接回答时用 answer、change/report/merge 的 `project` 绝对路径、一次调用只路由一个任务（多个独立任务在同一轮各调用一次并并行启动 worker）、change/merge 的英文 `worktreeName`、merge 模式合并、回退或逐个开 PR，回退用 `operation=revert` 点名已合入分支，合并省略 `branches` 时处理所有未合并 worker 分支的语义、remove 目标、显式 `land` 授权、用户输入附件由代码自动转交（Router 工具不再接收 `images`），以及按项目查询排队、运行、已交付、已取消和失败任务，并列出每个 Git 项目现有的 worker 分支和 worktree（分支名、tip、worktree 路径、是否已合入 base、worktree 是否干净）；`continue_worker` 和 `stop_worker` 写明是已有 worker 的管理工具，`continue_worker` 在排队时记录待启动 follow-up、Worker 启动后按顺序在 dispatch 消息之后送达的结果也在工具文字之外由代码返回 | `src/dispatch.js:331-513`、`src/continue.js:321-427`、`src/worker-stop.js:34-68`、`src/worker-status.js` |
 | Router 每轮路由提醒 | 每个请求注入的路由决定提醒；每轮首次装配时写入本轮时间标记，使运行时上下文快照每轮重新记录、在 GUI 中每轮可见；写明把输入解析成几个方面的需求、每个新方面单独派 worker、多个独立任务在同一轮并行派发、与正在工作的 worker 重合或属于补充时用 `continue_worker`、不改项目文件的查询/编译/命令任务走 report、只有改项目文件才用 change、可直接回答时用 `answer`，以及给 worker 的任务文字要改正语病和没逻辑的表述、通顺有逻辑且保留原意、不增加修饰和用户未提到的功能 | `src/router-prompt.js:1-44`、`router.js:18` |
 | Worker 任务消息 | 头部、需求、change/report/merge 模式（report 段也要求按仓库 `AGENTS.md` 的约定执行，但不扩大只读授权，并写明只允许写 `./tmp`）、`land` 条件规则、非 Git 项目的直接修改规则、change 模式先查知识库的要求、自动附加的附件路径段，以及 `Before` / `During` / `After` / `Reporting` 段 | `src/worker-prompt.js:1-196` |
 | 恢复消息 | 任务标识（Task ID、分支、Worktree、base）、不可变规则、标明为唯一权威指令的 `Follow-up`，以及条件式 `land` 规则；change 续派发先要求查询知识库，非 Git 项目改为项目目录和直接修改规则，report 任务改为只读检查、只允许在 `./tmp` 下写临时文件、联网检索和 `report_task` 规则；当前用户输入的附件自动附加并记录在该条 follow-up；仅检测到上下文压缩时回放需求 | `src/continue.js:157-261` |
@@ -55,13 +55,13 @@ Host 的消息内容支持图片块 `{ type: 'image', attachment }` 和文件块
 
 | 链路 | 工具参数 | 消息构造 | 模型要求 |
 | --- | --- | --- | --- |
-| router → worker 首次派发、续派发或追加合并 | 无 `images` 参数；用户输入附件由代码自动提取 | 附件引用写入 Task 的 `attachmentPaths`、`files`、`images`，随首条消息、续派发消息和追加合并消息发送（`src/input-attachments.js:108-205`、`src/dispatch.js:429-445`、`src/continue.js:351-362`、`src/launch-queue.js:158-172`） | worker 模型声明图片输入；路径文本不需要 |
+| router → worker 首次派发、续派发或追加合并 | 无 `images` 参数；用户输入附件由代码自动提取 | 附件引用写入 Task 的 `attachmentPaths`、`files`、`images`，随首条消息、续派发消息和追加合并消息发送（`src/input-attachments.js:108-205`、`src/dispatch.js:424-440`、`src/continue.js:351-362`、`src/launch-queue.js:158-172`） | worker 模型声明图片输入；路径文本不需要 |
 
 | worker → router 报告 | `message_router.images` | 追加到报告文本之后（`src/message-router.js:23-24`） | router 模型声明图片输入 |
 | worker → router report 结论 | `report_task.images` | 追加到报告文本之后（`src/report-tool.js:38-39`） | router 模型声明图片输入 |
 | worker → review | `review_worker_commit.images` | 追加到审查提示词文本之后（`src/review.js:207-226`） | reviewer 模型声明图片输入 |
 
-附件块跟在提示词文本之后；图片块累计受 Host 的 `imageLimits` 限制。文本路径没有图片输入要求；图片块要求接收方模型声明图片输入。任务记录的 `images`、`files` 和 `attachmentPaths` 会被 `review_worker_commit` 自动附加到审查提示词和审查消息，worker 不需要重发。worker → router 和 worker → review 的 `images` 参数仍保留，用于 worker 自己生成的截图或图表（`src/input-attachments.js:108-205`、`src/dispatch.js:394-409`、`src/continue.js:286-326`、`src/launch-queue.js:162-178`、`src/review.js:151-177`、`src/message-images.js:54-102`）。
+附件块跟在提示词文本之后；图片块累计受 Host 的 `imageLimits` 限制。文本路径没有图片输入要求；图片块要求接收方模型声明图片输入。任务记录的 `images`、`files` 和 `attachmentPaths` 会被 `review_worker_commit` 自动附加到审查提示词和审查消息，worker 不需要重发。worker → router 和 worker → review 的 `images` 参数仍保留，用于 worker 自己生成的截图或图表（`src/input-attachments.js:108-205`、`src/dispatch.js:393-408`、`src/continue.js:286-326`、`src/launch-queue.js:162-178`、`src/review.js:151-177`、`src/message-images.js:54-102`）。
 
 ## Worker 状态查询
 

@@ -266,6 +266,7 @@ test('mode=merge operation=revert appends its target to a running merge worker',
   const merged = 'sl-revert-append-merged'
   addBranch(facts.repo, merged)
   git(facts.repo, ['merge', '--no-ff', '-m', 'merge the extra branch', merged])
+  const workerBase = git(facts.repo, ['rev-parse', 'HEAD'])
   const mergeId = '4444444444444444'
   await createTask({
     id: mergeId,
@@ -278,7 +279,7 @@ test('mode=merge operation=revert appends its target to a running merge worker',
     mergeBranches: [facts.branch],
     parentSessionId: 'router',
     projectRoot: facts.repo,
-    baseCommit: facts.baseCommit,
+    baseCommit: workerBase,
     baseBranch: 'main',
     workerSessionId: 'worker-merge-revert',
     status: 'running',
@@ -310,10 +311,11 @@ test('mode=merge operation=revert appends its target to a running merge worker',
   assert.equal(task.followUps[0].text, 'Also undo the merge of the extra branch.')
 })
 
-test('a running merge task refuses to revert a branch it already records as a merge target', async () => {
-  const facts = await repoFixture('revert-conflict')
-  git(facts.repo, ['merge', '--no-ff', '-m', 'merge the target', facts.branch])
-  const mergeId = '5555555555555555'
+test('mode=merge operation=revert refuses a branch merged after the running worker started', async () => {
+  const facts = await repoFixture('revert-late')
+  const late = 'sl-revert-late-merged'
+  addBranch(facts.repo, late)
+  const mergeId = '6666666666666666'
   await createTask({
     id: mergeId,
     title: 'Merge the delivered branch',
@@ -324,6 +326,46 @@ test('a running merge task refuses to revert a branch it already records as a me
     parentSessionId: 'router',
     projectRoot: facts.repo,
     baseCommit: facts.baseCommit,
+    baseBranch: 'main',
+    workerSessionId: 'worker-merge-late',
+    status: 'running',
+    createdAt: new Date().toISOString(),
+  })
+  git(facts.repo, ['merge', '--no-ff', '-m', 'merge the late branch', late])
+  const { ctx, sends } = context(facts.repo)
+  const dispatch = createDispatchTool(ctx)
+  await assert.rejects(
+    dispatch.execute({
+      mode: 'merge',
+      operation: 'revert',
+      title: 'Revert the late branch',
+      worktreeName: 'merge-revert-late',
+      project: facts.repo,
+      task: 'Undo the late branch that was merged after the worker started.',
+      land: true,
+      branches: [late],
+    }, exec('revert-late-call')),
+    /was merged after this worker started/,
+  )
+  assert.equal(sends.length, 0)
+  assert.equal((await readTask(mergeId)).revertBranches, undefined)
+})
+
+test('a running merge task refuses to revert a branch it already records as a merge target', async () => {
+  const facts = await repoFixture('revert-conflict')
+  git(facts.repo, ['merge', '--no-ff', '-m', 'merge the target', facts.branch])
+  const workerBase = git(facts.repo, ['rev-parse', 'HEAD'])
+  const mergeId = '5555555555555555'
+  await createTask({
+    id: mergeId,
+    title: 'Merge the delivered branch',
+    task: 'Merge the delivered branch into main.',
+    mode: 'merge',
+    land: true,
+    mergeBranches: [facts.branch],
+    parentSessionId: 'router',
+    projectRoot: facts.repo,
+    baseCommit: workerBase,
     baseBranch: 'main',
     workerSessionId: 'worker-merge-conflict',
     status: 'running',

@@ -176,17 +176,16 @@ function resolveMergeBranches(ctx, agent, projectRoot, baseBranch, targets, sign
   return resolveOperationBranches(ctx, agent, projectRoot, baseBranch, targets, signal, 'merge')
 }
 
-// A revert undoes a branch that is already in the base branch, so every target
-// must have a merge commit there; rejecting the request before a worker starts
-// keeps the mode from opening a task it cannot complete.
-async function resolveRevertBranches(ctx, agent, projectRoot, baseBranch, baseCommit, targets, signal) {
-  const branches = await resolveOperationBranches(ctx, agent, projectRoot, baseBranch, targets, signal, 'revert')
+// A revert undoes a branch that is already in the revision the worker will
+// build on, so every target must have a merge commit there. The check runs
+// against the running worker's base when a request is appended: a branch merged
+// after that worker started is not in its branch and cannot be reverted by it.
+async function assertRevertTargetsMerged(ctx, branches, revision, projectRoot, signal, label) {
   for (const branch of branches) {
-    if (!await mergedBranchCommit(ctx, baseCommit, branch, projectRoot, signal)) {
-      throw new Error(`The revert target branch "${branch}" is not merged into the base branch; only a branch merged with a merge commit can be reverted`)
+    if (!await mergedBranchCommit(ctx, revision, branch, projectRoot, signal)) {
+      throw new Error(`The revert target branch "${branch}" is not merged into ${label}; only a branch merged with a merge commit can be reverted`)
     }
   }
-  return branches
 }
 
 // Saying "merge" without naming branches means every unmerged worker branch in
@@ -411,19 +410,15 @@ description: 'Record this routing decision before answering; earlier turns never
       let revertBranches
       if (mode === 'merge') {
         if (operation === 'revert') {
-          revertBranches = await resolveRevertBranches(ctx, exec.agent, projectRoot, baseBranch, baseCommit, branches, exec.signal)
+          revertBranches = await resolveOperationBranches(ctx, exec.agent, projectRoot, baseBranch, branches, exec.signal, 'revert')
+          if (revertBranches.length === 0) throw new Error('There are no merged branches to revert in this project')
         } else {
           mergeBranches = await resolveMergeBranches(
             ctx, exec.agent, projectRoot, baseBranch,
             branches === undefined ? await unmergedWorkerBranches(ctx, projectRoot, baseBranch, exec.signal) : branches,
             exec.signal,
           )
-        }
-        const targets = operation === 'revert' ? revertBranches : mergeBranches
-        if (targets.length === 0) {
-          throw new Error(operation === 'revert'
-            ? 'There are no merged branches to revert in this project'
-            : 'There are no unmerged worker branches to merge in this project')
+          if (mergeBranches.length === 0) throw new Error('There are no unmerged worker branches to merge in this project')
         }
       }
       const inputAttachments = await collectUserAttachments(ctx, exec.agent.session, {
@@ -478,6 +473,17 @@ description: 'Record this routing decision before answering; earlier turns never
       if (mode !== 'merge') return start()
       return serializeMergeDispatch(`${exec.agent.session.id}\0${projectRoot}`, async () => {
         const running = await activeMergeTask(ctx, exec.agent.session.id, projectRoot)
+        if (running && operation === 'revert') {
+          const workerBase = running.worktree?.baseCommit ?? running.baseCommit
+          try {
+            await assertRevertTargetsMerged(
+              ctx, revertBranches, workerBase, projectRoot, exec.signal,
+              `the running merge worker's base commit ${workerBase}`,
+            )
+          } catch (error) {
+            throw new Error(`${error.message}. The branch was merged after this worker started; wait for it to finish and dispatch the revert as a new merge task`)
+          }
+        }
         const appended = running && await appendMergeRequest(ctx, exec.agent, running, {
           text: taskText,
           operation,
@@ -487,8 +493,7 @@ description: 'Record this routing decision before answering; earlier turns never
           paths: inputAttachments.paths,
           signal: exec.signal,
         })
-        if (!appended) return start()
-        return {
+        if (appended) return {
           delegated: true,
           mode: 'merge',
           operation,
@@ -498,6 +503,10 @@ description: 'Record this routing decision before answering; earlier turns never
           project: appended.projectRoot,
           appended: true,
         }
+        if (operation === 'revert') {
+          await assertRevertTargetsMerged(ctx, revertBranches, baseCommit, projectRoot, exec.signal, 'the base branch')
+        }
+        return start()
       })
     },
   }

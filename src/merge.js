@@ -297,28 +297,33 @@ export async function tipMergedInto(ctx, projectRoot, tip, baseTip, signal) {
     .then(() => true, () => false)
 }
 
-// The merge commit that brought `branch` into `revision`'s first-parent
-// history. Walk only the first-parent chain so later merges of other branches
-// are ignored, then keep the newest merge whose second parent contains the
-// branch and whose first parent does not. Reverting that commit undoes the
-// branch exactly; a branch merged by fast-forward has no such commit.
+// The merge commit that brought `branch` into `revision`. Both a direct
+// delivery and a merge worker's consolidated branch can bring the branch in:
+// a combined delivery merge's second parent holds several branches, so
+// reverting that commit would undo the whole delivery. Walk the merge commits
+// on the ancestry path from the branch tip to the revision and prefer the
+// merge that introduced the branch into another line (its second parent is in
+// the branch's history and its first parent is not); only when no such inner
+// merge exists fall back to the delivery merge whose second parent is the
+// branch tip. A branch merged by fast-forward has no merge commit.
 export async function mergedBranchCommit(ctx, revision, branch, cwd, signal) {
   if (typeof branch !== 'string' || !branch) return undefined
-  const ref = `refs/heads/${branch}`
-  const exists = await runCommand(ctx, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd, signal)
-    .then(() => true, () => false)
-  if (!exists) return undefined
-  const listing = await runCommand(ctx, ['rev-list', '--merges', '--parents', '--first-parent', revision], cwd, signal)
+  const tip = await runCommand(ctx, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`], cwd, signal)
+    .catch(() => undefined)
+  if (!tip) return undefined
+  const reachable = new Set(
+    (await runCommand(ctx, ['rev-list', tip], cwd, signal)).split('\n').filter(Boolean),
+  )
+  const listing = await runCommand(ctx, ['rev-list', '--merges', '--parents', '--ancestry-path', `${tip}..${revision}`], cwd, signal)
+  let delivery
   for (const line of listing.split('\n')) {
     if (!line) continue
-    const [commit, first, second] = line.split(' ')
-    if (!commit || !first || !second) continue
-    const inSecond = await runCommand(ctx, ['merge-base', '--is-ancestor', ref, second], cwd, signal)
-      .then(() => true, () => false)
-    if (!inSecond) continue
-    const inFirst = await runCommand(ctx, ['merge-base', '--is-ancestor', ref, first], cwd, signal)
-      .then(() => true, () => false)
-    if (!inFirst) return commit
+    const [commit, first, second, ...rest] = line.split(' ')
+    if (!commit || !first || !second || rest.length > 0) continue
+    const fromBranch = reachable.has(second)
+    if (!fromBranch) continue
+    if (!reachable.has(first)) return commit
+    delivery ??= commit
   }
-  return undefined
+  return delivery
 }
