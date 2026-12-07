@@ -47,6 +47,13 @@ test('an explicitly authorized change task may push but must not merge', () => {
   assert.doesNotMatch(text, /Landing is not authorized/)
 })
 
+test('change tasks that need CI/CD trigger it by pushing the reviewed branch', () => {
+  const text = prompt()
+
+  assert.match(text, /When the requirements need CI\/CD, pushing the reviewed commit on the assigned branch to the remote triggers it/)
+  assert.match(text, /push only when the landing rule above authorizes it/)
+})
+
 test('merge tasks get their targets, merge tool, review, and recorded delivery order', () => {
   const text = buildWorkerPrompt({
     title: 'Merge delivered branches',

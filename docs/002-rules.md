@@ -173,7 +173,7 @@ Reviewer 可以查看任意文件、运行命令和测试；只有两条限制�
 
 ## Git 操作规则
 
-合并或开 PR 只在用户明确授权后执行：直接指示或面板任务行的对应操作。worker 默认不推送、不合并；只有任务记录里的 `land` 授权才允许推送、开 PR 或合并 reviewed commit。直接指示的合并、回退或 PR 请求走 `mode=merge`：默认派发新 merge worker，已有运行中的 merge worker 时把目标追加给它；回退必须带 `operation=revert` 并点名已合入的分支；change worker 的 `land` 授权只覆盖推送和 PR。merge worker 用 `request_merge` / `request_pull_request` 记录要做什么，审查通过且 worker 结束后由插件执行；未授权时 Router 和 Worker 都不落地，Worker 停在审查过的 commit（`cordis.patch.yml:34`、`src/worker-prompt.js:94-139`、`src/landing.js:63-71`、`src/delivery-runner.js:9-21`）。
+合并或开 PR 只在用户明确授权后执行：直接指示或面板任务行的对应操作。worker 默认不推送、不合并；只有任务记录里的 `land` 授权才允许推送、开 PR 或合并 reviewed commit。用户需要 CI/CD 时，change worker 通过把 reviewed commit 推送到远端的指派分支来触发 CI/CD，仍受同一条 `land` 授权限制。直接指示的合并、回退或 PR 请求走 `mode=merge`：默认派发新 merge worker，已有运行中的 merge worker 时把目标追加给它；回退必须带 `operation=revert` 并点名已合入的分支；change worker 的 `land` 授权只覆盖推送和 PR。merge worker 用 `request_merge` / `request_pull_request` 记录要做什么，审查通过且 worker 结束后由插件执行；未授权时 Router 和 Worker 都不落地，Worker 停在审查过的 commit（`cordis.patch.yml:34`、`src/worker-prompt.js:94-139`、`src/worker-prompt.js:169-197`、`src/landing.js:63-71`、`src/delivery-runner.js:9-21`）。
 
 ### 合并与发送 PR 的共同前提
 
