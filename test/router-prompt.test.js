@@ -27,6 +27,7 @@ test('the router prompt asks for a routing decision per aspect, makes parallel c
   assert.match(text, /stop_worker: directly end the current execution of a task's worker/)
   assert.match(text, /the other management tool for an existing worker/)
   assert.match(text, /worker_status: the input only asks about worker or task state/)
+  assert.match(text, /or which project worker branches and worktrees exist/)
   assert.match(text, /Each aspect needs its own successful routing call; two aspects need two calls/)
   assert.match(text, /A successful routing call decides its task/)
   assert.match(text, /an input with several independent tasks needs one dispatch_worker call per task/)
