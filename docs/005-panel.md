@@ -49,7 +49,7 @@
 | 部分 | 行为 |
 | --- | --- |
 | 选择 | Task 标题前的复选框；正在合并或发布的 Task 不可勾选（`client.js:1243-1311`） |
-| 状态 | 六个状态之一，带状态点或 spinner；「未确认」是运行中 Task 的警告标签，「排队中」表示正在等待并发名额，「已取消」表示用户停止，三者都不是第七个状态。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有 Worker Session 时，插件启动扫描和派发、Task 结束、停止任务、Worker 释放名额或保存设置触发的队列检查会读 Review、分支和 Worktree HEAD 后把它回收为「未合并」或失败；之后的读取显示回收后的状态而不是一直「未确认」（`client.js:761-766`、`client.js:1271-1273`、`src/launch-queue.js:56-122`、`index.js:391-394`） |
+| 状态 | 六个状态之一，带状态点或 spinner；「未确认」是运行中 Task 的警告标签，「排队中」表示正在等待并发名额，「已取消」表示用户停止，三者都不是第七个状态。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有 Worker Session 时，插件启动扫描和派发、Task 结束、停止任务、Worker 释放名额或保存设置触发的队列检查会读 Review、分支和 Worktree HEAD 后把它回收为「未合并」或失败；之后的读取显示回收后的状态而不是一直「未确认」（`client.js:761-766`、`client.js:1271-1273`、`src/launch-queue.js:56-122`、`index.js:394-397`） |
 | 标题 | 标题；没有标题时显示 Task ID |
 | 项目 | 项目根，即任务行显示和项目筛选所用的绝对路径 |
 | 更新时间 | 存储的 `updatedAt`，缺失时用 `createdAt`，按本地时间 |
@@ -67,7 +67,7 @@
 
 ### 合并
 
-打开弹窗，列出项目 checkout 的本地分支（排除 worker 分支），预选 Task 的 base branch。确认后发送选中的目标分支。合并是本地 `git merge --no-ff --log`，合并提交写明 worker 分支与任务标题，并记录分支上的功能性 commit 摘要；不需要 `gh` 账号，完成后 checkout 回到原来的分支。Host 在响应里返回合并后的任务视图，面板据此就地把该行改为已完成（`client.js:1180-1358`、`src/merge.js:72-151`、`src/git-actions.js:459-487`）。这是用户直接合并入口，不经过 merge worker；用户直接指示的合并或 PR 由 router 派发 `mode=merge`（已有运行中的 merge worker 时追加给它），merge worker 记录意图后由插件在审查通过时合并该 worker 的 reviewed merge branch，或按用户指定的仓库逐个分支推送并打开 PR。
+打开弹窗，列出项目 checkout 的本地分支（排除 worker 分支），预选 Task 的 base branch。确认后发送选中的目标分支。合并是本地 `git merge --no-ff --log`，合并提交写明 worker 分支与任务标题，并记录分支上的功能性 commit 摘要；不需要 `gh` 账号，完成后 checkout 回到原来的分支。Host 在响应里返回合并后的任务视图，面板据此就地把该行改为已完成（`client.js:1180-1358`、`src/merge.js:72-151`、`src/git-actions.js:459-487`）。这是用户直接合并入口，不经过 merge worker；用户直接指示的合并、回退或 PR 由 router 派发 `mode=merge`（已有运行中的 merge worker 时追加给它），merge worker 记录意图后由插件在审查通过时合并该 worker 的 reviewed merge branch（回退以 revert 提交的形式包含在其中），或按用户指定的仓库逐个分支推送并打开 PR。面板本身没有回退入口：回退由 Router 派发 `mode=merge` 的 worker 完成。
 
 按钮要求当前 HEAD 审查通过、尚未合并、项目 checkout 干净且检出在分支上。目标冲突、checkout 脏、HEAD 移动或任务已离开可交付状态都会带原因拒绝（`src/git-actions.js:353-361`、`src/delivery.js:7-19`）。
 
@@ -143,7 +143,7 @@
 | 项 | 行为 |
 | --- | --- |
 | Worker 模型 | 服务商、模型和可选的推理强度三个输入框，带模型目录建议；三项都留空时保存 `null`，新 worker 跟随 DSH 默认模型（`src/settings-panel.js`、`src/worker-settings.js`） |
-| 并发 worker 上限 | 1–16，默认 3；超出的新 Task 显示「排队中」，有空闲名额后按创建顺序启动；review 不占 worker 名额，但和 worker 一起计入 DSH Host 的 `maxActiveSubagents`（官方默认 8）；Host 报 `ACTIVATION_LIMIT_REACHED` 时任务保持「排队中」等下一次队列检查，不显示失败；失联的 `starting`、`running` 或 `resuming` 超过 2 分钟会在启动和下一次队列检查中按交付事实回收为「未合并」或失败，失联的 `starting`/`resuming` 不再占名额（`src/launch-queue.js:56-122`、`src/launch-queue.js:221-243`、`src/subagent-capacity.js`） |
+| 并发 worker 上限 | 1–16，默认 3；超出的新 Task 显示「排队中」，有空闲名额后按创建顺序启动；review 不占 worker 名额，但和 worker 一起计入 DSH Host 的 `maxActiveSubagents`（官方默认 8）；Host 报 `ACTIVATION_LIMIT_REACHED` 时任务保持「排队中」等下一次队列检查，不显示失败；失联的 `starting`、`running` 或 `resuming` 超过 2 分钟会在启动和下一次队列检查中按交付事实回收为「未合并」或失败，失联的 `starting`/`resuming` 不再占名额（`src/launch-queue.js:56-122`、`src/launch-queue.js:222-244`、`src/subagent-capacity.js`） |
 | 存档占用上限 | 固定档位单选 10M、100M、500M、1G、5G、10G 或无限制，默认 1G；其他值返回 400。保存时和每次 Worker 回合写入归档后，服务端按 `task/archive/` 的磁盘占用从最旧存档开始清理，直到不超过上限；运行中或未完成任务相关的存档保留。选「无限制」不做自动清理（`src/worker-settings.js`、`src/settings-panel.js`、`src/archive-cleanup.js`、`src/memory-store.js`、`src/memory.js`） |
 | 一键清理 | 立即删除已完成、已取消任务和没有任务记录的存档，保留运行中或未完成任务相关的存档；结果统计清理的条目数和释放体积。与保存设置共用 owner-only 端点，发送 `POST {"action":"clean"}`（`client.js:1121-1150`、`client.js:1475-1501`、`src/settings-panel.js`、`src/archive-cleanup.js`、`src/memory-store.js`） |
 | 保存 | 只影响之后启动的 worker 的模型选择；已有 worker 保持原模型。存档上限保存后立即生效并可能当场清理超限存档。失败原因显示在保存按钮上方（`client.js:1060-1120`、`src/settings-panel.js`） |

@@ -296,3 +296,29 @@ export async function tipMergedInto(ctx, projectRoot, tip, baseTip, signal) {
   return runCommand(ctx, ['merge-base', '--is-ancestor', tip, baseTip], projectRoot, signal)
     .then(() => true, () => false)
 }
+
+// The merge commit that brought `branch` into `revision`'s first-parent
+// history. Walk only the first-parent chain so later merges of other branches
+// are ignored, then keep the newest merge whose second parent contains the
+// branch and whose first parent does not. Reverting that commit undoes the
+// branch exactly; a branch merged by fast-forward has no such commit.
+export async function mergedBranchCommit(ctx, revision, branch, cwd, signal) {
+  if (typeof branch !== 'string' || !branch) return undefined
+  const ref = `refs/heads/${branch}`
+  const exists = await runCommand(ctx, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd, signal)
+    .then(() => true, () => false)
+  if (!exists) return undefined
+  const listing = await runCommand(ctx, ['rev-list', '--merges', '--parents', '--first-parent', revision], cwd, signal)
+  for (const line of listing.split('\n')) {
+    if (!line) continue
+    const [commit, first, second] = line.split(' ')
+    if (!commit || !first || !second) continue
+    const inSecond = await runCommand(ctx, ['merge-base', '--is-ancestor', ref, second], cwd, signal)
+      .then(() => true, () => false)
+    if (!inSecond) continue
+    const inFirst = await runCommand(ctx, ['merge-base', '--is-ancestor', ref, first], cwd, signal)
+      .then(() => true, () => false)
+    if (!inFirst) return commit
+  }
+  return undefined
+}

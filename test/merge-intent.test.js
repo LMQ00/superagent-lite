@@ -118,6 +118,17 @@ test('request_pull_request records only the repository and refuses a merge task 
   await assert.rejects(tool.execute({ repository: 'Owner/Repo' }, merged.exec), /already merged target branches/)
 })
 
+test('a revert task records its delivery as a merge and refuses a pull request', async () => {
+  const facts = await fixture('intent-revert')
+  const { id, agent, exec } = await taskFor('6000000000000009', facts, [], { revertBranches: ['sl-merged-branch'] })
+  await assert.rejects(
+    createPullRequestTool(ctx, agent, id).execute({ repository: 'owner/repo' }, exec),
+    /records reverts; a revert is delivered by merging/,
+  )
+  assert.match(await createMergeIntentTool(ctx, agent, id).execute({}, exec), /Recorded the merge/)
+  assert.equal((await readTask(id)).deliveryIntent, 'merge')
+})
+
 test('merge_branch refuses to consolidate a task that records pull requests', async () => {
   const facts = await fixture('intent-refuse')
   const target = 'sl-intent-refuse-target'

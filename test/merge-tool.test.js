@@ -11,7 +11,7 @@ const home = await mkdtemp(join(tmp, 'merge-tool-'))
 process.env.HOME = home
 after(() => rm(home, { recursive: true, force: true }))
 
-const { createMergeTool } = await import('../src/merge-tool.js')
+const { createMergeTool, createRevertTool } = await import('../src/merge-tool.js')
 const { createTask, updateTask, linkWorkerSession } = await import('../src/task-store.js')
 
 function git(cwd, args, allowFailure = false) {
@@ -49,7 +49,7 @@ async function fixture(name) {
   return { repo, worktree, branch }
 }
 
-async function taskFor(id, facts, branches) {
+async function taskFor(id, facts, branches, extra = {}) {
   await createTask({
     id,
     title: 'Merge delivered branches',
@@ -62,6 +62,7 @@ async function taskFor(id, facts, branches) {
     baseBranch: 'main',
     workerSessionId: `worker-${id}`,
     mergeBranches: branches,
+    ...extra,
     worktree: { path: facts.worktree, branch: facts.branch, repositoryRoot: facts.repo, sourceBranch: 'main' },
     status: 'running',
     createdAt: new Date().toISOString(),
@@ -148,5 +149,67 @@ test('the merge tool requires the assigned worktree and a clean tree', async () 
   await assert.rejects(
     tool.execute({ branch: target }, { agent, signal: new AbortController().signal }),
     /No active merge worktree/,
+  )
+})
+
+
+async function revertFixture(name) {
+  const repo = join(home, name)
+  await mkdir(repo)
+  git(repo, ['init', '-b', 'main'])
+  await writeFile(join(repo, 'notes.txt'), 'original\n')
+  git(repo, ['add', '.'])
+  git(repo, ['commit', '-m', 'initial'])
+  const target = `sl-${name}-target`
+  git(repo, ['switch', '-q', '-c', target])
+  await writeFile(join(repo, `${name}.txt`), 'target\n')
+  git(repo, ['add', '.'])
+  git(repo, ['commit', '-m', 'target work'])
+  git(repo, ['switch', '-q', 'main'])
+  git(repo, ['merge', '--no-ff', '-m', 'merge the target', target])
+  const worktree = join(home, `${name}-worktree`)
+  const branch = `sl-${name}-revert`
+  git(repo, ['worktree', 'add', '-b', branch, worktree])
+  return { repo, worktree, branch, target }
+}
+
+test('a merge worker reverts only a recorded target merge commit', async () => {
+  const facts = await revertFixture('revert-tool')
+  const target = facts.target
+  const { id, agent } = await taskFor('1000000000000006', facts, [], { revertBranches: [target] })
+  const tool = createRevertTool(ctx, agent, id)
+  await assert.rejects(
+    tool.execute({ branch: 'sl-not-recorded' }, { agent, signal: new AbortController().signal }),
+    /recorded in this task's revert targets/,
+  )
+  const result = await tool.execute({ branch: target }, { agent, signal: new AbortController().signal })
+  assert.match(result, new RegExp(`Reverted the merge of ${target}`))
+  assert.notEqual(git(facts.worktree, ['cat-file', '-e', `HEAD:${'revert-tool'}.txt`], true).status, 0)
+  assert.match(git(facts.worktree, ['log', '-1', '--format=%B']).stdout, /Revert/)
+  assert.match(await tool.execute({ branch: target }, { agent, signal: new AbortController().signal }),
+    /already reverted/)
+})
+
+test('a branch merged by fast-forward has no merge commit to revert', async () => {
+  const repo = join(home, 'fast-forward-revert')
+  await mkdir(repo)
+  git(repo, ['init', '-b', 'main'])
+  await writeFile(join(repo, 'notes.txt'), 'original\n')
+  git(repo, ['add', '.'])
+  git(repo, ['commit', '-m', 'initial'])
+  const target = 'sl-fast-forward-target'
+  git(repo, ['switch', '-q', '-c', target])
+  await writeFile(join(repo, 'target.txt'), 'target\n')
+  git(repo, ['add', '.'])
+  git(repo, ['commit', '-m', 'target work'])
+  git(repo, ['switch', '-q', 'main'])
+  git(repo, ['merge', '--ff-only', target])
+  const worktree = join(home, 'fast-forward-worktree')
+  const branch = 'sl-fast-forward-revert'
+  git(repo, ['worktree', 'add', '-b', branch, worktree])
+  const { id, agent } = await taskFor('1000000000000005', { repo, worktree, branch }, [], { revertBranches: [target] })
+  await assert.rejects(
+    createRevertTool(ctx, agent, id).execute({ branch: target }, { agent, signal: new AbortController().signal }),
+    /no merge commit in this branch/,
   )
 })

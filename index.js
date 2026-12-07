@@ -7,7 +7,7 @@ import { gitModeAdopted } from './src/git-mode.js'
 import { createWorktreeTool } from './src/worktree-tool.js'
 import { createBoardHandler, createGitActionHandler } from './src/board.js'
 import { createReviewTool, createReviewResultTool, worktreeHead } from './src/review.js'
-import { createMergeIntentTool, createMergeTool } from './src/merge-tool.js'
+import { createMergeIntentTool, createMergeTool, createRevertTool } from './src/merge-tool.js'
 import { runRecordedDelivery } from './src/delivery-runner.js'
 import { createPullRequestTool } from './src/pull-request.js'
 import { createGitManager } from './src/git-actions.js'
@@ -263,6 +263,9 @@ export async function apply(ctx) {
     const merge = agent.ctx.tools.register(createMergeTool(ctx, agent, task.id), {
       when: ({ agent: candidate }) => candidate === agent && !state.frozen && mergeMode,
     })
+    const revert = agent.ctx.tools.register(createRevertTool(ctx, agent, task.id), {
+      when: ({ agent: candidate }) => candidate === agent && !state.frozen && mergeMode,
+    })
     const requestMerge = agent.ctx.tools.register(createMergeIntentTool(ctx, agent, task.id), {
       when: ({ agent: candidate }) => candidate === agent && !state.frozen && mergeMode,
     })
@@ -295,7 +298,7 @@ export async function apply(ctx) {
     })
     workers.set(agent.id, {
       taskId: task.id, state, session: agent.session,
-      dispose: () => { memory?.(); projectSkill?.(); report(); message(); review(); requestPullRequest(); requestMerge(); merge(); checkout(); guard() },
+      dispose: () => { memory?.(); projectSkill?.(); report(); message(); review(); requestPullRequest(); requestMerge(); merge(); revert(); checkout(); guard() },
     })
     markers.set(agent.id, 'message_router')
   }
