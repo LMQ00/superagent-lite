@@ -7,6 +7,7 @@ import { clearHelperExpectation, expectHelper } from './helper-guard.js'
 import { routerDirectory } from './project-scope.js'
 import { startActivation } from './subagent-start.js'
 import { taskForSession } from './task-store.js'
+import { enforceArchiveQuota } from './archive-cleanup.js'
 
 const store = createMemoryStore()
 
@@ -571,6 +572,9 @@ export async function archiveWorkerTurn(session, end, archive = store.archive) {
   await archive.write({ sessionId: session.id, seq: end.seq }, {
     turn: end.data.turn, startSeq: start, endSeq: end.seq, references, events,
   })
+  if (typeof archive.clean === 'function' && typeof archive.usage === 'function') {
+    await enforceArchiveQuota(archive)
+  }
 }
 
 export { createMemoryStore }

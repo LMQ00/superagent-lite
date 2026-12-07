@@ -11,7 +11,8 @@ const home = await mkdtemp(join(tmp, 'worker-settings-'))
 process.env.HOME = home
 
 const {
-  MAX_WORKERS, defaultWorkerSettings, normalizeWorkerSettings, readWorkerSettings, saveWorkerSettings, workerAgentOptions,
+  ARCHIVE_LIMIT_TIERS, DEFAULT_ARCHIVE_LIMIT_BYTES, MAX_WORKERS, defaultWorkerSettings,
+  normalizeWorkerSettings, readWorkerSettings, saveWorkerSettings, workerAgentOptions,
 } = await import('../src/worker-settings.js')
 const { createSettingsPanelHandler } = await import('../src/settings-panel.js')
 const { createDispatchTool } = await import('../src/dispatch.js')
@@ -70,18 +71,33 @@ const exec = callId => ({
 })
 
 test('worker settings default to the DSH model and three workers, and validate their fields', async () => {
-  assert.deepEqual(await readWorkerSettings(), { workerModel: null, maxWorkers: MAX_WORKERS.default })
-  assert.deepEqual(normalizeWorkerSettings({ workerModel: null, maxWorkers: 1 }), { workerModel: null, maxWorkers: 1 })
+  assert.deepEqual(await readWorkerSettings(), {
+    workerModel: null, maxWorkers: MAX_WORKERS.default, archiveLimitBytes: DEFAULT_ARCHIVE_LIMIT_BYTES,
+  })
+  assert.deepEqual(normalizeWorkerSettings({ workerModel: null, maxWorkers: 1 }), {
+    workerModel: null, maxWorkers: 1, archiveLimitBytes: DEFAULT_ARCHIVE_LIMIT_BYTES,
+  })
   assert.deepEqual(normalizeWorkerSettings({
     workerModel: { provider: ' deepseek ', model: ' deepseek-reasoner ', reasoningEffort: ' high ' }, maxWorkers: 16,
   }), {
-    workerModel: { provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' }, maxWorkers: 16,
+    workerModel: { provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' },
+    maxWorkers: 16,
+    archiveLimitBytes: DEFAULT_ARCHIVE_LIMIT_BYTES,
   })
+  assert.deepEqual(normalizeWorkerSettings({ archiveLimitBytes: null }), {
+    workerModel: null, maxWorkers: MAX_WORKERS.default, archiveLimitBytes: null,
+  })
+  for (const tier of ARCHIVE_LIMIT_TIERS) {
+    assert.equal(normalizeWorkerSettings({ archiveLimitBytes: tier }).archiveLimitBytes, tier)
+  }
   assert.throws(() => normalizeWorkerSettings({ maxWorkers: 0 }), /maxWorkers/)
   assert.throws(() => normalizeWorkerSettings({ maxWorkers: 17 }), /maxWorkers/)
   assert.throws(() => normalizeWorkerSettings({ maxWorkers: '3' }), /maxWorkers/)
+  assert.throws(() => normalizeWorkerSettings({ archiveLimitBytes: 0 }), /archiveLimitBytes/)
+  assert.throws(() => normalizeWorkerSettings({ archiveLimitBytes: 20 * 1024 ** 2 }), /archiveLimitBytes/)
+  assert.throws(() => normalizeWorkerSettings({ archiveLimitBytes: '10485760' }), /archiveLimitBytes/)
   assert.throws(() => normalizeWorkerSettings({ workerModel: { provider: 'deepseek' } }), /model/)
-  assert.throws(() => normalizeWorkerSettings({ paused: true }), /only workerModel and maxWorkers/)
+  assert.throws(() => normalizeWorkerSettings({ paused: true }), /only workerModel/)
   assert.throws(() => normalizeWorkerSettings({ workerModel: { provider: 'deepseek', model: 'chat', extra: 'x' } }), /provider and model/)
   assert.equal(workerAgentOptions({ workerModel: null }), undefined)
   assert.deepEqual(workerAgentOptions({
@@ -93,6 +109,12 @@ test('worker settings persist atomically and malformed records fall back to the 
   const saved = await saveWorkerSettings({ workerModel: { provider: 'deepseek', model: 'deepseek-chat' }, maxWorkers: 5 })
   assert.deepEqual(await readWorkerSettings(), saved)
   const path = join(home, '.dsh', 'superagent-lite', 'worker-settings.json')
+  await writeFile(path, JSON.stringify({ workerModel: null, maxWorkers: 4 }))
+  assert.deepEqual(await readWorkerSettings(), {
+    workerModel: null, maxWorkers: 4, archiveLimitBytes: DEFAULT_ARCHIVE_LIMIT_BYTES,
+  })
+  await writeFile(path, JSON.stringify({ workerModel: null, maxWorkers: 4, archiveLimitBytes: 12 }))
+  assert.deepEqual(await readWorkerSettings(), defaultWorkerSettings())
   await writeFile(path, '{not json')
   assert.deepEqual(await readWorkerSettings(), defaultWorkerSettings())
 })
@@ -143,6 +165,8 @@ test('the settings panel serves the catalog and saves an available model and lim
   assert.deepEqual(JSON.parse(initial.body).settings, defaultWorkerSettings())
   assert.deepEqual(JSON.parse(initial.body).catalog, catalog)
   assert.equal(JSON.parse(initial.body).limits.maxWorkers.min, 1)
+  assert.deepEqual(JSON.parse(initial.body).limits.archiveLimitBytes.tiers, ARCHIVE_LIMIT_TIERS)
+  assert.deepEqual(JSON.parse(initial.body).archive.usage, { bytes: 0, entries: 0 })
 
   assert.equal((await request('PUT')).status, 405)
   assert.equal((await request('POST', { maxWorkers: 1 }, { 'content-type': 'text/plain' })).status, 415)
@@ -151,15 +175,21 @@ test('the settings panel serves the catalog and saves an available model and lim
     workerModel: { provider: 'deepseek', model: 'missing' }, maxWorkers: 1,
   }, { 'content-type': 'application/json' })).body).error, /not available/)
 
+  assert.equal((await request('POST', { archiveLimitBytes: 12 }, { 'content-type': 'application/json' })).status, 400)
+  assert.equal((await request('POST', { action: 'unknown' }, { 'content-type': 'application/json' })).status, 400)
+
   const saved = await request('POST', {
     workerModel: { provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' },
     maxWorkers: 2,
+    archiveLimitBytes: 10 * 1024 ** 2,
   }, { 'content-type': 'application/json' })
   assert.equal(saved.status, 200)
   assert.deepEqual(JSON.parse(saved.body).settings, {
     workerModel: { provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' },
     maxWorkers: 2,
+    archiveLimitBytes: 10 * 1024 ** 2,
   })
+  assert.deepEqual(JSON.parse(saved.body).archive.cleaned, { bytes: 0, entries: 0 })
   assert.equal(changes.length, 1)
   assert.deepEqual(await readWorkerSettings(), JSON.parse(saved.body).settings)
 })

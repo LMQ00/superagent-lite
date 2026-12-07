@@ -29,6 +29,9 @@ export const SKILL_AUTHOR = 'memory'
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const KNOWLEDGE_ID = /^[a-z0-9-]{1,64}$/
 const writes = new Map()
+// Archive usage is read after every worker turn, so keep the total from the
+// first scan and update it from our own writes instead of re-walking the tree.
+const archiveTotals = new Map()
 
 function serialize(key, operation) {
   const previous = writes.get(key) ?? Promise.resolve()
@@ -300,12 +303,15 @@ function archivePath(root, source) {
   return join(root, 'task', 'archive', `${key}.json`)
 }
 
+function sessionRecordName(sessionId) {
+  return `${createHash('sha256').update(sessionId).digest('hex')}.md`
+}
+
 function sessionRecordPath(root, sessionId) {
   if (typeof sessionId !== 'string' || !sessionId || sessionId.includes('\0')) {
     throw new TypeError('A worker session record requires a Session id')
   }
-  const key = createHash('sha256').update(sessionId).digest('hex')
-  return join(root, 'task', 'archive', 'sessions', `${key}.md`)
+  return join(root, 'task', 'archive', 'sessions', sessionRecordName(sessionId))
 }
 
 export function createMemoryStore(directory = join(homedir(), '.dsh', 'superagent-lite'), options = {}) {
@@ -710,9 +716,77 @@ export function createMemoryStore(directory = join(homedir(), '.dsh', 'superagen
     })
   }
 
+  const archiveRoot = join(root, 'task', 'archive')
+  const sessionArchiveRoot = join(archiveRoot, 'sessions')
+  const archiveKey = `archive:${root}`
+
+  async function archiveEntries() {
+    const collect = async (directory, kind, pattern) => {
+      let names
+      try {
+        names = await readdir(directory, { withFileTypes: true })
+      } catch (error) {
+        if (error.code === 'ENOENT') return []
+        throw error
+      }
+      const found = []
+      for (const name of names) {
+        if (!name.isFile() || !pattern.test(name.name)) continue
+        const path = join(directory, name.name)
+        let info
+        try {
+          info = await stat(path)
+        } catch (error) {
+          if (error.code === 'ENOENT') continue
+          throw error
+        }
+        found.push({ path, name: name.name, kind, bytes: info.size, mtimeMs: info.mtimeMs })
+      }
+      return found
+    }
+    const entries = [
+      ...await collect(archiveRoot, 'turn', /^[a-f0-9]{64}\.json$/),
+      ...await collect(sessionArchiveRoot, 'session', /^[a-f0-9]{64}\.md$/),
+    ]
+    return entries.sort((left, right) => left.mtimeMs - right.mtimeMs || left.name.localeCompare(right.name))
+  }
+
+  async function archiveUsage() {
+    return serialize(archiveKey, async () => {
+      let total = archiveTotals.get(root)
+      if (total === undefined) {
+        const entries = await archiveEntries()
+        total = {
+          bytes: entries.reduce((sum, entry) => sum + entry.bytes, 0),
+          entries: entries.length,
+        }
+        archiveTotals.set(root, total)
+      }
+      return { bytes: total.bytes, entries: total.entries }
+    })
+  }
+
   async function writeArchive(source, value) {
     const path = archivePath(root, source)
-    await writeDocument(path, { version: VERSION, source, value })
+    await serialize(archiveKey, async () => {
+      const total = archiveTotals.get(root)
+      let previous = 0
+      let existed = false
+      if (total) {
+        try {
+          previous = (await stat(path)).size
+          existed = true
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error
+        }
+      }
+      await writeDocument(path, { version: VERSION, source, value })
+      if (total) {
+        const info = await stat(path)
+        total.bytes += info.size - previous
+        if (!existed) total.entries += 1
+      }
+    })
   }
 
   async function readArchive(source) {
@@ -724,13 +798,81 @@ export function createMemoryStore(directory = join(homedir(), '.dsh', 'superagen
     return doc.value
   }
 
+  async function keepArchiveEntry(entry, keep, keepNames) {
+    if (keep.size === 0) return false
+    if (entry.kind === 'session') return keepNames.has(entry.name)
+    try {
+      const doc = JSON.parse(await readFile(entry.path, 'utf8'))
+      return typeof doc?.source?.sessionId === 'string' && keep.has(doc.source.sessionId)
+    } catch {
+      return false
+    }
+  }
+
+  // Oldest entries go first. A null limit clears every archive whose task is
+  // not running or unfinished; a byte limit stops once the total fits.
+  async function cleanArchive({ keepSessionIds = [], limitBytes = null } = {}) {
+    const keep = new Set((Array.isArray(keepSessionIds) ? keepSessionIds : [])
+      .filter(value => typeof value === 'string' && value !== ''))
+    const keepNames = new Set([...keep].map(sessionId => sessionRecordName(sessionId)))
+    const limit = limitBytes === undefined ? null : limitBytes
+    if (limit !== null && (!Number.isSafeInteger(limit) || limit < 0)) {
+      throw new TypeError('Archive limit must be a non-negative byte count or null')
+    }
+    return serialize(archiveKey, async () => {
+      const entries = await archiveEntries()
+      const before = {
+        bytes: entries.reduce((sum, entry) => sum + entry.bytes, 0),
+        entries: entries.length,
+      }
+      let bytes = before.bytes
+      let count = before.entries
+      let removedBytes = 0
+      let removedEntries = 0
+      for (const entry of entries) {
+        if (limit !== null && bytes <= limit) break
+        if (await keepArchiveEntry(entry, keep, keepNames)) continue
+        try {
+          await rm(entry.path, { force: true })
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error
+        }
+        bytes -= entry.bytes
+        count -= 1
+        removedBytes += entry.bytes
+        removedEntries += 1
+      }
+      const after = { bytes: Math.max(0, bytes), entries: Math.max(0, count) }
+      archiveTotals.set(root, after)
+      return { before, after, removed: { bytes: removedBytes, entries: removedEntries } }
+    })
+  }
+
   // The memory role receives this path instead of the transcript so it reads the
   // conversation itself. The record is rewritten on each extraction; one worker
   // Session triggers extraction at most once.
   async function writeSessionRecord(sessionId, text) {
     if (typeof text !== 'string' || !text.trim()) throw new TypeError('A worker session record requires conversation text')
     const path = sessionRecordPath(root, sessionId)
-    await writeTextAtomic(path, text)
+    await serialize(archiveKey, async () => {
+      const total = archiveTotals.get(root)
+      let previous = 0
+      let existed = false
+      if (total) {
+        try {
+          previous = (await stat(path)).size
+          existed = true
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error
+        }
+      }
+      await writeTextAtomic(path, text)
+      if (total) {
+        const info = await stat(path)
+        total.bytes += info.size - previous
+        if (!existed) total.entries += 1
+      }
+    })
     return path
   }
 
@@ -761,7 +903,9 @@ export function createMemoryStore(directory = join(homedir(), '.dsh', 'superagen
     writeSkills,
     deleteSkill,
     writeSessionRecord,
-    archive: Object.freeze({ write: writeArchive, read: readArchive }),
+    archive: Object.freeze({
+      write: writeArchive, read: readArchive, usage: archiveUsage, clean: cleanArchive,
+    }),
   }
 }
 
