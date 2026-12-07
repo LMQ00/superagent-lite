@@ -45,6 +45,9 @@ export function createPullRequestTool(ctx, agent, taskId) {
       }
       const repo = normalizePullRequestRepository(repository)
       if (!repo) throw new Error('repository must be a GitHub owner/name or URL')
+      if (Array.isArray(task.revertBranches) && task.revertBranches.length > 0) {
+        throw new Error('This task records reverts; a revert is delivered by merging the reviewed branch, not by a pull request')
+      }
       if (task.worktree?.path) {
         for (const branch of Array.isArray(task.mergeBranches) ? task.mergeBranches : []) {
           const contained = await runCommand(ctx, ['merge-base', '--is-ancestor', `refs/heads/${branch}`, 'HEAD'], task.worktree.path, exec.signal)

@@ -48,7 +48,11 @@ function mergeTargets(branches) {
   return branches.map(branch => `- ${branch}`)
 }
 
-export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'change', land = false, branches = [], git = true, attachments = [] }) {
+function revertTargets(branches) {
+  return branches.map(branch => `- ${branch}`)
+}
+
+export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'change', land = false, branches = [], revertBranches = [], git = true, attachments = [] }) {
   const attachmentSection = attachmentPathLines(attachments)
   const header = [
     `Project: ${project}`,
@@ -88,16 +92,21 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
     ].join('\n')
   }
   if (mode === 'merge') {
+    const targetSections = []
+    if (Array.isArray(branches) && branches.length > 0) {
+      targetSections.push('Merge targets (in this order):', ...mergeTargets(branches), '')
+    }
+    if (Array.isArray(revertBranches) && revertBranches.length > 0) {
+      targetSections.push('Revert targets (in this order):', ...revertTargets(revertBranches), '')
+    }
     return [
       ...header,
-      'Merge targets (in this order):',
-      ...mergeTargets(branches),
-      '',
+      ...targetSections,
       ...DATA_RULES,
       `- ${landingAuthorizationRule()}`,
       '',
       'Mode: merge',
-      '- The request merges the listed delivered worker branches into the base branch, or opens a pull request for each of them; the requirements say which delivery the user wants.',
+      '- The request merges the listed delivered worker branches into the base branch, reverts the listed branches that are already merged there, or opens a pull request for each merge target; the requirements say which operations the user wants.',
       '- The worker records the delivery and the plugin performs it only after review. Do not run git push, gh, or git merge yourself; those commands are refused.',
       '',
       'Before:',
@@ -108,14 +117,17 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
       'During:',
       '- For a merge request, call merge_branch for each target branch in order; it merges the branch into your assigned worktree branch and resolves nothing for you.',
       '- If merge_branch reports a conflict, resolve it in the worktree, stage and commit the resolution, run the relevant tests, then continue with the remaining targets.',
+      '- For a revert request, call revert_branch for each revert target branch in order; it undoes that branch\'s merge commit in your worktree branch. If it reports a conflict, resolve it, stage the files, run git -c core.editor=true revert --continue, run the relevant tests, then continue with the remaining targets.',
       '- Do not merge the target branches into the base branch directly; after review the plugin merges your reviewed merge branch into the base branch.',
-      '- After every target is merged, call request_merge once; it records that the plugin should merge this branch into the base after review and takes no branch argument because a merge always lands the current branch.',
-      '- For a pull request request, do not call merge_branch.',
+      '- Do not revert a target branch in the base branch directly; revert_branch only changes your worktree branch, and the plugin applies the reviewed revert with the merge.',
+      '- After every merge target is merged and every revert target is reverted, call request_merge once; it records that the plugin should merge this branch into the base after review and takes no branch argument because a merge always lands the current branch.',
+      '- For a pull request request, do not call merge_branch or revert_branch.',
       '- The title is a label; Requirements is the request. Make routine implementation choices yourself.',
-      '- Run the relevant tests after the merge is complete and fix failures your merge introduces; report pre-existing or unrelated failures honestly.',
+      '- Run the relevant tests after the operations are complete and fix failures your merge or revert introduces; report pre-existing or unrelated failures honestly.',
       '',
       'After:',
       '- For a merge request, commit the merged worktree, then call review_worker_commit; a separate reviewer that may only edit files under ./tmp and cannot change branches reviews that commit.',
+      '- For a revert request, commit the reverted worktree, then call review_worker_commit; the reviewer checks that the recorded branches are undone.',
       '- To attach a local screenshot or diagram to the review request, pass its PNG/JPEG/WebP/GIF path in review_worker_commit\'s images; the reviewer model must accept image input.',
       '- Assess each finding. Fix real defects; commit and request review after each new commit until it approves or you are genuinely blocked.',
       '- If review still blocks on a finding you decline, say why and report INCOMPLETE instead of repeating the same review.',
@@ -178,6 +190,7 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
     '- Assess each finding. Fix real defects; commit and request review after each new commit until it approves or you are genuinely blocked.',
     '- If review still blocks on a finding you decline, say why and report INCOMPLETE instead of repeating the same review.',
     `- ${landingRule(land, baseBranch)}`,
+    '- When the requirements need CI/CD, pushing the reviewed commit on the assigned branch to the remote triggers it; push only when the landing rule above authorizes it.',
     '',
     ...REPORTING,
   ].join('\n')

@@ -1,6 +1,10 @@
 import { isAbsolute, resolve } from 'node:path'
 
 const MODES = ['change', 'report', 'answer', 'merge', 'remove']
+// A merge task is the singleton git-operation mode: one worker merges some
+// branches and reverts the merge of others, and the plugin performs the
+// reviewed result after the worker ends.
+const OPERATIONS = ['merge', 'revert']
 const BRANCH_NAME = /^[A-Za-z0-9._/-]{1,200}$/
 const TASK_ID = /^[a-f0-9]{16}$/
 const MAX_TARGETS = 20
@@ -56,11 +60,13 @@ export function validateDispatchArguments(args) {
   if (!MODES.includes(mode)) throw new TypeError('mode must be change, report, answer, merge, or remove')
   if (mode === 'answer') {
     if (args.project !== undefined) throw new TypeError('project is only accepted for change, report, merge, or remove tasks')
+    if (args.operation !== undefined) throw new TypeError('operation is only accepted for merge tasks')
     return { delegate: false, mode }
   }
   if (mode === 'remove') {
     if (args.land !== undefined) throw new TypeError('land is only accepted for change, report, or merge tasks')
     if (args.worktreeName !== undefined) throw new TypeError('worktreeName is only accepted for change and merge tasks')
+    if (args.operation !== undefined) throw new TypeError('operation is only accepted for merge tasks')
     return {
       delegate: false, mode, branches: validateTargets(args.branches, 'remove'),
       ...(args.project === undefined ? {} : { project: validateProject(args.project) }),
@@ -78,11 +84,17 @@ export function validateDispatchArguments(args) {
   if (mode === 'report' && land) throw new TypeError('report-only tasks cannot be authorized to land')
   if (mode === 'merge') {
     if (!land) throw new TypeError('merge tasks require land=true')
+    const operation = args.operation === undefined ? 'merge' : args.operation
+    if (!OPERATIONS.includes(operation)) throw new TypeError('operation must be merge or revert')
+    if (operation === 'revert' && args.branches === undefined) {
+      throw new TypeError('operation=revert requires branches naming at least one merged branch or task ID')
+    }
     return {
-      delegate: true, title, project, task, mode, land, worktreeName,
-      branches: validateTargets(args.branches, 'merge', false),
+      delegate: true, title, project, task, mode, land, worktreeName, operation,
+      branches: validateTargets(args.branches, operation, operation === 'revert'),
     }
   }
+  if (args.operation !== undefined) throw new TypeError('operation is only accepted for merge tasks')
   if (args.branches !== undefined) throw new TypeError('branches are only accepted for merge and remove tasks')
   return {
     delegate: true, title, project, task, mode, land,

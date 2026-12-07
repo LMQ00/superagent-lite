@@ -104,7 +104,7 @@ function harness({ baseCommit, head, repo, attachments, evidence = 'diff', verdi
 
 let nextId = 0
 async function fixture(options = {}) {
-  const { mode, mergeBranches, ...harnessOptions } = options
+  const { mode, mergeBranches, revertBranches, ...harnessOptions } = options
   const { repo, baseCommit, head } = await setupRepo()
   const id = (++nextId).toString(16).padStart(16, '0')
   const worker = { id: `worker-${id}`, session: { id: `worker-${id}` } }
@@ -122,6 +122,7 @@ async function fixture(options = {}) {
     worktree: { path: repo, branch: 'main' },
     ...(mode ? { mode } : {}),
     ...(mergeBranches ? { mergeBranches } : {}),
+    ...(revertBranches ? { revertBranches } : {}),
     ...(options.task ?? {}),
   })
   const { ctx, activations } = harness({ baseCommit, head, repo, ...harnessOptions })
@@ -177,6 +178,16 @@ test('the reviewer prompt lists merge targets in order for merge tasks', async (
   assert.match(text, /Merge targets \(in this order\):\n- sl-one\n- sl-two\n/)
   assert.match(text, /must merge every target branch listed above, in this order, into the base branch/)
   assert.match(text, /Check that none is missing and that no other branch was merged in/)
+})
+
+test('the reviewer prompt lists revert targets for a revert task', async () => {
+  const { worker, activations, review } = await fixture({ mode: 'merge', revertBranches: ['sl-one'] })
+  assert.match(await review.execute({}, { agent: worker, signal: new AbortController().signal }), /^Approved for /)
+  const text = activations[0].prompt[0].text
+  assert.match(text, /Revert targets \(in this order\):\n- sl-one\n/)
+  assert.match(text, /must undo the merge of every target branch listed above/)
+  assert.match(text, /Check that each recorded branch is reverted/)
+  assert.doesNotMatch(text, /Merge targets/, 'a revert-only task does not list merge targets')
 })
 
 test('the review request carries local images after the prompt text', async () => {

@@ -47,6 +47,13 @@ test('an explicitly authorized change task may push but must not merge', () => {
   assert.doesNotMatch(text, /Landing is not authorized/)
 })
 
+test('change tasks that need CI/CD trigger it by pushing the reviewed branch', () => {
+  const text = prompt()
+
+  assert.match(text, /When the requirements need CI\/CD, pushing the reviewed commit on the assigned branch to the remote triggers it/)
+  assert.match(text, /push only when the landing rule above authorizes it/)
+})
+
 test('merge tasks get their targets, merge tool, review, and recorded delivery order', () => {
   const text = buildWorkerPrompt({
     title: 'Merge delivered branches',
@@ -72,6 +79,30 @@ test('merge tasks get their targets, merge tool, review, and recorded delivery o
   assert.match(text, /Do not combine target branches into one branch for a pull request/)
   assert.match(text, /call message_router once with the final conclusion/)
   assert.doesNotMatch(text, /Mode: change/)
+})
+
+test('a revert merge task gets its revert targets and the tool that undoes each merge', () => {
+  const text = buildWorkerPrompt({
+    title: 'Revert a delivered branch',
+    project: '/projects/alpha',
+    baseBranch: 'main',
+    task: 'Undo the merge of the delivered branch.',
+    mode: 'merge',
+    land: true,
+    revertBranches: ['sl-two'],
+  })
+
+  assert.match(text, /^Project: \/projects\/alpha/)
+  assert.match(text, /Revert targets \(in this order\):\n- sl-two/)
+  assert.doesNotMatch(text, /Merge targets \(in this order\)/)
+  assert.match(text, /reverts the listed branches that are already merged there/)
+  assert.match(text, /call revert_branch for each revert target branch in order/)
+  assert.match(text, /undoes that branch's merge commit in your worktree branch/)
+  assert.match(text, /git -c core.editor=true revert --continue/)
+  assert.match(text, /Do not revert a target branch in the base branch directly/)
+  assert.match(text, /commit the reverted worktree, then call review_worker_commit/)
+  assert.match(text, /commit the merged worktree, then call review_worker_commit/i)
+  assert.match(text, /call request_merge once/)
 })
 
 test('a pull-request merge task records the repository without merging the targets', () => {

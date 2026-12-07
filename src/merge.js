@@ -296,3 +296,34 @@ export async function tipMergedInto(ctx, projectRoot, tip, baseTip, signal) {
   return runCommand(ctx, ['merge-base', '--is-ancestor', tip, baseTip], projectRoot, signal)
     .then(() => true, () => false)
 }
+
+// The merge commit that brought `branch` into `revision`. Both a direct
+// delivery and a merge worker's consolidated branch can bring the branch in:
+// a combined delivery merge's second parent holds several branches, so
+// reverting that commit would undo the whole delivery. Walk the merge commits
+// on the ancestry path from the branch tip to the revision and prefer the
+// merge that introduced the branch into another line (its second parent is in
+// the branch's history and its first parent is not); only when no such inner
+// merge exists fall back to the delivery merge whose second parent is the
+// branch tip. A branch merged by fast-forward has no merge commit.
+export async function mergedBranchCommit(ctx, revision, branch, cwd, signal) {
+  if (typeof branch !== 'string' || !branch) return undefined
+  const tip = await runCommand(ctx, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`], cwd, signal)
+    .catch(() => undefined)
+  if (!tip) return undefined
+  const reachable = new Set(
+    (await runCommand(ctx, ['rev-list', tip], cwd, signal)).split('\n').filter(Boolean),
+  )
+  const listing = await runCommand(ctx, ['rev-list', '--merges', '--parents', '--ancestry-path', `${tip}..${revision}`], cwd, signal)
+  let delivery
+  for (const line of listing.split('\n')) {
+    if (!line) continue
+    const [commit, first, second, ...rest] = line.split(' ')
+    if (!commit || !first || !second || rest.length > 0) continue
+    const fromBranch = reachable.has(second)
+    if (!fromBranch) continue
+    if (!reachable.has(first)) return commit
+    delivery ??= commit
+  }
+  return delivery
+}

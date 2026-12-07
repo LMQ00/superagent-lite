@@ -103,7 +103,7 @@ async function runningTask(id, workerSessionId, { mode = 'change', worktree } = 
 
 const workerTools = [
   'create_worktree', 'merge_branch', 'message_router', 'report_task', 'request_merge',
-  'request_pull_request', 'review_worker_commit',
+  'request_pull_request', 'revert_branch', 'review_worker_commit',
 ]
 
 test('apply registers a live worker that predates this plugin instance', async () => {
