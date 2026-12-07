@@ -17,20 +17,21 @@
 | 报告与路由消息 | 工具描述、`images` 参数和长度限制 | `src/report-tool.js:11-21`、`src/message-router.js:7-17` |
 
 
-| 记忆提示词与工具 | memory 角色提示词、字段、skill 规则、全局/项目知识库查询/读取/写入工具，以及 Router/Worker/Reviewer 的记忆注入 | `src/memory.js:10-576` |
+| 记忆提示词与工具 | memory 角色提示词、字段、skill 规则、全局/项目知识库查询/读取/写入工具，以及 Router/Worker/Reviewer 的记忆注入 | `src/memory.js:11-580` |
 | 派发提醒 | 重开回合时插入的提醒文字 | `src/turn-guard.js:7` |
-| 面板文字 | 任务状态、动作（停止、删除、合并、提交 PR、审查、删除分支、任务与分支的一键删除）、分支 / worktree 删除和弹窗的中英文字典 | `client.js:6-196` |
+| 面板文字 | 任务状态、动作（停止、删除、合并、提交 PR、审查、删除分支、任务与分支的一键删除）、分支 / worktree 删除和弹窗的中英文字典 | `client.js:8-216` |
 
 提示词文字都在仓库文件里，没有提示词编辑器；改文字等于改文件并重载 bundle。面板「设置」标签页保存 worker 模型和并发上限，不编辑提示词；记忆由 memory 角色维护，「记忆系统」标签页展示并可删除单条记忆、memory 管理的 skill 和知识，没有新增或编辑入口。
 
 ## Worker 运行时设置
 
-面板「设置」标签页把两项 worker 默认值保存到 `~/.dsh/superagent-lite/worker-settings.json`，只允许安装 owner 读写；文件缺失或内容无效时回到默认值（`src/worker-settings.js`、`src/settings-panel.js`）。
+面板「设置」标签页把 worker 默认值和存档占用上限保存到 `~/.dsh/superagent-lite/worker-settings.json`，只允许安装 owner 读写；文件缺失或内容无效时回到默认值（`src/worker-settings.js`、`src/settings-panel.js`）。
 
 | 项 | 默认 | 约束 | 生效方式 |
 | --- | --- | --- | --- |
 | `workerModel` | `null`，跟随 DSH 默认模型 | `{ provider, model, reasoningEffort? }`；provider 和 model 必填，三项都留空保存 `null` | 启动新 worker 时作为 `agentOptions` 传给 `ctx.subagents.startActivation`；已有 worker 保持原选择 |
 | `maxWorkers` | 3 | 1–16 的整数 | 启动队列在名额内启动新 worker；超出的 Task 写为 `queued` 并等待；review 不占 worker 名额，但和 worker 一起计入 Host 的 `maxActiveSubagents`，Host 报限额时 Task 退回 `queued` 而不是失败 |
+| `archiveLimitBytes` | 1073741824（1G） | 只接受 10485760、104857600、524288000、1073741824、5368709120、10737418240 和 `null`（无限制） | 保存时和每次 Worker 回合写入归档后，超过上限就按最旧存档清理；运行中或未完成任务相关的存档保留，`null` 不自动清理 |
 
 保存模型时会用 Host 的模型目录校验服务商和模型是否存在；目录暂时不可用时仍允许保存已知名称。改设置只影响之后启动的 worker，不重写运行中或已结束的 Task。
 
@@ -149,11 +150,11 @@ Host 拼装系统提示，再在模型调用前附上运行时上下文。插件
 | `cordis.patch.yml` | 新的捆绑组成 | bundle 加载时 |
 | `src/` 里的 persona 和工具文字 | 下一次拼装的文本 | Session 或 Worker 创建时，以及之后的回合 |
 | `client.js` 面板字典 | 新的面板文案 | 客户端 bundle 加载时 |
-| Worker 设置 | `~/.dsh/superagent-lite/worker-settings.json` 中的 `workerModel` 和 `maxWorkers` | 启动新 worker 时读取；面板保存后立即影响之后的派发 |
+| Worker 设置 | `~/.dsh/superagent-lite/worker-settings.json` 中的 `workerModel`、`maxWorkers` 和 `archiveLimitBytes` | 启动新 worker 时读取模型和并发上限；面板保存后立即影响之后的派发；每次归档写入后按存档上限检查 |
 | 全局记忆与共享 skill | `~/.dsh/superagent-lite/memory/global.json` 中的 `userProfile`，以及 `author: memory` 的全局 skill（位于 `~/.agents/skills/<skill名>/SKILL.md`） | Router 插件装载时；Worker 和 Reviewer 创建时读取 catalog；由这些 skill 新增、修改或删除引起的 catalog 变化不热更新已有会话 |
 | 项目记忆与项目 skill | `~/.dsh/superagent-lite/memory/projects/<hash>.json` 中的 `responsibilities` 和 `positioning`，以及 `author: memory` 的项目 skill（位于 `<项目根>/.dsh/skills/<skill名>/SKILL.md`） | Worker 创建时、Reviewer 每次审查前读取；已运行的 Worker/Reviewer 会话不接收由这些 skill 变化引起的 catalog 更新 |
 | 全局知识库 | `~/.dsh/superagent-lite/memory/knowledge.json` | 应用级 `knowledge_query` / `knowledge_get` 每次查询时读取，所有角色可用；`knowledge_write` 立即写回 |
 | 项目知识库 | `~/.dsh/superagent-lite/memory/knowledge/<sha256(项目根)>.json` | 应用级 `knowledge_query` / `knowledge_get` 按当前项目读取；`knowledge_write`（`scope=project`）立即写回 |
-| 原始归档 | `~/.dsh/superagent-lite/task/archive/<hash>.json` 和 `task/archive/sessions/<sha256(Session ID)>.md` | 每个 Worker 回合 `turn/end` 时写回合事件；memory 触发时写会话记录并只把路径交给 memory；其他模型工具没有专用读取入口，Git 与非 Git 项目位置相同 |
+| 原始归档 | `~/.dsh/superagent-lite/task/archive/<hash>.json` 和 `task/archive/sessions/<sha256(Session ID)>.md` | 每个 Worker 回合 `turn/end` 时写回合事件；memory 触发时写会话记录并只把路径交给 memory；其他模型工具没有专用读取入口，Git 与非 Git 项目位置相同；超过 `archiveLimitBytes` 时按最旧优先清理，面板「一键清理」立即清理已完成任务和无任务记录的存档（`src/archive-cleanup.js`、`src/settings-panel.js`） |
 
 Task 保留派发时保存的需求。改提示词不会重写运行中或已结束的 Task；Reviewer 仍按保存的需求判断，follow-up 只作上下文（`src/dispatch.js:73-86`、`src/review.js:71-86`）。

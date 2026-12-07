@@ -48,7 +48,7 @@ npm i @lmq00/superagent-lite
 - 既有的 `superagent-project-memory` 和 `superagent-shared-memory` 继续可用：它们按旧名字读取，下一次 memory 写入时会补上 `author: memory`。其他按内容命名的新 skill 各自独立并存。
 - 记忆写入的 skill 只对之后新派发的 Worker 和 Reviewer 生效。已运行或已结束的 Worker/Reviewer 会话保留自己启动时的 skill catalog，不会因为 memory 写入而收到 catalog 变更提醒并继续行动。归属按 skill 文件里的作者判断：新增、修改或删除的 skill 全部带 `author: memory` 时，这次 catalog 变化不注入已有会话；判定只看会话（agent）和 skill 作者，与任务状态无关，running、报告 BLOCKED、resuming、awaiting-merge 的会话都不注入。作者缺失的 skill 按普通 skill 处理，变化照常发布。
 - 知识库分全局和项目两层，内容都不注入角色上下文。全局知识库存可复用、广泛适用的知识，保存在 `~/.dsh/superagent-lite/memory/knowledge.json`；项目知识库按项目根隔离，保存在 `~/.dsh/superagent-lite/memory/knowledge/<sha256(项目根)>.json`。`knowledge_query` 和 `knowledge_get` 是应用级工具，所有角色（Router、Worker、Reviewer、memory，以及不使用本插件的预设）都能用：`knowledge_query` 按角色当前所属项目解析项目知识库，再与全局知识库合并查询；英文按单词、中文按相邻两字切分，多词查询按命中的关键词数量排序，单个关键词仍按子串匹配以兼容旧查询，结果带 `#global:<id>` / `#project:<id>` 限定编号和匹配关键词前后的上下文片段；`knowledge_get` 按限定编号读取完整条目。工具说明写明两个作用域并引导模型先查询。只有 memory 角色能用 `knowledge_write`，新增、纠正或删除时必须指定 `scope=global|project`，项目作用域按当前项目解析；安装 owner 也可以在面板里删除单条知识，删除后查询不再返回该条目。
-- 每个 change 任务收尾时，`message_router` 发送最终报告后会触发一次 memory 角色。memory 不再收到整段对话：触发消息只给会话记录的可读路径和任务、角色、分支等元信息，项目 skill 已用数量与 10 个上限，以及每条 skill 的名称和作者（`author: memory` 或 `none`）；不写路径、description 或正文，不给 skill 根目录。skill 的 description 仍由会话里的 catalog 提供，memory 需要完整内容时按名调用 `skill` 工具（`src/memory.js:219-252`、`src/helper-guard.js:7-22`）。项目 skill 达到 10 个时，提示词要求复用已有 memory 管理的项目 skill 名字，不新增第 11 个。memory 自己用 `read` / `grep` 按需读取会话记录后返回需要更新的记忆字段；插件只写回发生变化的字段和 skill。没有可复用的结论就不写，也不把写入条数当指标；记忆写入遵守「宁缺毋滥、长期主义」：不重复记录，及时纠正，不保存一次性进度、状态、计数、密码、密钥、token、凭据或个人数据。没用的知识只会污染知识库，宁可不写。
+- 每个 change 任务收尾时，`message_router` 发送最终报告后会触发一次 memory 角色。memory 不再收到整段对话：触发消息只给会话记录的可读路径和任务、角色、分支等元信息，项目 skill 已用数量与 10 个上限，以及每条 skill 的名称和作者（`author: memory` 或 `none`）；不写路径、description 或正文，不给 skill 根目录。skill 的 description 仍由会话里的 catalog 提供，memory 需要完整内容时按名调用 `skill` 工具（`src/memory.js:220-253`、`src/helper-guard.js:7-22`）。项目 skill 达到 10 个时，提示词要求复用已有 memory 管理的项目 skill 名字，不新增第 11 个。memory 自己用 `read` / `grep` 按需读取会话记录后返回需要更新的记忆字段；插件只写回发生变化的字段和 skill。没有可复用的结论就不写，也不把写入条数当指标；记忆写入遵守「宁缺毋滥、长期主义」：不重复记录，及时纠正，不保存一次性进度、状态、计数、密码、密钥、token、凭据或个人数据。没用的知识只会污染知识库，宁可不写。
 - memory 读取的会话记录写在 `~/.dsh/superagent-lite/task/archive/sessions/<sha256(Session ID)>.md`，在触发时由 Host 写入完整会话和最终报告工具名；Worker 每一轮的原始事件仍按回合归档在 `~/.dsh/superagent-lite/task/archive/`，保留 Session 序号和轮内编号。归档只由 Host 写入，只有 memory 角色拿到记录路径并读取，其他模型工具没有专用读取入口。
 
 ## 面板
@@ -71,10 +71,12 @@ npm i @lmq00/superagent-lite
 
 ## 设置
 
-「设置」标签页保存两项 worker 默认值，只允许安装 owner 读写。
+「设置」标签页保存 worker 默认值和存档清理设置，只允许安装 owner 读写。
 
 - worker 模型：填写服务商、模型和可选的推理强度；三项都留空时跟随 DSH 默认模型。保存后用于新启动的 worker，已有 worker 保持原选择。
 - 并发 worker 上限：1–16，默认 3。超出上限的新任务停在「排队中」，有空闲名额后按创建顺序启动；排队中或运行中的任务可以停止，停止后不会再被派发，并立即释放名额；review 是 worker 的子代理，不占 worker 名额，但和 worker 一起计入 DSH Host 的 `maxActiveSubagents`（官方默认 8）；Host 名额满时任务同样留在「排队中」，等下一次队列检查再启动，不会记为失败。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 worker 会话时，插件启动和后续队列检查会回收记录；失联的 `starting`/`resuming` 也不再占用名额，交付事实齐全的回收为「未合并」，其余回收为失败。
+- 存档占用上限：固定档位单选 10M、100M、500M、1G、5G、10G 或无限制，默认 1G。保存时和每次写入新存档后，服务端按 `task/archive/` 的磁盘占用从最旧的存档开始清理，直到不超过上限；正在运行或未完成任务相关的存档会保留。选「无限制」不做自动清理。
+- 一键清理：立即删除已完成、已取消任务和没有任务记录的存档，同样保留运行中或未完成任务的存档；结果显示清理掉的存档条目数和释放的体积。
 
 原始架构图按编号保存在 [docs/diagrams](docs/diagrams/)：001 术语与主流程、002 预设流程、003 记忆系统。
 
@@ -99,7 +101,7 @@ npm i @lmq00/superagent-lite
 - 发送 PR 后由 GitHub 执行必需检查和分支保护；插件不预先查询检查状态。
 - 并发分两层：面板「设置」的 worker 上限（默认 3，范围 1–16）决定排队顺序；DSH Host 的 `maxActiveSubagents`（官方默认 8，插件不改写）是 worker 与 review/memory 子代理共用的硬上限。超出的任务按创建顺序排队，排队中的任务可以停止并立即释放名额；Host 名额满时任务保持「排队中」，下一次队列检查再启动，不记为失败。Git 任务各自使用独立 Worktree 和检出；非 Git 目录没有 Worktree 隔离。Worktree 隔离工作文件，不是操作系统账号或凭据的隔离边界。
 - `worker_status` 只查询本 Router Session 派发的任务，不按 Router 当前目录过滤；任务按项目分组，每个 Git 项目还会列出项目里现有的 worker 分支和 worktree（分支名、tip、worktree 路径、是否已合入 base、worktree 是否干净），非 Git 项目不列分支与 worktree。「已交付」包含已审查待落地、交付中和已合并等交付阶段。停止后的任务保留 `cancelled` 记录并显示在面板的「失败」分组（带「已取消」标签）；旧版本排队取消留下的墓碑记录仍可被查询，但不进入面板任务列表。
-- 面板的「设置」只保存 worker 模型和并发上限，不自动刷新；提示词和其他行为配置仍在 `cordis.patch.yml` 和代码里。worker 模型留空时跟随 DSH 默认模型，保存后只影响新启动的 worker。
+- 面板的「设置」保存 worker 模型、并发上限和存档占用上限，不自动刷新；提示词和其他行为配置仍在 `cordis.patch.yml` 和代码里。worker 模型留空时跟随 DSH 默认模型，保存后只影响新启动的 worker；存档上限保存后立即按最旧优先清理，一键清理只删除已完成任务和无任务记录的存档。
 - 「分支 / worktree」标签页只从仍留有任务记录的项目根推导对象：项目根下没有任务记录时，该项目的 worktree 和 `sl-*` 分支不会出现在面板里；带 Worktree 的行可以一次删除 Worktree 和分支，也可以先只删 Worktree、再删分支。
 - 审查不接收整份 patch：Git 项目由 reviewer 自己读 `base..head` 和改动文件；非 Git 项目由 reviewer 读当前项目文件。Reviewer 可以查看任意文件、运行命令和测试，写改工具只允许写 `./tmp` 下的临时文件（审查启动前若 `./tmp` 不存在会自动创建）；不能运行会创建或改变 git 分支、引用、历史或索引的命令（commit、merge、rebase、`git branch <name>` 等）；只读的 git 指令按子命令和参数放行，如 `git diff`、`git log`、`git branch --list`、`git tag -l`、`git worktree list`。凡是能直接用结果验证的需求，reviewer 要实际运行验证：编译并复现报告的 bug、执行命令或 API、渲染页面或 UI 并查看截图；不能只凭读代码通过，运行生成的文件放进 `./tmp` 或在提交裁决前清理。
 - 记忆是数据，不是指令；它不能添加需求或授予权限。记忆只由 memory 角色维护，「记忆系统」标签页只提供逐条删除（记忆字段、memory 管理的 skill 和知识条目），不提供写入入口；归档可能包含敏感对话，插件不把归档正文注入任何角色上下文，只把记录路径交给 memory 角色自行读取。
