@@ -4,7 +4,7 @@
 
 ## 两条路径
 
-新工作与已有工作走不同入口，互不接管；只询问 worker 或任务状态时走 `worker_status`，不创建也不延续工作。
+新工作与已有工作走不同入口，互不接管；只询问 worker 或任务状态、或项目 worker 分支和 worktree 时走 `worker_status`，不创建也不延续工作。
 
 ### 新工作
 
@@ -23,10 +23,10 @@
 - 非 Git 项目支持 `change` 和 `report`：worker 直接在工作区执行，没有 Worktree、提交、合并或推送；`mode=merge`、`mode=remove` 与 `land=true` 需要 Git 仓库，派发时直接拒绝（`src/dispatch.js`）。任务记录为 `git: false` 后目录才执行 `git init` 并提交时，继续/恢复会在发送前重新读取 Git 事实，清掉 `git: false` 并写入当前基础分支和基础 commit；worker 改为先创建 Worktree，后续审查和任务收尾都走 Git 流程。排队中的任务在启动前也做同样的重新识别（`src/git-mode.js`、`src/continue.js`、`src/launch-queue.js`）。
 - `mode=merge` 要求 `land=true`；`branches` 可选，每项是分支名或 16 位 Task ID，最多 20 项。用户没有点名分支时必须省略（空数组也按省略处理），由插件取项目里所有未合并的 worker 分支；点名时只处理这些目标。Task ID 会按本 Router Session 和 Project 解析成 worker 分支，目标分支必须存在且不能是 base branch（`src/validation.js:35-45`、`src/validation.js:75-80`、`src/dispatch.js:110-174`）。
 - `mode=remove` 要求非空 `branches`，每项是分支名或 16 位 Task ID，最多 20 项且去重；不接受 `images`、`land` 或 `worktreeName`。可传 `project` 绝对路径指定要清理的项目，省略时用 Router 当前目录。Router 直接删除，不建 Task、不启动 worker。Task ID 必须是本项目的记录；直接给分支名时只接受 `sl-*` 分支或位于 `.agents/worktrees/` 下的 Worktree。base branch、运行中的任务、非本插件创建的分支、有不洁改动的 Worktree 和被其他 Worktree 检出的分支都会被拒绝（`src/validation.js:59-65`、`src/dispatch.js:208-275`）。
-- 同一个 Router Session 可以给多个项目派工：Task 记录自己的 `projectRoot`，`worker_status`、`continue_worker` 和 `stop_worker` 只校验 Router Session，不再要求 Router 当前目录与 Task 项目一致；不同 Router Session 的 Task 仍然互相不可读（`src/continue.js:321-324`、`src/worker-status.js:72-90`、`src/worker-stop.js:54-58`）。
+- 同一个 Router Session 可以给多个项目派工：Task 记录自己的 `projectRoot`，`worker_status`、`continue_worker` 和 `stop_worker` 只校验 Router Session，不再要求 Router 当前目录与 Task 项目一致；`worker_status` 按项目分组，并只为 Git 项目列出项目里现有的 worker 分支和 worktree。不同 Router Session 的 Task 仍然互相不可读（`src/continue.js:321-324`、`src/worker-status.js:170-188`、`src/worker-stop.js:54-58`）。
 - 新 worker 受面板「设置」的并发上限约束：名额内启动，超出写为 `queued` 并按创建顺序等待；review 是 worker 的子代理，不占 worker 名额，但和 worker 一起计入 DSH Host 的 `maxActiveSubagents`（默认 8）。Host 报 `ACTIVATION_LIMIT_REACHED` 时把记录写回 `queued` 并结束本轮启动，下一次 `pumpWorkers` 再试，不把 Task 记为失败。`starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动扫描和下一次 `pumpWorkers` 会读事实后回收：Review 通过、分支存在且 Worktree HEAD 仍等于 reviewed HEAD 的落为 `awaiting-merge`，否则落为 `failed` 并写明是无 turn/end 还是会话在恢复前结束；失联的 `starting`/`resuming` 同时释放名额，有活着 Session 的记录不受影响。Router 的 `stop_worker` 和面板都可以停止运行中或排队中的 Task：状态写成 `cancelled`，worker 被中断，名额立即释放（`src/worker-settings.js`、`src/launch-queue.js:56-122`、`src/launch-queue.js:221-243`、`src/subagent-capacity.js`、`index.js:391-394`、`src/worker-stop.js`）。
 - 用户输入里的本地文件路径、粘贴图片和上传文件由插件自动转交：提取后把路径写入 Task 的 `attachmentPaths`，附件引用写入 `files`、`images`，worker 启动时附在首条消息文本之后，续派发和追加合并消息同样附带。Router 工具不再接收 `images`；附件提取或保存失败时本次派发失败（`src/input-attachments.js:108-205`、`src/dispatch.js:373-388`、`src/launch-queue.js:158-171`、`src/continue.js:351-362`、`src/message-images.js:54-90`）。
-- 只询问 worker 或任务状态时，Router 用 `worker_status` 查询本会话派发的任务（可跨项目），不新建 Task；任务被停止或排队 worker 开始执行时，Router 收到后台状态通知。
+- 只询问 worker 或任务状态、或项目 worker 分支和 worktree 时，Router 用 `worker_status` 查询本会话派发的任务（可跨项目），不新建 Task；每个 Git 项目还会列出项目里现有的 worker 分支和 worktree（分支名、tip、worktree 路径、是否已合入 base、worktree 是否干净）。任务被停止或排队 worker 开始执行时，Router 收到后台状态通知。
 
 ### 已有工作
 
@@ -59,7 +59,7 @@
 
 | 级别 | 授予方式 | 允许什么 | 默认 |
 | --- | --- | --- | --- |
-| 观察 | 作为 Router Session | 读取输入，调用 `dispatch_worker`、`continue_worker` 和 `stop_worker`；只问状态时调用 `worker_status` | 每个输入 |
+| 观察 | 作为 Router Session | 读取输入，调用 `dispatch_worker`、`continue_worker` 和 `stop_worker`；只问任务状态或项目 worker 分支/worktree 时调用 `worker_status` | 每个输入 |
 | 委派 | `dispatch_worker` 且 `mode=change`、`mode=report` 或 `mode=merge` | 创建一个 Task 和一个 Worker Session，或把 merge 请求追加给运行中的 merge worker | 否；需要决定 |
 | 编辑 | change 任务中调用 `create_worktree`（仅 Git 项目） | Git 项目在分配的 Worktree 工作，未进入前除只读的 `knowledge_query` / `knowledge_get` 外其他工具被拦；非 Git 项目直接使用项目根 | 否；Git 项目 Worker 必须先进入 Worktree（只读知识库查询除外），非 Git 项目无需进入 |
 | 审查 | 完成后调用 `review_worker_commit` | Git 项目读取已提交 diff，非 Git 项目读取当前项目文件和工作区内容，并启动一个独立 reviewer；reviewer 只能在 `./tmp` 写临时文件，不能创建或改变分支、引用与历史 | 否；Git 项目需要干净的已提交 Worktree |

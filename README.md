@@ -8,7 +8,7 @@
 - 不属于任何 Git 仓库的文件夹同样可以走完 change 和 report 流程：worker 直接在该目录执行，不建分支、Worktree 或提交；`review_worker_commit` 改为审查当前项目文件和实际工作区内容，任务以审查通过为完成。Git 专有的合并、发送 PR 和删除分支在非 Git 目录不可用。同一个会话里目录后来执行 `git init` 并提交后，继续/恢复该任务或启动排队中的任务时会重新读取 Git 事实，自动切换到分支和 Worktree 流程。
 - 审查通过的分支默认停在 reviewed commit；change worker 携带 `land=true` 时只可推送指派分支或开 PR。用户明确授权合并或为已交付分支开 PR 时，router 派发 merge worker：如果已有 merge worker 在运行，新请求追加给正在处理的那个 worker，不再派第二个。merge worker 对合并请求用 `merge_branch` 把目标分支合入自己的 worktree 分支并处理冲突，审查合并结果后用 `request_merge` 记录合入 base branch 的意图；PR 请求则用 `request_pull_request` 记录目标仓库，不合并这些分支。审查通过且 worker 结束后由插件执行实际操作：合并把 reviewed merge branch 本地合入 base branch，PR 则按分支逐个推送 reviewed SHA 并用 `gh` 打开，一个分支一个 PR。你也可以在面板合并或发送 PR：合并始终是本地 `git merge --no-ff`，不需要 `gh`；发送 PR 时选择一个 GitHub remote，推送审查过的 SHA。
 - 只有需要改项目文件时才走 `mode=change`；查询、诊断、编译、构建，或只靠命令执行就能完成或获知的任务走 `mode=report`：不建分支、不提交、不审查，worker 可在项目 checkout 里只读检查，只允许在 `./tmp` 下写临时文件（worker 启动时若 `./tmp` 不存在会自动创建），也可用网页搜索、网页读取和知识库查询做资料调研，最后用 `report_task` 把结论和证据交回 router；worker 仍按仓库 `AGENTS.md` 的约定执行，但该约定不能扩大只读任务的授权。
-- 想知道某个任务是排队中、运行中、已交付、已取消还是失败，直接问 router；它用 `worker_status` 查询本会话派发的任务（包括派到其他项目的任务），不重新派工。任务被停止、排队中的 worker 开始执行时，router 会收到后台状态通知。
+- 想知道某个任务是排队中、运行中、已交付、已取消还是失败，或者想知道项目里有哪些 worker 分支和 worktree，直接问 router；它用 `worker_status` 查询本会话派发的任务（包括派到其他项目的任务），按项目分组，并列出每个 Git 项目现有的 worker 分支和 worktree（分支名、tip、对应 worktree 路径、是否已合入 base、worktree 是否干净），不重新派工。任务被停止、排队中的 worker 开始执行时，router 会收到后台状态通知。
 
 ## 安装
 
@@ -98,7 +98,7 @@ npm i @lmq00/superagent-lite
 - 合并始终是本地 Git 操作，不需要 `gh` 账号；merge worker 的 PR 使用本机已有的 git 凭证推送每个目标分支的 reviewed SHA，并通过已登录的 `gh` 向用户指定的仓库逐个创建 PR。
 - 发送 PR 后由 GitHub 执行必需检查和分支保护；插件不预先查询检查状态。
 - 并发分两层：面板「设置」的 worker 上限（默认 3，范围 1–16）决定排队顺序；DSH Host 的 `maxActiveSubagents`（官方默认 8，插件不改写）是 worker 与 review/memory 子代理共用的硬上限。超出的任务按创建顺序排队，排队中的任务可以停止并立即释放名额；Host 名额满时任务保持「排队中」，下一次队列检查再启动，不记为失败。Git 任务各自使用独立 Worktree 和检出；非 Git 目录没有 Worktree 隔离。Worktree 隔离工作文件，不是操作系统账号或凭据的隔离边界。
-- `worker_status` 只查询本 Router Session 派发的任务，不按 Router 当前目录过滤；「已交付」包含已审查待落地、交付中和已合并等交付阶段。停止后的任务保留 `cancelled` 记录并显示在面板的「失败」分组（带「已取消」标签）；旧版本排队取消留下的墓碑记录仍可被查询，但不进入面板任务列表。
+- `worker_status` 只查询本 Router Session 派发的任务，不按 Router 当前目录过滤；任务按项目分组，每个 Git 项目还会列出项目里现有的 worker 分支和 worktree（分支名、tip、worktree 路径、是否已合入 base、worktree 是否干净），非 Git 项目不列分支与 worktree。「已交付」包含已审查待落地、交付中和已合并等交付阶段。停止后的任务保留 `cancelled` 记录并显示在面板的「失败」分组（带「已取消」标签）；旧版本排队取消留下的墓碑记录仍可被查询，但不进入面板任务列表。
 - 面板的「设置」只保存 worker 模型和并发上限，不自动刷新；提示词和其他行为配置仍在 `cordis.patch.yml` 和代码里。worker 模型留空时跟随 DSH 默认模型，保存后只影响新启动的 worker。
 - 「分支 / worktree」标签页只从仍留有任务记录的项目根推导对象：项目根下没有任务记录时，该项目的 worktree 和 `sl-*` 分支不会出现在面板里；带 Worktree 的行可以一次删除 Worktree 和分支，也可以先只删 Worktree、再删分支。
 - 审查不接收整份 patch：Git 项目由 reviewer 自己读 `base..head` 和改动文件；非 Git 项目由 reviewer 读当前项目文件。Reviewer 可以查看任意文件、运行命令和测试，写改工具只允许写 `./tmp` 下的临时文件（审查启动前若 `./tmp` 不存在会自动创建）；不能运行会创建或改变 git 分支、引用、历史或索引的命令（commit、merge、rebase、`git branch <name>` 等）；只读的 git 指令按子命令和参数放行，如 `git diff`、`git log`、`git branch --list`、`git tag -l`、`git worktree list`。凡是能直接用结果验证的需求，reviewer 要实际运行验证：编译并复现报告的 bug、执行命令或 API、渲染页面或 UI 并查看截图；不能只凭读代码通过，运行生成的文件放进 `./tmp` 或在提交裁决前清理。

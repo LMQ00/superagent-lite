@@ -13,7 +13,7 @@ export async function apply(ctx) {
   // Management tools for an already dispatched worker.
   ctx.tools.register(createContinueTool(ctx))
   ctx.tools.register(createStopTool(ctx))
-  ctx.tools.register(createWorkerStatusTool())
+  ctx.tools.register(createWorkerStatusTool(ctx))
   registerGlobalMemoryContext(ctx)
   registerRouterPrompt(ctx)
 }

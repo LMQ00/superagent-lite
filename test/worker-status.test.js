@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test, { after, beforeEach } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
+const run = promisify(execFile)
 const tmp = fileURLToPath(new URL('../tmp/', import.meta.url))
 await mkdir(tmp, { recursive: true })
 const home = await mkdtemp(join(tmp, 'worker-status-'))
@@ -18,7 +21,11 @@ const {
 const { stopWorker } = await import('../src/worker-stop.js')
 const { pumpWorkers } = await import('../src/launch-queue.js')
 
-after(() => rm(home, { recursive: true, force: true }))
+const repos = []
+after(async () => {
+  for (const root of repos) await rm(root, { recursive: true, force: true })
+  await rm(home, { recursive: true, force: true })
+})
 beforeEach(async () => {
   for (const task of await listTasks()) await removeTask(task.id)
   await rm(join(dataRoot, 'tasks', 'cancelled'), { recursive: true, force: true })
@@ -44,6 +51,82 @@ const exec = (routerSessionId = 'router') => ({
   agent: { id: routerSessionId, session: { id: routerSessionId } },
   signal: new AbortController().signal,
 })
+
+async function git(args, cwd) {
+  const { stdout } = await run('git', [
+    '-c', 'user.name=dsh', '-c', 'user.email=dsh@local', '-c', 'commit.gpgsign=false', ...args,
+  ], { cwd, maxBuffer: 1 << 20 })
+  return stdout.trimEnd()
+}
+
+function gitContext() {
+  return {
+    subprocess: {
+      async resolveExecutable(name) { return name },
+      spawn({ argv: [command, ...args], cwd, env }) {
+        let stdout = ''
+        let stderr = ''
+        const done = new Promise(resolve => {
+          execFile(command, ['-c', 'user.name=dsh', '-c', 'user.email=dsh@local', ...args], { cwd, env, maxBuffer: 1 << 20 }, (error, out, err) => {
+            stdout = out ?? ''
+            stderr = err ?? ''
+            resolve({ exitCode: error ? (typeof error.code === 'number' ? error.code : 1) : 0 })
+          })
+        })
+        return {
+          done,
+          collected: {
+            stdout: { readFrom: () => ({ text: stdout, lossy: false }) },
+            stderr: { readFrom: () => ({ text: stderr }) },
+          },
+        }
+      },
+    },
+  }
+}
+
+function escaped(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+// One merged branch without a worktree, one clean unmerged worktree and one
+// dirty unmerged worktree, all below the project's plugin Worktree directory.
+async function setupRepo() {
+  const root = await mkdtemp(join(tmp, 'worker-status-repo-'))
+  repos.push(root)
+  const repo = join(root, 'repo')
+  const worktrees = join(repo, '.agents', 'worktrees')
+  await mkdir(repo)
+  await git(['init', '-b', 'main'], repo)
+  await writeFile(join(repo, 'notes.txt'), 'original\n')
+  await git(['add', 'notes.txt'], repo)
+  await git(['commit', '-m', 'initial'], repo)
+  const baseCommit = await git(['rev-parse', 'HEAD'], repo)
+  await git(['branch', 'sl-merged', baseCommit], repo)
+  await mkdir(worktrees, { recursive: true })
+  const clean = join(worktrees, 'sl-feature')
+  await git(['worktree', 'add', '-b', 'sl-feature', clean, baseCommit], repo)
+  await writeFile(join(clean, 'notes.txt'), 'feature change\n')
+  await git(['commit', '-am', 'feature change'], clean)
+  const featureTip = await git(['rev-parse', 'HEAD'], clean)
+  const dirty = join(worktrees, 'sl-dirty')
+  await git(['worktree', 'add', '-b', 'sl-dirty', dirty, baseCommit], repo)
+  await writeFile(join(dirty, 'notes.txt'), 'dirty commit\n')
+  await git(['commit', '-am', 'dirty change'], dirty)
+  const dirtyTip = await git(['rev-parse', 'HEAD'], dirty)
+  await writeFile(join(dirty, 'notes.txt'), 'uncommitted change\n')
+  return { root, repo, clean, dirty, baseCommit, featureTip, dirtyTip }
+}
+
+function projectTask(facts, overrides = {}) {
+  return task({
+    projectRoot: facts.repo,
+    git: true,
+    baseCommit: facts.baseCommit,
+    baseBranch: 'main',
+    ...overrides,
+  })
+}
 
 test('worker status categories cover queued, running, delivered, cancelled and failed', () => {
   assert.equal(workerCategory({ status: 'queued' }), 'queued')
@@ -106,6 +189,66 @@ test('worker_status reports tasks from every project the router manages', async 
   assert.match(await tool.execute({ taskId: own.id }, exec()), /First project task/)
   assert.match(await tool.execute({ taskId: second.id }, exec()), /Second project task/)
 })
+
+test('worker_status lists each Git project branches and worktrees with tips, merge state and cleanliness', async () => {
+  const facts = await setupRepo()
+  const running = projectTask(facts, {
+    status: 'running',
+    title: 'Feature work',
+    workerSessionId: 'worker-feature',
+    worktree: { path: facts.clean, branch: 'sl-feature', baseCommit: facts.baseCommit, repositoryRoot: facts.repo, sourceBranch: 'main' },
+  })
+  const delivered = projectTask(facts, {
+    status: 'awaiting-merge',
+    title: 'Dirty work',
+    worktree: { path: facts.dirty, branch: 'sl-dirty', baseCommit: facts.baseCommit, repositoryRoot: facts.repo, sourceBranch: 'main' },
+  })
+  for (const record of [running, delivered]) assert.equal(await createTask(record), true)
+
+  const tool = createWorkerStatusTool(gitContext())
+  const report = await tool.execute({}, exec())
+  assert.match(report, new RegExp(`Project ${escaped(facts.repo)} \\(2 tasks; base main\\):`))
+  assert.match(report, /Running \(1\):\n- [a-f0-9]{16} \[running\] "Feature work"/)
+  assert.match(report, /Delivered \(1\):\n- [a-f0-9]{16} \[awaiting-merge\] "Dirty work"/)
+  assert.match(report, /Worker branches and worktrees \(3\):/)
+  assert.match(report, new RegExp(`- sl-merged; tip ${facts.baseCommit}; worktree none; merged into main`))
+  assert.match(report, new RegExp(`- sl-feature; tip ${facts.featureTip}; worktree ${escaped(facts.clean)}; not merged into main; worktree clean`))
+  assert.match(report, new RegExp(`- sl-dirty; tip ${facts.dirtyTip}; worktree ${escaped(facts.dirty)}; not merged into main; worktree has uncommitted changes`))
+  assert.match(report, /worker-feature/)
+  assert.match(report, /mode change/)
+
+  const single = await tool.execute({ taskId: running.id }, exec())
+  assert.equal(single.startsWith('Running:'), true)
+  assert.match(single, /Feature work/)
+  assert.doesNotMatch(single, /Worker branches and worktrees/)
+  assert.doesNotMatch(single, new RegExp(delivered.id))
+})
+
+test('worker_status groups Git facts per project and omits them for a non-git project', async () => {
+  const gitProject = await setupRepo()
+  const plainRoot = await mkdtemp(join(tmp, 'worker-status-plain-'))
+  repos.push(plainRoot)
+  const gitTask = projectTask(gitProject, {
+    status: 'running', title: 'Git project task', updatedAt: '2026-01-02T00:00:00.000Z',
+  })
+  const plainTask = task({
+    status: 'queued', title: 'Plain project task', projectRoot: plainRoot, git: false,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  })
+  for (const record of [gitTask, plainTask]) assert.equal(await createTask(record), true)
+
+  const report = await createWorkerStatusTool(gitContext()).execute({}, exec())
+  assert.match(report, new RegExp(
+    `Project ${escaped(gitProject.repo)} \\(1 task; base main\\):[\\s\\S]*`
+    + 'Worker branches and worktrees \\(3\\):[\\s\\S]*'
+    + `Project ${escaped(plainRoot)} \\(1 task\\):`,
+  ))
+  assert.equal(report.match(/Worker branches and worktrees \(3\):/g).length, 1)
+  assert.match(report, /Git project task/)
+  assert.match(report, /Plain project task/)
+  assert.doesNotMatch(report.split(`Project ${plainRoot}`)[1], /Worker branches and worktrees/)
+})
+
 
 test('workerStatusReport handles an empty router and a supplied task list without a store', () => {
   assert.equal(workerStatusReport([], []), 'No tasks were dispatched by this Router Session.')
