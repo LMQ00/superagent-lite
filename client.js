@@ -3,6 +3,8 @@ window.__ModuleLoader__.load({
   factory(require) {
     const { createElement: h, useEffect, useId, useRef, useState } = require('react')
     const id = 'superagent-lite'
+    const ARCHIVE_TIERS = [10 * 1024 ** 2, 100 * 1024 ** 2, 500 * 1024 ** 2, 1024 ** 3, 5 * 1024 ** 3, 10 * 1024 ** 3, null]
+    const DEFAULT_ARCHIVE_LIMIT = 1024 ** 3
     const dictionaries = {
       en: {
         title: 'Project tasks', refresh: 'Refresh', loading: 'Loading tasks…',
@@ -50,6 +52,15 @@ window.__ModuleLoader__.load({
         modelInherit: 'Inherit the DSH default',
         defaultModel: 'DSH default: {model}', defaultModelUnavailable: 'The DSH default model is unavailable',
         maxWorkers: 'Concurrent workers', maxWorkersHint: 'Tasks beyond the limit wait in the queue. Reviews do not count.',
+        archiveLimit: 'Archive size limit',
+        archiveLimitHint: 'When the archive exceeds the limit, the oldest records are cleaned first. Archives for running or unfinished tasks are kept.',
+        archiveLimitUnlimited: 'Unlimited (no automatic cleanup)',
+        archiveUsage: 'Using {size} across {count} archive records.',
+        archiveClean: 'Clean up now',
+        archiveCleanHint: 'Deletes archives for finished tasks and records without a task; archives of running or unfinished tasks are kept.',
+        archiveCleaned: 'Cleaned {count} archive records and freed {size}.',
+        archiveNothingCleaned: 'No archive records could be cleaned.',
+        archiveInvalid: 'Choose one of the listed archive limits.',
         saveSettings: 'Save', settingsInvalid: 'Enter a provider and model, or leave all three model fields blank.',
         queued: 'Queued',
         memoryTab: 'Memory', memoryTitle: 'Memory',
@@ -145,6 +156,15 @@ window.__ModuleLoader__.load({
         modelInherit: '继承 DSH 默认值',
         defaultModel: 'DSH 当前默认：{model}', defaultModelUnavailable: 'DSH 默认模型暂不可用',
         maxWorkers: '并发 worker 上限', maxWorkersHint: '超过上限的任务排队等待；review 不计入并发。',
+        archiveLimit: '存档占用上限',
+        archiveLimitHint: '超过上限时从最旧的存档开始清理；正在运行或未完成任务相关的存档会保留。',
+        archiveLimitUnlimited: '无限制（不做自动清理）',
+        archiveUsage: '已用 {size}，共 {count} 个存档。',
+        archiveClean: '一键清理',
+        archiveCleanHint: '清理已完成任务和没有任务记录的存档；正在运行或未完成任务相关的存档会保留。',
+        archiveCleaned: '已清理 {count} 个存档，释放 {size}。',
+        archiveNothingCleaned: '没有可清理的存档。',
+        archiveInvalid: '请选择列表中的存档占用上限。',
         saveSettings: '保存', settingsInvalid: '请填写服务商和模型，或把三个模型字段都留空。',
         queued: '排队中',
         memoryTab: '记忆系统', memoryTitle: '记忆系统',
@@ -285,6 +305,8 @@ window.__ModuleLoader__.load({
       .sl-worker-settings__field{display:flex;flex-direction:column;gap:4px;min-width:0}
       .sl-worker-settings__field label{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
       .sl-worker-settings__grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+      .sl-worker-settings__radios{display:flex;flex-wrap:wrap;gap:8px 16px}
+      .sl-worker-settings__radio{display:flex;align-items:center;gap:6px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
       .sl-worker-settings__actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
       .sl-memory{display:flex;flex-direction:column;gap:12px;min-width:0}
       .sl-memory__section{display:flex;flex-direction:column;min-width:0;overflow:hidden;border:0.5px solid var(--dsw-alias-settings-card-stroke);border-radius:12px;background:var(--dsw-alias-settings-card-fill)}
@@ -395,6 +417,19 @@ window.__ModuleLoader__.load({
       return /^\d+$/.test(last) ? last : undefined
     }
 
+    function archiveTierValue(tier) {
+      return tier === null ? 'unlimited' : String(tier)
+    }
+
+    function readableBytes(value) {
+      const bytes = typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
+      const round = amount => Math.round(amount * 10) / 10
+      if (bytes >= 1024 ** 3) return `${round(bytes / 1024 ** 3)} GB`
+      if (bytes >= 1024 ** 2) return `${round(bytes / 1024 ** 2)} MB`
+      if (bytes >= 1024) return `${round(bytes / 1024)} KB`
+      return `${bytes} B`
+    }
+
     function icon(name, size = 14) {
       return h('svg', {
         width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
@@ -434,6 +469,10 @@ window.__ModuleLoader__.load({
       const [workerModel, setWorkerModel] = useState('')
       const [workerEffort, setWorkerEffort] = useState('')
       const [maxWorkers, setMaxWorkers] = useState('3')
+      const [archiveLimit, setArchiveLimit] = useState(archiveTierValue(DEFAULT_ARCHIVE_LIMIT))
+      const [archiveTiers, setArchiveTiers] = useState(ARCHIVE_TIERS)
+      const [archiveUsage, setArchiveUsage] = useState(undefined)
+      const [archivePending, setArchivePending] = useState(false)
       const [settingsPending, setSettingsPending] = useState(false)
       const [settingsError, setSettingsError] = useState('')
       const [settingsNotice, setSettingsNotice] = useState('')
@@ -507,6 +546,14 @@ window.__ModuleLoader__.load({
             setWorkerModel(typeof selected.model === 'string' ? selected.model : '')
             setWorkerEffort(typeof selected.reasoningEffort === 'string' ? selected.reasoningEffort : '')
             setMaxWorkers(String(loaded.maxWorkers ?? 3))
+            const tiers = Array.isArray(value?.limits?.archiveLimitBytes?.tiers) &&
+              value.limits.archiveLimitBytes.tiers.length > 0
+              ? value.limits.archiveLimitBytes.tiers : ARCHIVE_TIERS
+            setArchiveTiers(tiers)
+            setArchiveLimit(loaded.archiveLimitBytes === null
+              ? 'unlimited'
+              : archiveTierValue(loaded.archiveLimitBytes ?? DEFAULT_ARCHIVE_LIMIT))
+            setArchiveUsage(value?.archive?.usage)
             setSettingsCatalog(value?.catalog)
             setSettingsLimits(value?.limits?.maxWorkers)
             setSettingsPhase('ready')
@@ -1025,6 +1072,12 @@ window.__ModuleLoader__.load({
           setSettingsError(t('settingsInvalid'))
           return
         }
+        const selectedTiers = Array.isArray(archiveTiers) && archiveTiers.length > 0 ? archiveTiers : ARCHIVE_TIERS
+        const archiveLimitBytes = archiveLimit === 'unlimited' ? null : Number(archiveLimit)
+        if (!selectedTiers.includes(archiveLimitBytes)) {
+          setSettingsError(t('archiveInvalid'))
+          return
+        }
         setSettingsPending(true)
         setSettingsError('')
         setSettingsNotice('')
@@ -1035,6 +1088,7 @@ window.__ModuleLoader__.load({
             body: JSON.stringify({
               workerModel: provider ? { provider, model: name, ...(effort ? { reasoningEffort: effort } : {}) } : null,
               maxWorkers: limit,
+              archiveLimitBytes,
             }),
           })
           let value
@@ -1050,11 +1104,48 @@ window.__ModuleLoader__.load({
           setWorkerModel(typeof selected.model === 'string' ? selected.model : '')
           setWorkerEffort(typeof selected.reasoningEffort === 'string' ? selected.reasoningEffort : '')
           setMaxWorkers(String(saved.maxWorkers ?? limit))
-          setSettingsNotice(t('workerSettingsSaved'))
+          setArchiveLimit(saved.archiveLimitBytes === null
+            ? 'unlimited'
+            : archiveTierValue(saved.archiveLimitBytes ?? archiveLimitBytes))
+          if (value?.archive?.usage) setArchiveUsage(value.archive.usage)
+          const cleaned = value?.archive?.cleaned
+          const cleanedNotice = cleaned && cleaned.entries > 0
+            ? ` ${t('archiveCleaned', { count: cleaned.entries, size: readableBytes(cleaned.bytes) })}` : ''
+          setSettingsNotice(`${t('workerSettingsSaved')}${cleanedNotice}`)
         } catch (actionError) {
           setSettingsError(typeof actionError?.message === 'string' && actionError.message ? actionError.message : t('workerSettingsFailed'))
         } finally {
           setSettingsPending(false)
+        }
+      }
+      const cleanArchive = async () => {
+        setArchivePending(true)
+        setSettingsError('')
+        setSettingsNotice('')
+        try {
+          const response = await fetch('/superagent-lite/worker-settings', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'clean' }),
+          })
+          let value
+          try {
+            value = await response.json()
+          } catch {
+            value = undefined
+          }
+          if (!response.ok) throw new Error(typeof value?.error === 'string' && value.error ? value.error : t('workerSettingsFailed'))
+          if (value?.archive?.usage) setArchiveUsage(value.archive.usage)
+          const cleaned = value?.archive?.cleaned ?? {}
+          const entries = Number.isInteger(cleaned.entries) ? cleaned.entries : 0
+          const bytes = Number.isFinite(cleaned.bytes) ? cleaned.bytes : 0
+          setSettingsNotice(entries > 0
+            ? t('archiveCleaned', { count: entries, size: readableBytes(bytes) })
+            : t('archiveNothingCleaned'))
+        } catch (actionError) {
+          setSettingsError(typeof actionError?.message === 'string' && actionError.message ? actionError.message : t('workerSettingsFailed'))
+        } finally {
+          setArchivePending(false)
         }
       }
       const mergedTask = (task, value) => {
@@ -1342,6 +1433,8 @@ window.__ModuleLoader__.load({
       const settingsModels = selectedGroup?.models ?? []
       const selectedModel = settingsModels.find(candidate => candidate.id === workerModel.trim())
       const settingsEfforts = selectedModel?.reasoning?.efforts ?? []
+      const settingsArchiveTiers = Array.isArray(archiveTiers) && archiveTiers.length > 0
+        ? archiveTiers : ARCHIVE_TIERS
       const settingsDefault = settingsCatalog?.default
       const settingsDefaultLabel = settingsDefault
         ? `${settingsDefault.provider} / ${settingsDefault.model}${settingsDefault.reasoningEffort ? ` · ${settingsDefault.reasoningEffort}` : ''}`
@@ -1379,11 +1472,38 @@ window.__ModuleLoader__.load({
               min: settingsLimits?.min ?? 1, max: settingsLimits?.max ?? 16,
               onChange: event => setMaxWorkers(event.target.value),
             }))),
+          h('section', { className: 'sl-worker-settings__group' },
+            h('h2', { className: 'sl-worker-settings__title' }, t('archiveLimit')),
+            h('p', { className: 'sl-hint' }, t('archiveLimitHint')),
+            h('div', { className: 'sl-worker-settings__radios', role: 'radiogroup', 'aria-label': t('archiveLimit') },
+              ...settingsArchiveTiers.map(tier => {
+                const value = archiveTierValue(tier)
+                const optionId = `${headingId}-archive-${value}`
+                return h('label', { key: optionId, className: 'sl-worker-settings__radio', htmlFor: optionId },
+                  h('input', {
+                    type: 'radio', id: optionId, name: `${headingId}-archive-limit`, value,
+                    checked: archiveLimit === value,
+                    onChange: () => setArchiveLimit(value),
+                  }),
+                  tier === null ? t('archiveLimitUnlimited') : readableBytes(tier))
+              })),
+            archiveUsage && Number.isFinite(archiveUsage.bytes) && h('p', { className: 'sl-hint' },
+              t('archiveUsage', {
+                size: readableBytes(archiveUsage.bytes),
+                count: Number.isFinite(archiveUsage.entries) ? archiveUsage.entries : 0,
+              })),
+            h('p', { className: 'sl-hint' }, t('archiveCleanHint')),
+            h('div', { className: 'sl-worker-settings__actions' },
+              h('button', {
+                type: 'button', className: 'sl-btn sl-btn--outline sl-btn--danger',
+                disabled: settingsPending || archivePending,
+                onClick: () => void cleanArchive(),
+              }, icon('trash'), t('archiveClean')))),
           settingsError && h('p', { className: 'sl-error', role: 'alert' }, settingsError),
           settingsNotice && h('p', { className: 'sl-notice', role: 'status' }, settingsNotice),
           h('div', { className: 'sl-worker-settings__actions' },
             h('button', {
-              type: 'button', className: 'sl-btn sl-btn--primary', disabled: settingsPending,
+              type: 'button', className: 'sl-btn sl-btn--primary', disabled: settingsPending || archivePending,
               onClick: () => void saveSettings(),
             }, t('saveSettings')))))
       const memoryView = tab === 'memory'

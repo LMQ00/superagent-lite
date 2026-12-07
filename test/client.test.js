@@ -227,9 +227,9 @@ test('keeps the task list scrollable beside the settings tab', async () => {
   board.dispose()
 })
 
-test('the settings tab edits the worker model and concurrency limit', async () => {
+test('the settings tab edits the worker model, concurrency limit and archive cleanup', async () => {
   const requests = []
-  let saved = { workerModel: null, maxWorkers: 3 }
+  let saved = { workerModel: null, maxWorkers: 3, archiveLimitBytes: 1024 ** 3 }
   const catalog = {
     default: { provider: 'deepseek', model: 'deepseek-chat' },
     groups: [{ id: 'deepseek', name: 'DeepSeek', models: [
@@ -243,12 +243,35 @@ test('the settings tab edits the worker model and concurrency limit', async () =
       requests.push({ path, options })
       if (path === '/superagent-lite/tasks') return { ok: true, json: async () => ({ tasks: [] }) }
       if (path === '/superagent-lite/worker-settings' && options.method === 'POST') {
-        saved = JSON.parse(options.body)
-        return { ok: true, json: async () => ({ settings: saved }) }
+        const body = JSON.parse(options.body)
+        if (body.action === 'clean') {
+          return {
+            ok: true,
+            json: async () => ({
+              archive: { usage: { bytes: 0, entries: 0 }, cleaned: { bytes: 2048, entries: 3 } },
+            }),
+          }
+        }
+        saved = body
+        return {
+          ok: true,
+          json: async () => ({
+            settings: saved,
+            archive: { usage: { bytes: 2048, entries: 3 }, cleaned: { bytes: 0, entries: 0 } },
+          }),
+        }
       }
       return {
         ok: true,
-        json: async () => ({ settings: saved, limits: { maxWorkers: { min: 1, max: 16 } }, catalog }),
+        json: async () => ({
+          settings: saved,
+          limits: {
+            maxWorkers: { min: 1, max: 16 },
+            archiveLimitBytes: { tiers: [10485760, 104857600, 524288000, 1024 ** 3, 5 * 1024 ** 3, 10 * 1024 ** 3, null] },
+          },
+          archive: { usage: { bytes: 2048, entries: 3 } },
+          catalog,
+        }),
       }
     },
     language: 'zh',
@@ -262,6 +285,8 @@ test('the settings tab edits the worker model and concurrency limit', async () =
   assert.match(text(tree), /Worker 模型/)
   assert.match(text(tree), /留空时跟随 DSH 默认模型/)
   assert.match(text(tree), /并发 worker 上限/)
+  assert.match(text(tree), /存档占用上限/)
+  assert.match(text(tree), /已用 2 KB，共 3 个存档/)
   assert.match(text(tree), /DSH 当前默认/)
   const input = id => nodes(tree).find(node => node.type === 'input' && node.props?.id === id)
   input('panel-heading-provider').props.onChange({ target: { value: 'deepseek' } })
@@ -274,6 +299,9 @@ test('the settings tab edits the worker model and concurrency limit', async () =
   nodes(tree).find(node => node.type === 'input' && node.props?.min === 1)
     .props.onChange({ target: { value: '2' } })
   tree = board.render()
+  nodes(tree).find(node => node.type === 'input' && node.props?.type === 'radio' && node.props?.value === '10485760')
+    .props.onChange({ target: { value: '10485760' } })
+  tree = board.render()
   button(tree, '保存').props.onClick()
   for (let step = 0; step < 4; step += 1) {
     board.render()
@@ -284,8 +312,19 @@ test('the settings tab edits the worker model and concurrency limit', async () =
   assert.deepEqual(JSON.parse(posts[0].options.body), {
     workerModel: { provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' },
     maxWorkers: 2,
+    archiveLimitBytes: 10 * 1024 ** 2,
   })
   assert.match(text(board.render()), /设置已保存/)
+  tree = board.render()
+  button(tree, '一键清理').props.onClick()
+  for (let step = 0; step < 2; step += 1) {
+    board.render()
+    await flush()
+  }
+  const cleanPosts = requests.filter(request => request.path === '/superagent-lite/worker-settings' &&
+    request.options.method === 'POST' && JSON.parse(request.options.body).action === 'clean')
+  assert.equal(cleanPosts.length, 1)
+  assert.match(text(board.render()), /已清理 3 个存档，释放 2 KB/)
   board.dispose()
 })
 
