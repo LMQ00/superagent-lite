@@ -96,6 +96,29 @@ test('stopping an already cancelled task is an idempotent no-op', async () => {
   assert.deepEqual(interrupted, [])
 })
 
+test('stopping a reported task whose worker still runs the memory step cancels it', async () => {
+  const { ctx, interrupted, cancelled } = context()
+  const id = 'a100000000000006'
+  await taskFixture(id, 'awaiting-merge')
+  const text = await createStopTool(ctx).execute({ taskId: id }, exec)
+  assert.match(text, /Stopped worker worker/)
+  const task = await readTask(id)
+  assert.equal(task.status, 'cancelled')
+  assert.deepEqual(interrupted, [{ id: 'worker', authority: { kind: 'user' } }])
+  assert.deepEqual(cancelled, [{ authority: { kind: 'user' }, options: { keepInbox: false } }])
+})
+
+test('a reported task with no live worker has nothing to stop', async () => {
+  const { ctx } = context({ worker: null })
+  const id = 'a100000000000007'
+  await taskFixture(id, 'awaiting-merge')
+  await assert.rejects(
+    createStopTool(ctx).execute({ taskId: id }, exec),
+    /already awaiting-merge; there is no worker to stop/,
+  )
+  assert.equal((await readTask(id)).status, 'awaiting-merge')
+})
+
 test('a finished task has no current execution to stop', async () => {
   const { ctx } = context()
   const id = 'a100000000000004'

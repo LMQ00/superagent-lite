@@ -114,6 +114,14 @@ test('a stale starting or resuming task without a worker no longer reserves a sl
   ], now), 3)
 })
 
+test('a reported change task keeps its slot while the worker still runs the memory step', () => {
+  const ctx = { agents: { get: id => id === 'live-worker' ? { status: 'running' } : undefined } }
+  const reported = { status: 'awaiting-merge', workerSessionId: 'live-worker' }
+  assert.equal(occupiedSlots(ctx, [reported]), 1)
+  assert.equal(occupiedSlots(ctx, [{ ...reported, finishedAt: new Date().toISOString() }]), 0)
+  assert.equal(occupiedSlots(ctx, [{ status: 'awaiting-merge', workerSessionId: 'dead' }]), 0)
+})
+
 test('starting a worker creates the project tmp folder', async () => {
   const project = join(home, 'tmp-project')
   await mkdir(project)

@@ -364,9 +364,19 @@ export async function apply(ctx) {
     track((async () => {
       try {
         const task = await taskForSession(undefined, info.id)
-        if (!task || task.parentSessionId !== info.parentSessionId || task.status !== 'running') return
+        if (!task || task.parentSessionId !== info.parentSessionId) return
+        // A reviewed change task already moved to awaiting-merge when it reported;
+        // that report cleared finishedAt, so this event only finalizes the record.
+        const reported = task.status === 'awaiting-merge' && task.finishedAt === undefined
+        if (task.status !== 'running' && !reported) return
         const publish = changes => updateTask(task.id, changes)
         const stopped = { stopReason: info.stopReason, finishedAt: new Date().toISOString() }
+        // The delivered branch was deleted during the memory step; the read path
+        // already settles that record, so only write the ending facts.
+        if (reported && !task.worktree) {
+          await publish(stopped)
+          return
+        }
         if (task.mode === 'report') {
           await publish({ ...stopped, status: 'failed', failure: 'Report-only task ended without report_task' })
           return

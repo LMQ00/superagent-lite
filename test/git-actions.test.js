@@ -756,6 +756,28 @@ test('deleting the branch of a running task is refused with a clear reason', asy
   assert.ok((await git(['rev-parse', '--verify', 'refs/heads/sl-feature'], facts.repo)).length > 0)
 })
 
+test('a task whose reviewed report is already delivered stays unmerged while its worker runs the memory step', async () => {
+  const facts = await setupRepo()
+  const record = recordFor(facts)
+  const store = taskStore([record])
+  const managerForAgent = status => createGitManager(
+    { ...context(), agents: { get: id => id === 'worker' ? { id: 'worker', session: { id: 'worker' }, status } : undefined, list: () => [] } },
+    {
+      store,
+      git: (args, cwd) => git(args, cwd),
+      gh: async () => { throw new Error('gh unavailable') },
+      checkedHead: async task => git(['rev-parse', '--verify', 'HEAD^{commit}'], task.worktree.path),
+      policy: () => ({ mode: 'danger-full-access' }),
+    },
+  )
+  // The report moved the record to awaiting-merge before the memory step; the
+  // still-running worker Session must not pull the row back to running.
+  const duringMemory = (await managerForAgent('running').list([record], signal)).get(taskId)
+  assert.equal(duringMemory.status, 'unmerged')
+  const afterEnd = (await managerForAgent('idle').list([record], signal)).get(taskId)
+  assert.equal(afterEnd.status, 'unmerged')
+})
+
 test('deleting a branch whose worktree has uncommitted changes is refused', async () => {
   const facts = await setupRepo()
   await writeFile(join(facts.worktree, 'notes.txt'), 'uncommitted\n')

@@ -57,7 +57,7 @@ Host 的消息内容支持图片块 `{ type: 'image', attachment }` 和文件块
 | --- | --- | --- | --- |
 | router → worker 首次派发、续派发或追加合并 | 无 `images` 参数；用户输入附件由代码自动提取 | 附件引用写入 Task 的 `attachmentPaths`、`files`、`images`，随首条消息、续派发消息和追加合并消息发送（`src/input-attachments.js:108-205`、`src/dispatch.js:320-322`、`src/continue.js:393-404`、`src/launch-queue.js:159-173`） | worker 模型声明图片输入；路径文本不需要 |
 
-| worker → router 报告 | `message_router.images` | 追加到报告文本之后（`src/message-router.js:23-24`） | router 模型声明图片输入 |
+| worker → router 报告 | `message_router.images` | 追加到报告文本之后（`src/message-router.js:26-27`） | router 模型声明图片输入 |
 | worker → router report 结论 | `report_task.images` | 追加到报告文本之后（`src/report-tool.js:47-48`） | router 模型声明图片输入 |
 | worker → review | `review_worker_commit.images` | 追加到审查提示词文本之后（`src/review.js:207-226`） | reviewer 模型声明图片输入 |
 

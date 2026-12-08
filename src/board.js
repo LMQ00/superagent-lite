@@ -41,7 +41,9 @@ export function createBoardHandler(connection, agents, tasks = listTasks, git, r
         jsonError(res, 404, 'Task not found')
         return
       }
-      if (!STOPPABLE_STATUSES.has(task.status) && task.status !== 'cancelled') {
+      const stopLiveWorker = agents.get?.(task.workerSessionId)?.status === 'running'
+      if (!STOPPABLE_STATUSES.has(task.status) && task.status !== 'cancelled' &&
+          !(task.status === 'awaiting-merge' && stopLiveWorker)) {
         jsonError(res, 409, 'The task has already finished')
         return
       }
@@ -82,7 +84,9 @@ export function createBoardHandler(connection, agents, tasks = listTasks, git, r
         jsonError(res, 409, 'A merge or publication is in progress')
         return
       }
-      if (STOPPABLE_STATUSES.has(task.status) || task.status === 'cancelled') {
+      const deleteLiveWorker = agents.get?.(task.workerSessionId)?.status === 'running'
+      if (STOPPABLE_STATUSES.has(task.status) || task.status === 'cancelled' ||
+          (task.status === 'awaiting-merge' && deleteLiveWorker)) {
         if (typeof stop !== 'function') {
           jsonError(res, 500, 'Stopping tasks is unavailable')
           return
@@ -134,6 +138,7 @@ export function createBoardHandler(connection, agents, tasks = listTasks, git, r
       const { id, title, projectRoot, mode, status, workerSessionId, parentSessionId, updatedAt, createdAt, prUrl, failure, land, landAuthorizedAt } = record
       const view = views?.get(id)
       const rowFailure = view && Object.hasOwn(view, 'failure') ? view.failure : failure
+      const liveWorker = agents.get?.(workerSessionId)?.status === 'running'
       const unconfirmed = ['starting', 'running', 'resuming'].includes(status) && !agents.get(workerSessionId)
       const row = {
         id, title, projectRoot, mode, workerSessionId, parentSessionId, prUrl,
@@ -142,7 +147,7 @@ export function createBoardHandler(connection, agents, tasks = listTasks, git, r
         status: view?.status ?? panelStatus({ status, mode, report: record.report }, { reviewed: record.review?.approved === true }),
         ...(status === 'queued' ? { queued: true } : {}),
         ...(unconfirmed ? { unconfirmed: true } : {}),
-        ...(STOPPABLE_STATUSES.has(status) ? { stoppable: true } : {}),
+        ...(STOPPABLE_STATUSES.has(status) || (status === 'awaiting-merge' && liveWorker) ? { stoppable: true } : {}),
         ...(status === 'cancelled' ? { cancelled: true } : {}),
         deletable: !ACTIVE_DELIVERY.has(status),
         ...(land === true && typeof landAuthorizedAt === 'string' ? { landAuthorizedAt } : {}),
