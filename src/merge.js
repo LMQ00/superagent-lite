@@ -1,6 +1,7 @@
 import { updateTask } from './task-store.js'
 import { runCommand } from './process.js'
 import { assertStillDeliverable, deliverableHead } from './delivery.js'
+import { worktreeHead } from './review.js'
 import { isUntrackedTmpChange } from './tmp-write.js'
 
 function dirtyTargetLine(line) {
@@ -74,7 +75,7 @@ export async function mergeWorkerBranch(ctx, task, target, signal, update = upda
   if (task.status === 'merged') {
     return { head: task.review?.head, target, baseHead: undefined, alreadyMerged: true }
   }
-  const head = await deliverableHead(ctx, task, signal)
+  const head = await deliverableHead(task, () => worktreeHead(ctx, task, signal))
   if (typeof target !== 'string' || !/^[A-Za-z0-9._\/-]{1,200}$/.test(target)) throw new Error('A merge target branch is required')
   const branch = task.worktree.branch
   if (target === branch) throw new Error('The merge target cannot be the worker branch')

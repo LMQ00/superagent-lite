@@ -3,6 +3,7 @@ import { listTasks, readTask, taskForSession, updateTask } from './src/task-stor
 import { stopWorker } from './src/worker-stop.js'
 import { interruptWorker } from './src/worker-control.js'
 import { checkLandingCommand, forgetLanding, initLanding, landingState } from './src/landing.js'
+import { isReviewedHead, reviewedHead } from './src/delivery.js'
 import { gitModeAdopted } from './src/git-mode.js'
 import { createWorktreeTool } from './src/worktree-tool.js'
 import { createBoardHandler, createGitActionHandler } from './src/board.js'
@@ -388,14 +389,14 @@ export async function apply(ctx) {
           await publish({ ...stopped, status: 'failed' })
           return
         }
-        if (task.review?.approved !== true && !pullRequestDelivery) {
+        if (reviewedHead(task) === undefined && !pullRequestDelivery) {
           await publish({ ...stopped, status: 'review-required' })
           return
         }
         const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(15 * 60_000)])
         let current
         try {
-          if (task.review?.approved === true && await worktreeHead(ctx, task, signal) !== task.review.head) {
+          if (reviewedHead(task) !== undefined && !isReviewedHead(task, await worktreeHead(ctx, task, signal))) {
             await publish({ ...stopped, status: 'review-required' })
             return
           }
