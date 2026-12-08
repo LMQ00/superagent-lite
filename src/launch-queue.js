@@ -119,6 +119,11 @@ export function occupiedSlots(ctx, tasks, now = Date.now()) {
     if (task.status === 'starting' || task.status === 'resuming') {
       return runningAgent(ctx, task) || reservesSlot(task, now)
     }
+    // A reported change task is awaiting delivery, but its worker may still be
+    // running the memory step and keeps its slot until the turn ends.
+    if (task.status === 'awaiting-merge' && task.finishedAt === undefined) {
+      return ctx.agents?.get?.(task.workerSessionId)?.status === 'running'
+    }
     return task.status === 'running' && runningAgent(ctx, task)
   }).length
 }

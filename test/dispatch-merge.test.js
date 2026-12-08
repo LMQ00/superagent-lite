@@ -97,6 +97,7 @@ test('mode=merge resolves a task ID to its worker branch and dispatches a new me
     workerSessionId: 'worker-target',
     worktree: { path: join(home, 'target-worktree'), branch: facts.branch },
     status: 'awaiting-merge',
+    finishedAt: new Date().toISOString(),
     createdAt: new Date().toISOString(),
   })
   const { ctx, activations } = context(facts.repo)
@@ -151,6 +152,7 @@ test('mode=merge without branches uses every unmerged worker branch and skips me
       workerSessionId: `worker-${id}`,
       worktree: { path: join(home, `worktree-${id}`), branch },
       status: 'awaiting-merge',
+      finishedAt: new Date().toISOString(),
       createdAt,
     })
   }
@@ -199,6 +201,7 @@ test('mode=merge refuses a target task owned by another router or project', asyn
     workerSessionId: 'worker-foreign',
     worktree: { path: join(home, 'foreign-worktree'), branch: facts.branch },
     status: 'awaiting-merge',
+    finishedAt: new Date().toISOString(),
     createdAt: new Date().toISOString(),
   })
   const { ctx } = context(facts.repo)

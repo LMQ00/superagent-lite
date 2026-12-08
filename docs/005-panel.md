@@ -15,7 +15,7 @@
 
 | 状态 | 出现的条件 | 行内动作 |
 | --- | --- | --- |
-| 未合并 | Worker 已向 Router 报告，当前 worker HEAD 已审查通过且尚未合并；随后的 memory 收尾不影响 | 合并、提交 PR、删除分支 |
+| 未合并 | Worker 已向 Router 报告，当前 worker HEAD 已审查通过且尚未合并；随后的 memory 收尾不影响 | 合并、提交 PR、删除分支；worker 仍在收尾时可停止或先停止再删除任务 |
 | 运行中 | Worker 还没在报告里交付 reviewed HEAD、排队中的 Worker 或交付动作正在进行；报告后的 memory 收尾不算运行中，排队中的 Task 带「排队中」标签，记录失联时带「未确认」标签 | 会话链接；停止；删除任务；worker 分支还在时「删除分支」禁用 |
 | 未审查 | Worker 提交了 HEAD，但没有通过的审查；非 Git 任务结束但工作区审查未通过 | 审查（仅 Git 任务）、删除分支（仅 Git 任务） |
 | 已完成 | 已审查的 HEAD 已合并，Worker 结束时没有可交付的提交，非 Git 任务审查通过，或非失败 Task 的 worker 分支已被删除 | worker 分支还在时「删除分支」 |
@@ -35,7 +35,7 @@
 | 标签栏 | 「项目任务」「设置」「记忆系统」「分支 / worktree」四个标签 |
 | 头部 | 当前标签页的标题、一行说明、刷新按钮 |
 | 任务筛选 | 仅「项目任务」标签页：「全部」加六个状态筛选项和计数，再加「排队中」筛选项和计数；项目下拉框缩小同一批任务。选中「排队中」时列表只保留排队中的 Task，并按「排队中」一个分组显示 |
-| 任务列表 | 仅「项目任务」标签页：每个非空状态一个标题和计数，顺序同上；组内是 Task 行，行首复选框用于批量删除，有 worker 分支的行有「删除分支」，运行中或排队中的行有「停止」；列表上方显示标签页的任务总数和「一键删除」，选中「排队中」筛选时这些标签和按钮保持不变。列表在自己的滚动区内滚动 |
+| 任务列表 | 仅「项目任务」标签页：每个非空状态一个标题和计数，顺序同上；组内是 Task 行，行首复选框用于批量删除，有 worker 分支的行有「删除分支」，运行中、排队中或报告后仍在收尾的行有「停止」；列表上方显示标签页的任务总数和「一键删除」，选中「排队中」筛选时这些标签和按钮保持不变。列表在自己的滚动区内滚动 |
 | 设置 | 仅「设置」标签页：DSH 当前默认模型、worker 模型的服务商/模型/推理强度、并发 worker 上限、存档占用上限档位、当前存档占用、一键清理和保存按钮 |
 | 记忆系统 | 仅「记忆系统」标签页：搜索框、项目下拉框，全局记忆的用户画像，项目记忆的责任和定位，memory 管理的全局/项目 skill，全局/项目知识库条目及更新时间；分组是带标题、说明和计数的卡片；有内容的字段、skill 和条目带行内「删除」；长字段和知识条目默认截断，skill 默认折叠 |
 | 分支 / worktree | 仅「分支 / worktree」标签页：只读说明，项目下拉框，当前项目的本插件对象列表，以及带当前项目对象数和「一键删除」的动作行；每行显示分支名、Worktree 路径、所属项目和对应任务标题/ID/状态（没有任务记录时注明） |
@@ -91,21 +91,21 @@
 
 ### 停止任务
 
-运行中或排队中的 Task 行显示「停止」，其他状态没有这个按钮。点击后不打开确认弹窗，直接向 `/superagent-lite/tasks` 发送 `POST`，body 为 `{"taskId":"<id>","action":"stop"}`；成功后该行保留在列表里，状态按 Host 返回的 `cancelled` 就地更新为「失败」分组并加上「已取消」标签，显示「任务已停止；worker 已中断，并发名额已释放。」，不刷新页面、不重新加载列表；在「排队中」筛选下操作后该行离开排队列表，筛选显示空状态。服务端只接受 owner，在 Task 锁内把 `queued`、`starting`、`running` 或 `resuming` 写成 `cancelled`，调用 `ctx.subagents.interrupt` 中断 Worker 当前执行，并立即触发启动队列；已经取消的 Task 重复停止返回 200，不会报错。Router 直接说停止时走 `stop_worker`，与面板共用同一停止路径。停止不删除记录、Session 映射、worker 分支或 Worktree，也不会恢复已停止的 Task（`client.js:981-1013`、`client.js:1280-1284`、`src/board.js:23-69`、`src/task-store.js:125-145`、`src/worker-stop.js`、`src/worker-control.js:5-20`）。
+运行中、排队中、以及已经向 Router 报告但 worker 仍在跑 memory 收尾的 Task 行显示「停止」，其他状态没有这个按钮。点击后不打开确认弹窗，直接向 `/superagent-lite/tasks` 发送 `POST`，body 为 `{"taskId":"<id>","action":"stop"}`；成功后该行保留在列表里，状态按 Host 返回的 `cancelled` 就地更新为「失败」分组并加上「已取消」标签，显示「任务已停止；worker 已中断，并发名额已释放。」，不刷新页面、不重新加载列表；在「排队中」筛选下操作后该行离开排队列表，筛选显示空状态。服务端只接受 owner，在 Task 锁内把 `queued`、`starting`、`running` 或 `resuming`（或 worker 仍活着的 `awaiting-merge`）写成 `cancelled`，调用 `ctx.subagents.interrupt` 中断 Worker 当前执行，并立即触发启动队列；已经取消的 Task 重复停止返回 200，不会报错。Router 直接说停止时走 `stop_worker`，与面板共用同一停止路径。停止不删除记录、Session 映射、worker 分支或 Worktree，也不会恢复已停止的 Task（`client.js:981-1013`、`client.js:1280-1284`、`src/board.js:23-71`、`src/task-store.js:125-147`、`src/worker-stop.js`、`src/worker-control.js:5-20`）。
 
 「已取消」是明确的用户停止终态，不是 worker 回合失败：停止写入 `cancelled` 和 `cancelledAt`，没有失败原因，也不会自动恢复；worker 失败（`failed`）和交付阻塞（`delivery-blocked`、`merge-conflict`）由回合或交付事件写入并保留失败原因。
 
 ### 删除任务
 
-每行都显示「删除任务」。正在合并或发布（存储状态 `merging` 或 `publishing`）时按钮禁用，原因放在 `title`。点击后打开确认弹窗；任务仍运行或排队时，弹窗说明会先停止 worker，确认后发送 `DELETE /superagent-lite/tasks?taskId=<id>`。Host 先在 Task 锁内停止任务并中断 worker，再等待 worker 离开运行态；等待超过 10 秒返回 `409` 并保留记录。确认已停后移除任务记录和 worker 会话映射，不删除 worker 分支或 Worktree；面板关闭弹窗并就地移除该行（`client.js:1180-1311`、`client.js:1322-1326`、`src/board.js:70-120`、`src/worker-control.js:22-42`、`src/task-store.js:106-122`）。
+每行都显示「删除任务」。正在合并或发布（存储状态 `merging` 或 `publishing`）时按钮禁用，原因放在 `title`。点击后打开确认弹窗；任务仍运行或排队时，弹窗说明会先停止 worker，确认后发送 `DELETE /superagent-lite/tasks?taskId=<id>`。Host 先在 Task 锁内停止任务并中断 worker，再等待 worker 离开运行态；等待超过 10 秒返回 `409` 并保留记录。确认已停后移除任务记录和 worker 会话映射，不删除 worker 分支或 Worktree；面板关闭弹窗并就地移除该行（`client.js:1180-1311`、`client.js:1322-1326`、`src/board.js:72-124`、`src/worker-control.js:22-42`、`src/task-store.js:106-122`）。
 
 合并或发布正在执行（存储状态为 `merging` 或 `publishing`）时，服务端拒绝删除；空 ID 或未知 ID 分别返回 400 和 404。
 
 ### 批量删除
 
-每条 Task 前都有复选框。勾选后列表上方出现「已选择 N」「删除所选」和「清除选择」；点「删除所选」打开一次确认弹窗，确认后逐条调用 `DELETE /superagent-lite/tasks?taskId=<id>`。正在合并或发布的 Task 复选框禁用，不能进入批量选择；运行中或排队中的 Task 可以勾选，删除时会先停止再删除（`client.js:499-502`、`client.js:749-758`、`client.js:1386-1421`）。
+每条 Task 前都有复选框。勾选后列表上方出现「已选择 N」「删除所选」和「清除选择」；点「删除所选」打开一次确认弹窗，确认后逐条调用 `DELETE /superagent-lite/tasks?taskId=<id>`。正在合并或发布的 Task 复选框禁用，不能进入批量选择；运行中、排队中或报告后仍在收尾的 Task 可以勾选，删除时会先停止再删除（`client.js:499-502`、`client.js:749-758`、`client.js:1386-1421`）。
 
-成功的记录立即从列表移除并显示完成提示；部分失败时确认弹窗保留，展示 Host 返回的错误，成功的记录已经移除，失败项保持勾选，关闭弹窗后错误也显示在列表上方。批量删除任务不删除 worker 分支或 Worktree。运行中或排队中的 Task 也可以在行内用「停止」立即中断并保留记录。
+成功的记录立即从列表移除并显示完成提示；部分失败时确认弹窗保留，展示 Host 返回的错误，成功的记录已经移除，失败项保持勾选，关闭弹窗后错误也显示在列表上方。批量删除任务不删除 worker 分支或 Worktree。运行中、排队中或报告后仍在收尾的 Task 也可以在行内用「停止」立即中断并保留记录。
 
 ### 一键删除
 
@@ -143,7 +143,7 @@
 | 项 | 行为 |
 | --- | --- |
 | Worker 模型 | 服务商、模型和可选的推理强度三个输入框，带模型目录建议；三项都留空时保存 `null`，新 worker 跟随 DSH 默认模型（`src/settings-panel.js`、`src/worker-settings.js`） |
-| 并发 worker 上限 | 1–16，默认 3；超出的新 Task 显示「排队中」，有空闲名额后按创建顺序启动；review 不占 worker 名额，但和 worker 一起计入 DSH Host 的 `maxActiveSubagents`（官方默认 8）；Host 报 `ACTIVATION_LIMIT_REACHED` 时任务保持「排队中」等下一次队列检查，不显示失败；失联的 `starting`、`running` 或 `resuming` 超过 2 分钟会在启动和下一次队列检查中按交付事实回收为「未合并」或失败，失联的 `starting`/`resuming` 不再占名额（`src/launch-queue.js:57-116`、`src/launch-queue.js:223-245`、`src/subagent-capacity.js`） |
+| 并发 worker 上限 | 1–16，默认 3；超出的新 Task 显示「排队中」，有空闲名额后按创建顺序启动；review 不占 worker 名额，但和 worker 一起计入 DSH Host 的 `maxActiveSubagents`（官方默认 8）；Host 报 `ACTIVATION_LIMIT_REACHED` 时任务保持「排队中」等下一次队列检查，不显示失败；失联的 `starting`、`running` 或 `resuming` 超过 2 分钟会在启动和下一次队列检查中按交付事实回收为「未合并」或失败，失联的 `starting`/`resuming` 不再占名额（`src/launch-queue.js:57-116`、`src/launch-queue.js:228-250`、`src/subagent-capacity.js`） |
 | 存档占用上限 | 固定档位单选 10M、100M、500M、1G、5G、10G 或无限制，默认 1G；其他值返回 400。保存时和每次 Worker 回合写入归档后，服务端按 `task/archive/` 的磁盘占用从最旧存档开始清理，直到不超过上限；运行中或未完成任务相关的存档保留。选「无限制」不做自动清理（`src/worker-settings.js`、`src/settings-panel.js`、`src/archive-cleanup.js`、`src/memory-store.js`、`src/memory.js`） |
 | 一键清理 | 立即删除已完成、已取消任务和没有任务记录的存档，保留运行中或未完成任务相关的存档；结果统计清理的条目数和释放体积。与保存设置共用 owner-only 端点，发送 `POST {"action":"clean"}`（`client.js:1121-1150`、`client.js:1475-1501`、`src/settings-panel.js`、`src/archive-cleanup.js`、`src/memory-store.js`） |
 | 保存 | 只影响之后启动的 worker 的模型选择；已有 worker 保持原模型。存档上限保存后立即生效并可能当场清理超限存档。失败原因显示在保存按钮上方（`client.js:1060-1120`、`src/settings-panel.js`） |
@@ -175,7 +175,7 @@ bundle 组成和提示词文字仍在 `cordis.patch.yml` 与 [004 配置与提�
 
 1. **一套状态系统。** 六个任务状态负责分类；「分支 / worktree」标签页只列本插件对象并沿用这些状态，不新增第七个状态或第二套分类，任务行的 Git 动作仍属于任务行及其弹窗（`src/status.js:6`）。
 2. **只回答该问的问题。** 任务标签页回答任务状态和下一步动作，分支 / worktree 标签页回答哪些本插件对象还在、能否清掉；不为凑视图增加无关信息。
-3. **监督而不是静默交付。** 每次刷新只发只读 GET，过期的任务状态和匹配的审查记录都只在显示层推导，不写任务记录、也不刷新 `updatedAt`；合并或发送 PR 动作开始前才把可交付状态落盘。任务行的动作标记（可停止、可删除、已取消、排队中、未确认）沿用存储生命周期，因为停止和删除接口按同一条存储记录复核。读取不碰项目文件；合并、发送 PR、删除分支、删除 Worktree、一步删除 Worktree 和分支、停止任务、删除任务、一键删除任务、一键删除分支和删除记忆内容只在用户明确确认的动作里写（`src/board.js:16-159`、`src/git-actions.js:327-443`、`src/git-actions.js:576-595`、`src/memory-panel.js`、`src/branches-panel.js:15-72`）。
+3. **监督而不是静默交付。** 每次刷新只发只读 GET，过期的任务状态和匹配的审查记录都只在显示层推导，不写任务记录、也不刷新 `updatedAt`；合并或发送 PR 动作开始前才把可交付状态落盘。任务行的动作标记（可停止、可删除、已取消、排队中、未确认）沿用存储生命周期，因为停止和删除接口按同一条存储记录复核。读取不碰项目文件；合并、发送 PR、删除分支、删除 Worktree、一步删除 Worktree 和分支、停止任务、删除任务、一键删除任务、一键删除分支和删除记忆内容只在用户明确确认的动作里写（`src/board.js:16-164`、`src/git-actions.js:327-443`、`src/git-actions.js:576-595`、`src/memory-panel.js`、`src/branches-panel.js:15-72`）。
 4. **一行一个动作并给出原因。** 按钮禁用时说明缺什么，用户不必翻文档才知道为什么。
 5. **诚实状态。** Worker Session 不在时显示「未确认」；已合并显示「已完成」；已审查未合并显示「未合并」——Git 的 change 任务在向 Router 报告时就进入，随后同一回合的 memory 收尾不再改变它；缺审查显示「未审查」。
 6. **链接而不复制。** 会话在对应 Session 里，审查在 GitHub 上，面板只给链接。

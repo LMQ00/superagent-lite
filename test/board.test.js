@@ -219,6 +219,31 @@ test('board deletes a running task by stopping it first and confirming the worke
   assert.match(JSON.parse(merging.body).error, /merge or publication/)
 })
 
+test('board deletes a reported task by stopping its live worker first', async () => {
+  const taskId = 'd'.repeat(16)
+  const calls = []
+  let live = true
+  const handler = createBoardHandler(
+    { admit: () => ({ peer: { principal: { kind: 'owner' } } }) },
+    { get: id => id === 'worker' && live ? { status: 'running' } : undefined },
+    () => [{ id: taskId, status: 'awaiting-merge', workerSessionId: 'worker' }],
+    undefined,
+    async id => { calls.push(['remove', id]); return true },
+    async (id, options) => {
+      calls.push(['stop', id, options])
+      live = false
+      return { task: { id, status: 'cancelled' }, stopped: true, ready: true }
+    },
+  )
+  const result = await request(handler, 'DELETE', `/superagent-lite/tasks?taskId=${taskId}`)
+  assert.equal(result.status, 200)
+  assert.deepEqual(JSON.parse(result.body), { deleted: taskId })
+  assert.deepEqual(calls, [
+    ['stop', taskId, { waitForStop: true, notify: false }],
+    ['remove', taskId],
+  ])
+})
+
 test('board deletes a queued task by stopping it first instead of cancelling the record', async () => {
   const taskId = 'a'.repeat(16)
   const calls = []
@@ -293,6 +318,38 @@ test('board stops a task through the owner stop action and is idempotent', async
   assert.deepEqual(stopped, [taskId, taskId])
   assert.match(JSON.parse((await post(handler, { taskId: 'b'.repeat(16), action: 'stop' })).body).error,
     /already finished/)
+})
+
+test('board stops a reported task while its worker still runs the memory step', async () => {
+  const taskId = 'c'.repeat(16)
+  const stopped = []
+  let live = true
+  const handler = createBoardHandler(
+    { admit: () => ({ peer: { principal: { kind: 'owner' } } }) },
+    { get: id => id === 'worker' && live ? { status: 'running' } : undefined },
+    () => [{ id: taskId, status: 'awaiting-merge', workerSessionId: 'worker' }],
+    undefined,
+    async () => assert.fail('stop must not delete the record'),
+    async id => {
+      stopped.push(id)
+      live = false
+      return { task: { id, status: 'cancelled' }, stopped: true }
+    },
+  )
+  const result = await post(handler, { taskId, action: 'stop' })
+  assert.equal(result.status, 200)
+  assert.equal(JSON.parse(result.body).status, 'cancelled')
+  assert.deepEqual(stopped, [taskId])
+  // Without a live worker the delivered record has nothing to stop.
+  const idle = createBoardHandler(
+    { admit: () => ({ peer: { principal: { kind: 'owner' } } }) },
+    { get: () => ({ status: 'idle' }) },
+    () => [{ id: taskId, status: 'awaiting-merge', workerSessionId: 'worker' }],
+    undefined,
+    async () => assert.fail('must not stop a finished task'),
+    async () => assert.fail('must not stop a finished task'),
+  )
+  assert.equal((await post(idle, { taskId, action: 'stop' })).status, 409)
 })
 
 test('board validates stop requests and reports missing records', async () => {

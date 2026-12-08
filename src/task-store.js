@@ -122,7 +122,7 @@ export function createTaskStore(baseDir = join(homedir(), '.dsh', 'superagent-li
     })
   }
 
-  async function stopTask(id) {
+  async function stopTask(id, { allowAwaitingMerge = false } = {}) {
     const safe = safeId(id)
     await ensureDirectories()
     return serializeForRoot(baseDir, `task:${safe}`, async () => {
@@ -137,7 +137,9 @@ export function createTaskStore(baseDir = join(homedir(), '.dsh', 'superagent-li
       // Stopping is idempotent: a repeated request reads the same cancelled
       // record and reports that nothing changed instead of failing.
       if (task.status === 'cancelled') return { task, stopped: false }
-      if (!STOPPABLE_STATUSES.has(task.status)) throw new Error('The task has already finished')
+      if (!STOPPABLE_STATUSES.has(task.status) && !(allowAwaitingMerge && task.status === 'awaiting-merge')) {
+        throw new Error('The task has already finished')
+      }
       const cancelled = { ...task, status: 'cancelled', cancelledAt: new Date().toISOString() }
       await writeAtomic(path, cancelled)
       return { task: cancelled, stopped: true }
