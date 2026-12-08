@@ -24,7 +24,7 @@
 
 非 Git 任务没有分支、Worktree、提交和 `git` 字段视图，因此没有合并、提交 PR、审查、删除分支这些 Git 动作；审查通过后行状态直接是「已完成」。面板读取时依旧从任务记录和审查事实推导状态，不新增第七个状态。
 
-面板读取 Task 时会修正过期的 `review-required`、`delivery-blocked` 或 `failed`：当前 HEAD 已审查时改为 `awaiting-merge`；也会采纳同一 Project 的另一个 Task 为同一 commit 记录的通关审查。
+面板读取 Task 时只在显示层推导过期的 `review-required`、`delivery-blocked` 或 `failed`：当前 HEAD 已审查时显示为 `awaiting-merge`，也会采纳同一 Project 的另一个 Task 为同一 commit 记录的通关审查；这些都不写任务记录。合并或发送 PR 动作开始前才把可交付状态和采纳的审查落盘。
 
 ## 区块
 
@@ -49,10 +49,10 @@
 | 部分 | 行为 |
 | --- | --- |
 | 选择 | Task 标题前的复选框；正在合并或发布的 Task 不可勾选（`client.js:1243-1311`） |
-| 状态 | 六个状态之一，带状态点或 spinner；「未确认」是运行中 Task 的警告标签，「排队中」表示正在等待并发名额，「已取消」表示用户停止，三者都不是第七个状态。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有 Worker Session 时，插件启动扫描和派发、Task 结束、停止任务、Worker 释放名额或保存设置触发的队列检查会读 Review、分支和 Worktree HEAD 后把它回收为「未合并」或失败；之后的读取显示回收后的状态而不是一直「未确认」（`client.js:761-766`、`client.js:1271-1273`、`src/launch-queue.js:56-122`、`index.js:394-397`） |
+| 状态 | 六个状态之一，带状态点或 spinner；「未确认」是运行中 Task 的警告标签，「排队中」表示正在等待并发名额，「已取消」表示用户停止，三者都不是第七个状态。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有 Worker Session 时，插件启动扫描和派发、Task 结束、停止任务、Worker 释放名额或保存设置触发的队列检查会读 Review、分支和 Worktree HEAD 后把它回收为「未合并」或失败；之后的读取显示回收后的状态而不是一直「未确认」（`client.js:761-766`、`client.js:1271-1273`、`src/launch-queue.js:56-122`、`index.js:404-407`） |
 | 标题 | 标题；没有标题时显示 Task ID |
 | 项目 | 项目根，即任务行显示和项目筛选所用的绝对路径 |
-| 更新时间 | 存储的 `updatedAt`，缺失时用 `createdAt`，按本地时间 |
+| 更新时间 | 存储的 `updatedAt`，缺失时用 `createdAt`，按本地时间；只读刷新不会改写它，列表排序因此保持稳定 |
 | 失败原因 | 失败 Task 上显示保存的失败文本 |
 | ID | 16 位 Task ID |
 | Router 会话 | 按 Session ID 打开 |
@@ -67,37 +67,37 @@
 
 ### 合并
 
-打开弹窗，列出项目 checkout 的本地分支（排除 worker 分支），预选 Task 的 base branch。确认后发送选中的目标分支。合并是本地 `git merge --no-ff --log`，合并提交写明 worker 分支与任务标题，并记录分支上的功能性 commit 摘要；不需要 `gh` 账号，完成后 checkout 回到原来的分支。Host 在响应里返回合并后的任务视图，面板据此就地把该行改为已完成（`client.js:1180-1358`、`src/merge.js:72-151`、`src/git-actions.js:459-487`）。这是用户直接合并入口，不经过 merge worker；用户直接指示的合并、回退或 PR 由 router 派发 `mode=merge`（已有运行中的 merge worker 时追加给它），merge worker 记录意图后由插件在审查通过时合并该 worker 的 reviewed merge branch（回退以 revert 提交的形式包含在其中），或按用户指定的仓库逐个分支推送并打开 PR。面板本身没有回退入口：回退由 Router 派发 `mode=merge` 的 worker 完成。
+打开弹窗，列出项目 checkout 的本地分支（排除 worker 分支），预选 Task 的 base branch。确认后发送选中的目标分支。合并是本地 `git merge --no-ff --log`，合并提交写明 worker 分支与任务标题，并记录分支上的功能性 commit 摘要；不需要 `gh` 账号，完成后 checkout 回到原来的分支。Host 在响应里返回合并后的任务视图，面板据此就地把该行改为已完成（`client.js:1180-1358`、`src/merge.js:72-151`、`src/git-actions.js:493-517`）。这是用户直接合并入口，不经过 merge worker；用户直接指示的合并、回退或 PR 由 router 派发 `mode=merge`（已有运行中的 merge worker 时追加给它），merge worker 记录意图后由插件在审查通过时合并该 worker 的 reviewed merge branch（回退以 revert 提交的形式包含在其中），或按用户指定的仓库逐个分支推送并打开 PR。面板本身没有回退入口：回退由 Router 派发 `mode=merge` 的 worker 完成。
 
-按钮要求当前 HEAD 审查通过、尚未合并、项目 checkout 干净且检出在分支上。目标冲突、checkout 脏、HEAD 移动或任务已离开可交付状态都会带原因拒绝（`src/git-actions.js:353-361`、`src/delivery.js:7-19`）。
+按钮要求当前 HEAD 审查通过、尚未合并、项目 checkout 干净且检出在分支上。目标冲突、checkout 脏、HEAD 移动或任务已离开可交付状态都会带原因拒绝（`src/git-actions.js:386-393`、`src/delivery.js:7-19`）。
 
 ### 提交 PR
 
-打开弹窗，先检查 GitHub 账号。没有登录的 `gh` 时显示「需要 gh 账号：」和 `gh` 错误，不能提交。有账号时列出 checkout 的 remote 及其对应的 GitHub 仓库，由用户选择仓库。确认后把 reviewed HEAD 推到该 remote，并创建或复用 Pull request（`client.js:1180-1311`、`client.js:1202-1211`、`src/git-actions.js:477-522`）。发送 PR 与合并共用状态、审查和 HEAD 前置校验，唯一额外条件是 GitHub 账号和 remote；Host 在执行前会再验证 `gh auth status`（`src/delivery.js:7-19`、`src/git-actions.js:480-489`）。
+打开弹窗，先检查 GitHub 账号。没有登录的 `gh` 时显示「需要 gh 账号：」和 `gh` 错误，不能提交。有账号时列出 checkout 的 remote 及其对应的 GitHub 仓库，由用户选择仓库。确认后把 reviewed HEAD 推到该 remote，并创建或复用 Pull request（`client.js:1180-1311`、`client.js:1202-1211`、`src/git-actions.js:519-572`）。发送 PR 与合并共用状态、审查和 HEAD 前置校验，唯一额外条件是 GitHub 账号和 remote；Host 在执行前会再验证 `gh auth status`（`src/delivery.js:7-19`、`src/git-actions.js:519-531`）。
 
 当前 HEAD 未审查、项目没有 GitHub remote、Task 已合并或 PR 已关闭时按钮禁用。已有同一 HEAD 的 Pull request 时直接复用，不重复创建。
 
 ### 审查
 
-从对应的 Worker Session 对已提交的 HEAD 启动一次独立审查，并记录裁决。Reviewer 用 `submit_review` 填内容，内容为「通过」就是通过，其他内容记为审查意见。按钮要求 HEAD 未审查、有提交、Worker Session 仍活着；没有会话时禁用并给出原因（`client.js:1295-1298`、`client.js:1049-1062`、`src/git-actions.js:442-464`）。
+从对应的 Worker Session 对已提交的 HEAD 启动一次独立审查，并记录裁决。Reviewer 用 `submit_review` 填内容，内容为「通过」就是通过，其他内容记为审查意见。按钮要求 HEAD 未审查、有提交、Worker Session 仍活着；没有会话时禁用并给出原因（`client.js:1295-1298`、`client.js:1049-1062`、`src/git-actions.js:400-404`）。
 
 ### 删除分支
 
-凡是任务记录里还有 worker 分支的行都显示「删除分支」，不要求分支已合并：已合并、已发布 PR 和未合并的分支都可以删除。任务处于运行中（`queued`、`starting`、`running`、`resuming`、`publishing`、`merging`）时按钮禁用，原因放在 `title`。打开确认弹窗显示分支名；未合并的分支额外提示删除会丢弃分支及其工作树且不可恢复；确认弹窗只读任务行里的分支信息，不读取分支历史。确认后 Host 拒绝仍在运行的任务、有未提交改动的工作树（`./tmp` 下未跟踪临时文件除外）、工作树移除失败以及仍被其他工作树检出的分支，并返回明确错误；其余情况先移除该 Task 的干净 Worktree，再删除分支，记录 `branchDeletedAt` 并清空 `worktree`。删除后未失败的 Task 按已完成显示，失败 Task 保持失败；Host 返回该行最新视图，面板就地更新并隐藏按钮，不重新加载列表（`client.js:1180-1311`、`client.js:1299-1303`、`client.js:1171-1179`、`src/git-actions.js:333-338`、`src/git-actions.js:386-387`、`src/git-actions.js:547-566`、`src/merge.js:154-212`）。
+凡是任务记录里还有 worker 分支的行都显示「删除分支」，不要求分支已合并：已合并、已发布 PR 和未合并的分支都可以删除。任务处于运行中（`queued`、`starting`、`running`、`resuming`、`publishing`、`merging`）时按钮禁用，原因放在 `title`。打开确认弹窗显示分支名；未合并的分支额外提示删除会丢弃分支及其工作树且不可恢复；确认弹窗只读任务行里的分支信息，不读取分支历史。确认后 Host 拒绝仍在运行的任务、有未提交改动的工作树（`./tmp` 下未跟踪临时文件除外）、工作树移除失败以及仍被其他工作树检出的分支，并返回明确错误；其余情况先移除该 Task 的干净 Worktree，再删除分支，记录 `branchDeletedAt` 并清空 `worktree`。删除后未失败的 Task 按已完成显示，失败 Task 保持失败；Host 返回该行最新视图，面板就地更新并隐藏按钮，不重新加载列表（`client.js:1180-1311`、`client.js:1299-1303`、`client.js:1171-1179`、`src/git-actions.js:343-349`、`src/git-actions.js:406-407`、`src/git-actions.js:575-594`、`src/merge.js:154-212`）。
 
 ### 分支 / worktree
 
-标签页只列本插件创建的 Worktree 和 `sl-*` 工作分支，沿用任务已有状态；用户自己的分支、其他 Worktree 和 master 不出现。每行显示分支名、Worktree 路径、对应任务与状态。有 Worktree 的行提供「删除 worktree」（只移除检出、保留分支）和「删除 worktree 和分支」（一步删除，等价于任务页的「删除分支」）：这一步删除在同一个按项目根串行的上下文里先移除干净 Worktree、再执行 `git branch -D`（仍被其他 Worktree 检出的分支由 git 拒绝并报告持有者），并清空 `worktree`、记录 `branchDeletedAt`；没有任务记录的孤儿对象同样可删。删除分支按钮只在没有 Worktree 的行出现。各动作都有确认弹窗并写明会删除什么、哪部分不可恢复，一步删除还会说明未合并的提交会丢失；成功后只就地更新该行，不刷新页面、不重新加载列表。任务仍在运行时三个按钮都禁用并给出原因，服务端也会拒绝；Worktree 有未提交改动时用既有措辞拒绝且绝不 `--force`（`./tmp` 下未跟踪临时文件不算脏，移除前清掉）；Worktree 已删但分支删除失败时返回明确错误并说明残留的分支（`client.js:1704-1809`、`src/branches-panel.js:15-72`、`src/git-actions.js:643-771`、`src/merge.js:217-288`）。
+标签页只列本插件创建的 Worktree 和 `sl-*` 工作分支，沿用任务已有状态；用户自己的分支、其他 Worktree 和 master 不出现。每行显示分支名、Worktree 路径、对应任务与状态。有 Worktree 的行提供「删除 worktree」（只移除检出、保留分支）和「删除 worktree 和分支」（一步删除，等价于任务页的「删除分支」）：这一步删除在同一个按项目根串行的上下文里先移除干净 Worktree、再执行 `git branch -D`（仍被其他 Worktree 检出的分支由 git 拒绝并报告持有者），并清空 `worktree`、记录 `branchDeletedAt`；没有任务记录的孤儿对象同样可删。删除分支按钮只在没有 Worktree 的行出现。各动作都有确认弹窗并写明会删除什么、哪部分不可恢复，一步删除还会说明未合并的提交会丢失；成功后只就地更新该行，不刷新页面、不重新加载列表。任务仍在运行时三个按钮都禁用并给出原因，服务端也会拒绝；Worktree 有未提交改动时用既有措辞拒绝且绝不 `--force`（`./tmp` 下未跟踪临时文件不算脏，移除前清掉）；Worktree 已删但分支删除失败时返回明确错误并说明残留的分支（`client.js:1704-1809`、`src/branches-panel.js:15-72`、`src/git-actions.js:669-796`、`src/merge.js:217-288`）。
 
 ### 停止任务
 
-运行中或排队中的 Task 行显示「停止」，其他状态没有这个按钮。点击后不打开确认弹窗，直接向 `/superagent-lite/tasks` 发送 `POST`，body 为 `{"taskId":"<id>","action":"stop"}`；成功后该行保留在列表里，状态按 Host 返回的 `cancelled` 就地更新为「失败」分组并加上「已取消」标签，显示「任务已停止；worker 已中断，并发名额已释放。」，不刷新页面、不重新加载列表；在「排队中」筛选下操作后该行离开排队列表，筛选显示空状态。服务端只接受 owner，在 Task 锁内把 `queued`、`starting`、`running` 或 `resuming` 写成 `cancelled`，调用 `ctx.subagents.interrupt` 中断 Worker 当前执行，并立即触发启动队列；已经取消的 Task 重复停止返回 200，不会报错。Router 直接说停止时走 `stop_worker`，与面板共用同一停止路径。停止不删除记录、Session 映射、worker 分支或 Worktree，也不会恢复已停止的 Task（`client.js:981-1013`、`client.js:1280-1284`、`src/board.js:23-69`、`src/task-store.js:120-140`、`src/worker-stop.js`、`src/worker-control.js:5-20`）。
+运行中或排队中的 Task 行显示「停止」，其他状态没有这个按钮。点击后不打开确认弹窗，直接向 `/superagent-lite/tasks` 发送 `POST`，body 为 `{"taskId":"<id>","action":"stop"}`；成功后该行保留在列表里，状态按 Host 返回的 `cancelled` 就地更新为「失败」分组并加上「已取消」标签，显示「任务已停止；worker 已中断，并发名额已释放。」，不刷新页面、不重新加载列表；在「排队中」筛选下操作后该行离开排队列表，筛选显示空状态。服务端只接受 owner，在 Task 锁内把 `queued`、`starting`、`running` 或 `resuming` 写成 `cancelled`，调用 `ctx.subagents.interrupt` 中断 Worker 当前执行，并立即触发启动队列；已经取消的 Task 重复停止返回 200，不会报错。Router 直接说停止时走 `stop_worker`，与面板共用同一停止路径。停止不删除记录、Session 映射、worker 分支或 Worktree，也不会恢复已停止的 Task（`client.js:981-1013`、`client.js:1280-1284`、`src/board.js:23-69`、`src/task-store.js:125-145`、`src/worker-stop.js`、`src/worker-control.js:5-20`）。
 
 「已取消」是明确的用户停止终态，不是 worker 回合失败：停止写入 `cancelled` 和 `cancelledAt`，没有失败原因，也不会自动恢复；worker 失败（`failed`）和交付阻塞（`delivery-blocked`、`merge-conflict`）由回合或交付事件写入并保留失败原因。
 
 ### 删除任务
 
-每行都显示「删除任务」。正在合并或发布（存储状态 `merging` 或 `publishing`）时按钮禁用，原因放在 `title`。点击后打开确认弹窗；任务仍运行或排队时，弹窗说明会先停止 worker，确认后发送 `DELETE /superagent-lite/tasks?taskId=<id>`。Host 先在 Task 锁内停止任务并中断 worker，再等待 worker 离开运行态；等待超过 10 秒返回 `409` 并保留记录。确认已停后移除任务记录和 worker 会话映射，不删除 worker 分支或 Worktree；面板关闭弹窗并就地移除该行（`client.js:1180-1311`、`client.js:1322-1326`、`src/board.js:70-120`、`src/worker-control.js:22-42`、`src/task-store.js:101-117`）。
+每行都显示「删除任务」。正在合并或发布（存储状态 `merging` 或 `publishing`）时按钮禁用，原因放在 `title`。点击后打开确认弹窗；任务仍运行或排队时，弹窗说明会先停止 worker，确认后发送 `DELETE /superagent-lite/tasks?taskId=<id>`。Host 先在 Task 锁内停止任务并中断 worker，再等待 worker 离开运行态；等待超过 10 秒返回 `409` 并保留记录。确认已停后移除任务记录和 worker 会话映射，不删除 worker 分支或 Worktree；面板关闭弹窗并就地移除该行（`client.js:1180-1311`、`client.js:1322-1326`、`src/board.js:70-120`、`src/worker-control.js:22-42`、`src/task-store.js:106-122`）。
 
 合并或发布正在执行（存储状态为 `merging` 或 `publishing`）时，服务端拒绝删除；空 ID 或未知 ID 分别返回 400 和 404。
 
@@ -123,13 +123,13 @@
 
 | 项 | 行为 |
 | --- | --- |
-| 只列本插件对象 | 对象来自任务记录里出现的 Git 项目根：只取 `<项目根>/.agents/worktrees/` 下的 Worktree（且分支名以 `sl-` 开头）和本地 `refs/heads/` 中的 `sl-*` 工作分支；你自己的分支、其他 Worktree 和 master 不进入清单，也无法通过该端点删除。项目根下没有任务记录时，该项目的对象不会被发现（`src/git-actions.js:643-771`） |
+| 只列本插件对象 | 对象来自任务记录里出现的 Git 项目根：只取 `<项目根>/.agents/worktrees/` 下的 Worktree（且分支名以 `sl-` 开头）和本地 `refs/heads/` 中的 `sl-*` 工作分支；你自己的分支、其他 Worktree 和 master 不进入清单，也无法通过该端点删除。项目根下没有任务记录时，该项目的对象不会被发现（`src/git-actions.js:669-796`） |
 | 项目筛选 | 标签页顶部按项目根列出下拉框，默认显示最近任务所属的项目，一次只显示一个项目的对象；切换项目只改当前列表，不重新读取、不刷新页面 |
 | 每行内容 | 分支名、Worktree 路径（没有时显示「无 worktree」）、项目根、对应任务标题和 16 位 ID，以及任务在六个面板状态中的状态；找不到任务记录时显示「无任务记录」（`client.js:1704-1744`） |
 | 删除 worktree | 只移除该 Worktree 的检出，保留 `sl-*` 分支；确认弹窗写明 Worktree 路径和不可恢复。删除后该行保留，路径变为「无 worktree」，「删除分支」随之可用。有未提交改动或移除失败的 Worktree 会被拒绝（`./tmp` 下未跟踪临时文件不算脏，移除前清掉；`src/merge.js:217-231`） |
-| 删除 worktree 和分支 | 带 Worktree 的行可以一步删除检出和分支，等价于任务页的「删除分支」。Host 在同一个按项目根串行的上下文里先移除干净 Worktree，再执行 `git branch -D`（仍被其他 Worktree 检出的分支由 git 拒绝并报告持有者），并清空任务记录的 `worktree`、记录 `branchDeletedAt`；没有任务记录的孤儿对象同样可删。确认弹窗写明会同时删除检出与分支、未合并的提交会丢失且无法恢复。Worktree 有未提交改动时用既有措辞拒绝且不 `--force`（`./tmp` 下未跟踪临时文件不算脏，移除前清掉）；Worktree 已删除但分支删除失败时返回错误，说明分支仍在的残留状态（`src/merge.js:239-269`、`src/git-actions.js:749-768`） |
-| 删除分支 | 只在没有 Worktree 的行显示（分支被任何 Worktree 检出时不可用）；确认弹窗写明分支名和不可恢复。删除成功后该行移除，任务记录清空 `worktree` 并记录 `branchDeletedAt`，任务标签页把非失败任务显示为已完成（`src/merge.js:271-288`、`src/git-actions.js:730-746`） |
-| 运行中的任务 | 任务处于 `queued`、`starting`、`running`、`resuming`、`publishing`、`merging` 时，「删除 worktree」「删除 worktree 和分支」「删除分支」都禁用并给出原因；服务端也会按 Task 状态拒绝。一键删除也会尝试这些行，但 Host 拒绝后保留其 Worktree 和分支（`src/git-actions.js:651-703`、`src/merge.js:217-273`） |
+| 删除 worktree 和分支 | 带 Worktree 的行可以一步删除检出和分支，等价于任务页的「删除分支」。Host 在同一个按项目根串行的上下文里先移除干净 Worktree，再执行 `git branch -D`（仍被其他 Worktree 检出的分支由 git 拒绝并报告持有者），并清空任务记录的 `worktree`、记录 `branchDeletedAt`；没有任务记录的孤儿对象同样可删。确认弹窗写明会同时删除检出与分支、未合并的提交会丢失且无法恢复。Worktree 有未提交改动时用既有措辞拒绝且不 `--force`（`./tmp` 下未跟踪临时文件不算脏，移除前清掉）；Worktree 已删除但分支删除失败时返回错误，说明分支仍在的残留状态（`src/merge.js:239-269`、`src/git-actions.js:775-794`） |
+| 删除分支 | 只在没有 Worktree 的行显示（分支被任何 Worktree 检出时不可用）；确认弹窗写明分支名和不可恢复。删除成功后该行移除，任务记录清空 `worktree` 并记录 `branchDeletedAt`，任务标签页把非失败任务显示为已完成（`src/merge.js:271-288`、`src/git-actions.js:756-772`） |
+| 运行中的任务 | 任务处于 `queued`、`starting`、`running`、`resuming`、`publishing`、`merging` 时，「删除 worktree」「删除 worktree 和分支」「删除分支」都禁用并给出原因；服务端也会按 Task 状态拒绝。一键删除也会尝试这些行，但 Host 拒绝后保留其 Worktree 和分支（`src/git-actions.js:677-729`、`src/merge.js:217-273`） |
 | 一键删除 | 列表上方的动作行显示当前所选项目的对象数。确认后只逐条删除当前项目的对象：有 Worktree 的行用一步删除，没有 Worktree 的行只删分支；运行中的行也在目标里，但被 Host 拒绝后保留，失败的行保留并显示错误。全部成功后就地移除成功行，不重新加载列表（`client.js:1745-1809`） |
 | 就地更新 | 三个逐行删除动作和一键删除成功后不刷新页面、不重新加载列表：删除 Worktree 用 Host 返回的最新行替换当前行，删除分支和一步删除直接移除当前行，一键删除移除所有成功的行；成功提示用 Host 返回的消息或完成提示，失败时错误同时显示在标签页和确认弹窗里（`client.js:898-979`） |
 | 权限 | 端点 `/superagent-lite/branches` 只允许安装 owner；GET 返回对象清单，DELETE 用 `kind=worktree`（`projectRoot`、`branch`、绝对 `path`）只删 Worktree，用 `kind=worktree-and-branch`（同样带绝对 `path`）删 Worktree 和分支，或用 `kind=branch`（`projectRoot`、`branch`）删分支。未知 kind、相对项目根、非 `sl-*` 分支或删除 Worktree 时缺绝对路径返回 400；拒绝删除或 Git 读取失败返回 409（`src/branches-panel.js:15-72`） |
@@ -175,7 +175,7 @@ bundle 组成和提示词文字仍在 `cordis.patch.yml` 与 [004 配置与提�
 
 1. **一套状态系统。** 六个任务状态负责分类；「分支 / worktree」标签页只列本插件对象并沿用这些状态，不新增第七个状态或第二套分类，任务行的 Git 动作仍属于任务行及其弹窗（`src/status.js:6`）。
 2. **只回答该问的问题。** 任务标签页回答任务状态和下一步动作，分支 / worktree 标签页回答哪些本插件对象还在、能否清掉；不为凑视图增加无关信息。
-3. **监督而不是静默交付。** 每次刷新只发只读 GET，可能修正过期的任务状态或采纳匹配的审查记录。读取不碰项目文件；合并、发送 PR、删除分支、删除 Worktree、一步删除 Worktree 和分支、停止任务、删除任务、一键删除任务、一键删除分支和删除记忆内容只在用户明确确认的动作里写（`src/board.js:16-154`、`src/git-actions.js:319-424`、`src/git-actions.js:547-566`、`src/memory-panel.js`、`src/branches-panel.js:15-72`）。
+3. **监督而不是静默交付。** 每次刷新只发只读 GET，过期的任务状态和匹配的审查记录都只在显示层推导，不写任务记录、也不刷新 `updatedAt`；合并或发送 PR 动作开始前才把可交付状态落盘。任务行的动作标记（可停止、可删除、已取消、排队中、未确认）沿用存储生命周期，因为停止和删除接口按同一条存储记录复核。读取不碰项目文件；合并、发送 PR、删除分支、删除 Worktree、一步删除 Worktree 和分支、停止任务、删除任务、一键删除任务、一键删除分支和删除记忆内容只在用户明确确认的动作里写（`src/board.js:16-159`、`src/git-actions.js:327-443`、`src/git-actions.js:575-594`、`src/memory-panel.js`、`src/branches-panel.js:15-72`）。
 4. **一行一个动作并给出原因。** 按钮禁用时说明缺什么，用户不必翻文档才知道为什么。
 5. **诚实状态。** Worker Session 不在时显示「未确认」；已合并显示「已完成」；已审查未合并显示「未合并」；缺审查显示「未审查」。
 6. **链接而不复制。** 会话在对应 Session 里，审查在 GitHub 上，面板只给链接。

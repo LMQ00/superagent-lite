@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readTask, updateTask } from './task-store.js'
+import { runCommand, runProcess } from './process.js'
+import { pullRequestUrl } from './github.js'
 import { grantLanding, landingAuthorizationRule, landingRule, nonGitLandingRule, revokeLanding } from './landing.js'
 import { adoptGitTask } from './git-mode.js'
 import { validateLandFlag } from './validation.js'
@@ -145,6 +147,44 @@ function resumeRefusal(task) {
   const path = task.worktree?.path
   if (typeof path === 'string' && path && !existsSync(path)) {
     return `The worktree recorded for task ${task.id} is gone; dispatch new work instead of resuming it`
+  }
+  return undefined
+}
+
+/**
+ * The panel derives a completed row from the Git facts but no longer writes
+ * them back. A Task whose reviewed commit already reached its base branch (or
+ * whose exact pull request was merged) is finished, so reopening it must stay
+ * refused even though its stored status still allows a resume.
+ */
+async function mergedRefusal(ctx, task, signal) {
+  if (task.mode === 'report' || task.git === false) return undefined
+  const head = task.review?.approved === true && typeof task.review.head === 'string' ? task.review.head : undefined
+  const base = task.worktree?.baseCommit ?? task.baseCommit
+  if (!head || head === base) return undefined
+  const root = task.projectRoot
+  if (typeof root !== 'string' || !root) return undefined
+  const target = task.baseBranch
+  if (typeof target === 'string' && target) {
+    const merged = await runCommand(ctx, ['merge-base', '--is-ancestor', head, `refs/heads/${target}`], root, signal)
+      .then(() => true, () => false)
+    if (merged) return `Task ${task.id} is already merged into ${target}; dispatch new work instead of resuming it`
+  }
+  const url = pullRequestUrl(task.prUrl)
+  if (!url) return undefined
+  const view = await runProcess(ctx, 'gh', [
+    'pr', 'view', url, '--json', 'state,headRefOid,headRefName,baseRefName,isCrossRepository',
+  ], root, signal).then(raw => {
+    try {
+      return JSON.parse(raw)
+    } catch {
+      return undefined
+    }
+  }, () => undefined)
+  if (view?.state === 'MERGED' && view.headRefOid === head &&
+      view.headRefName === task.worktree?.branch && view.baseRefName === target &&
+      view.isCrossRepository === false) {
+    return `Task ${task.id} is already merged through ${url}; dispatch new work instead of resuming it`
   }
   return undefined
 }
@@ -397,9 +437,11 @@ export function createContinueTool(ctx) {
       // a task already running or resuming keeps its state on delivery failure.
       const reopened = resuming && record.status !== 'resuming'
       if (resuming) {
+        const refusal = resumeRefusal(record) ?? await mergedRefusal(ctx, record, exec.signal)
+        if (refusal) throw new Error(refusal)
         await updateTask(taskId, current => {
-          const refusal = resumeRefusal(current)
-          if (refusal) throw new Error(refusal)
+          const refused = resumeRefusal(current)
+          if (refused) throw new Error(refused)
           return { status: 'resuming', ...(granted ? landingGrantFields() : {}) }
         })
         if (granted) grantLanding(taskId)

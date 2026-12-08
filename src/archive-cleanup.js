@@ -5,6 +5,17 @@ import { readWorkerSettings } from './worker-settings.js'
 // resumed with continue_worker, so their archives stay until the Task is done.
 const FINISHED_STATUSES = new Set(['completed', 'merged', 'cancelled'])
 
+// Reads no longer persist a merge detected from the branch or a Pull request.
+// Cleanup may still receive the panel's derived views so such a Task releases
+// its archive like any other finished Task.
+export function completionProjectedTasks(tasks, views) {
+  if (!(views instanceof Map)) return tasks
+  return tasks.map(task => {
+    const status = views.get(task.id)?.status
+    return status === 'completed' || status === 'answer' ? { ...task, status: 'completed' } : task
+  })
+}
+
 export function protectedSessionIds(tasks) {
   const ids = new Set()
   for (const task of Array.isArray(tasks) ? tasks : []) {

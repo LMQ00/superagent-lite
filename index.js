@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import { readTask, taskForSession, updateTask } from './src/task-store.js'
+import { listTasks, readTask, taskForSession, updateTask } from './src/task-store.js'
 import { stopWorker } from './src/worker-stop.js'
 import { interruptWorker } from './src/worker-control.js'
 import { checkLandingCommand, forgetLanding, initLanding, landingState } from './src/landing.js'
@@ -16,6 +16,7 @@ import { createMessageRouterTool } from './src/message-router.js'
 import { createReportTool } from './src/report-tool.js'
 import { isTmpWrite } from './src/tmp-write.js'
 import { createSettingsPanelHandler } from './src/settings-panel.js'
+import { completionProjectedTasks } from './src/archive-cleanup.js'
 import { createMemoryPanelHandler } from './src/memory-panel.js'
 import { createBranchesPanelHandler } from './src/branches-panel.js'
 import { createWorkerSkillCatalogGuard } from './src/skill-catalog.js'
@@ -53,6 +54,14 @@ export async function apply(ctx) {
   })
   ctx.on('agent/pre-step', catalogGuard.preStep, { prepend: true })
   const gitManager = createGitManager(ctx)
+  // Archive cleanup keeps resumable Tasks. A Task that only the derived view
+  // knows is merged still releases its archive, without the read path writing
+  // the record; the Git view is only built when cleanup actually needs it.
+  const archiveTasks = async () => {
+    const records = await listTasks()
+    const views = await gitManager.list(records, AbortSignal.timeout(30_000)).catch(() => undefined)
+    return completionProjectedTasks(records, views)
+  }
   const registerPanels = web => {
     const connection = web.connection
     web.effect(() => web.webServer.register({
@@ -71,6 +80,7 @@ export async function apply(ctx) {
         onChange: () => pumpWorkers(ctx).catch(error => {
           ctx.logger.warn(`superagent-lite worker queue: ${error instanceof Error ? error.message : String(error)}`)
         }),
+        tasks: archiveTasks,
       }),
     }))
     web.effect(() => web.webServer.register({
@@ -342,7 +352,7 @@ export async function apply(ctx) {
       track(activate(agent))
     }
     if (event.type === 'turn/end' && !lifetime.signal.aborted && workers.get(session.id)?.session === session) {
-      track(archiveWorkerTurn(session, event))
+      track(archiveWorkerTurn(session, event, undefined, archiveTasks))
     }
   })
 
