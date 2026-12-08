@@ -32,11 +32,11 @@ window.__ModuleLoader__.load({
         batchTasksHint: 'The selected task records will be removed from this panel. Running or queued workers are stopped first. Any worker branch and worktree are kept.',
         batchTasksDeleted: 'Selected tasks deleted.',
         bulkDelete: 'Delete all',
-        bulkTasksTitle: 'Delete all tasks in this tab',
-        bulkTasksHint: 'Every task in this tab is removed from this panel, regardless of the status or project filters. Running or queued workers are stopped first; worker branches and worktrees are kept; tasks that are merging or publishing are refused by the host and stay. This cannot be undone.',
+        bulkTasksTitle: 'Delete all tasks',
+        bulkTasksHint: 'Every task of the selected project (all projects when none is selected) is removed from this panel, regardless of the status filter. Running or queued workers are stopped first; worker branches and worktrees are kept; tasks that are merging or publishing are refused by the host and stay. This cannot be undone.',
         bulkTasksCount: '{count} tasks',
-        bulkTasksDeleted: 'All tasks in this tab deleted.',
-        bulkTasksEmpty: 'No task in this tab.',
+        bulkTasksDeleted: 'All tasks in the selected scope deleted.',
+        bulkTasksEmpty: 'No task in the selected project.',
         stop: 'Stop', stopTitle: 'Stop the worker and release its concurrency slot', stopDone: 'Task stopped; the worker was interrupted and its concurrency slot is free.',
         confirmMerge: 'Merge', confirmPublish: 'Send', confirmDelete: 'Delete', cancel: 'Cancel',
         working: 'Working…', dialogLoading: 'Loading…', actionFailed: 'The action failed.',
@@ -137,10 +137,10 @@ window.__ModuleLoader__.load({
         batchTasksDeleted: '所选任务已删除。',
         bulkDelete: '一键删除',
         bulkTasksTitle: '一键删除任务',
-        bulkTasksHint: '当前标签页的全部任务都会从面板移除，不受状态和项目筛选影响。运行中或排队中的 worker 会先被停止；worker 分支和工作树（如有）会保留；正在合并或发布的任务会被 Host 拒绝并保留。此操作无法恢复。',
+        bulkTasksHint: '当前所选项目（未选择项目时为全部项目）的全部任务都会从面板移除，不受状态筛选影响。运行中或排队中的 worker 会先被停止；worker 分支和工作树（如有）会保留；正在合并或发布的任务会被 Host 拒绝并保留。此操作无法恢复。',
         bulkTasksCount: '{count} 条任务',
-        bulkTasksDeleted: '当前标签页的任务已删除。',
-        bulkTasksEmpty: '当前标签页没有任务。',
+        bulkTasksDeleted: '所选范围内的任务已删除。',
+        bulkTasksEmpty: '当前所选项目没有任务。',
         stop: '停止', stopTitle: '停止 worker 并释放并发名额', stopDone: '任务已停止；worker 已中断，并发名额已释放。',
         confirmMerge: '合并', confirmPublish: '提交', confirmDelete: '删除', cancel: '取消',
         working: '处理中…', dialogLoading: '正在加载…', actionFailed: '操作失败。',
@@ -680,7 +680,9 @@ window.__ModuleLoader__.load({
 
       const optionsFor = key => [...new Set(tasks.map(task => task[key]).filter(value => typeof value === 'string' && value))]
         .sort((a, b) => a.localeCompare(b))
-      const scoped = tasks.filter(task => !project || task.projectRoot === project)
+      // A selected project with no tasks left falls back to all projects.
+      const activeProject = project === '' || tasks.some(task => task.projectRoot === project) ? project : ''
+      const scoped = tasks.filter(task => !activeProject || task.projectRoot === activeProject)
       const queuedCount = scoped.filter(task => task.queued === true).length
       const categoryCounts = CATEGORY_ORDER.reduce((counts, key) => {
         counts[key] = scoped.filter(task => task.status === key).length
@@ -696,9 +698,8 @@ window.__ModuleLoader__.load({
 
       const deletableTask = task => task.deletable !== false
       const selectedTaskRows = tasks.filter(task => selectedTasks.includes(task.id) && deletableTask(task))
-      // One click removes every task in the tab regardless of the filters; on
-      // the branch tab it removes the selected project's objects only.
-      const bulkTaskRows = tasks
+      // Like the branch tab, one click removes only the selected project's tasks.
+      const bulkTaskRows = scoped
       const branchProjects = [...new Set(branches.map(row => row.projectRoot))]
         .sort((left, right) => left.localeCompare(right))
       // Deleting the last object of the selected project falls back to the
@@ -1394,7 +1395,7 @@ window.__ModuleLoader__.load({
             onClick: () => setCategory('queued'),
           }, t('queued'), h('span', { className: 'sl-filter__count' }, String(queuedCount)))),
         h('div', { className: 'sl-scope' },
-          filter('project', 'allProjects', 'projectRoot', project, setProject)))
+          filter('project', 'allProjects', 'projectRoot', activeProject, setProject)))
       const selection = selectedTaskRows.length > 0 && h('div', { className: 'sl-batch' },
         h('span', { className: 'sl-hint' }, `${t('selectedCount')} ${selectedTaskRows.length}`),
         h('button', {
