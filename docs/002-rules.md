@@ -4,29 +4,29 @@
 
 ## 两条路径
 
-新工作与已有工作走不同入口，互不接管；只询问 worker 或任务状态、或项目 worker 分支和 worktree 时走 `worker_status`，不创建也不延续工作。
+新工作与已有工作走不同入口，互不接管；只询问 worker 或任务状态时走 `worker_status`，只询问项目 worker 分支和 worktree 时走 `branch_status`，用户明确要求删除 worker 分支和 worktree 时走独立的 `remove_worker_branches`，这些都不创建也不延续工作。
 
 ### 新工作
 
 把用户输入拆成几个方面，每个新方面各得到一次路由决定：新方面用 `dispatch_worker`，与正在工作的 worker 重合或属于补充的方面用 `continue_worker`。这个调用在 Router 回答前记录该方面的派发决定。 输入里的每个独立任务各一次调用，同一轮可以并行发出多个，每个调用启动自己的 worker。
 
-- `mode` 必填，取值 `change`、`report`、`answer`、`merge` 或 `remove`（`src/validation.js:1-104`）。
-- 把用户输入拆成几个方面的需求：每个新方面需要自己的 `dispatch_worker` 调用和 worker，有两个方面就派两个 worker；和正在工作的 worker 有重合，或只是补充、修正它的任务时，用 `continue_worker` 交给同一个 worker（`src/router-prompt.js:1-48`、`src/dispatch.js:331-381`、`src/continue.js:324`）。
+- `mode` 必填，取值 `change`、`report`、`answer` 或 `merge`；删除 worker 分支和 worktree 不是 mode，由独立工具 `remove_worker_branches` 处理（`src/validation.js:1-101`）。
+- 把用户输入拆成几个方面的需求：每个新方面需要自己的 `dispatch_worker` 调用和 worker，有两个方面就派两个 worker；和正在工作的 worker 有重合，或只是补充、修正它的任务时，用 `continue_worker` 交给同一个 worker（`src/router-prompt.js:1-50`、`src/dispatch.js:234-409`、`src/continue.js:324`）。
 - 只有需要改项目文件时才走 `mode=change`；查询、诊断、查证、编译、构建，或只靠命令执行就能完成或获知的方面作为一个新方面时走 `mode=report`，为它单独派一个 report worker，只可写 `./tmp` 临时文件，不直接回答，也不要把这个方面写进另一个 worker 的 `task`。
-- `mode=answer` 不派 worker：输入只需直接回答、无需项目工作或查证时，Router 直接回答，不建 Worktree、不建 Task、不写 Task 记录，也不接受 `project`（`src/validation.js:55-59`、`src/dispatch.js:349-355`）。
-- `mode=change`、`mode=report` 或 `mode=merge` 创建一个 Task 和一个 Worker Session。`mode=answer` 和 `mode=remove` 不创建 Task 或 Worker。`title` 1–120 字符，`task` 1–20,000 字符；`project` 必填为项目绝对路径，它就是面板项目筛选使用的项目根，可以指向 Router 当前目录之外的项目（`src/validation.js:30-38`、`src/validation.js:51-102`）。
+- `mode=answer` 不派 worker：输入只需直接回答、无需项目工作或查证时，Router 直接回答，不建 Worktree、不建 Task、不写 Task 记录，也不接受 `project`（`src/validation.js:61-64`、`src/dispatch.js:282-288`）。
+- `mode=change`、`mode=report` 或 `mode=merge` 创建一个 Task 和一个 Worker Session。`mode=answer` 不创建 Task 或 Worker；`remove_worker_branches` 是独立的管理工具，也不创建 Task 或 Worker。`title` 1–120 字符，`task` 1–20,000 字符；`project` 必填为项目绝对路径，它就是面板项目筛选使用的项目根，可以指向 Router 当前目录之外的项目（`src/validation.js:30-38`、`src/validation.js:58-94`）。
 - `mode=change` 和 `mode=merge` 还要求 `worktreeName`：1–4 个英文小写 kebab-case 短词，最多 32 字符，如 `fix-plan-color`；中文标题要翻译成英文，不能用中文、拼音或通用名。Git 项目用它决定新 Task 的 Worktree 和 worker 分支名，非 Git 项目只记录该字段、不创建 Worktree（`src/validation.js:14-25`、`src/worktree-tool.js:43-47`、`src/dispatch.js`）。
-- Task ID 是 `[agent.id, callId]` 的 SHA-256 前 16 位十六进制（`src/dispatch.js:358`）。
-- 同一对 `agent.id` 与 `callId` 再次派发时：已有 Task 若不在 `starting` 或 `failed`，直接返回该 Task；处于这两个状态则报 `Dispatch <id> is already being established; inspect the task board before retrying`（`src/dispatch.js:358-369`）。
-- 同一对 `agent.id` 与 `callId` 再次派发到另一个项目时拒绝：`Task id is already owned by another Session or project`（`src/dispatch.js:364-368`）。
-- 派发时先在 `project` 路径上识别项目根：属于 Git 仓库时存仓库根并读取基础 commit、基础分支和工作区状态，除 `?? .agents/worktrees/.gitignore` 和 `./tmp` 下的未跟踪临时文件外有未提交改动就拒绝；不属于任何 Git 仓库时存给出的绝对路径，Task 记录 `git: false`，不要求 commit、分支或干净工作区（`src/validation.js:30-38`、`src/dispatch.js:167-203`）。
-- 非 Git 项目支持 `change` 和 `report`：worker 直接在工作区执行，没有 Worktree、提交、合并或推送；`mode=merge`、`mode=remove` 与 `land=true` 需要 Git 仓库，派发时直接拒绝（`src/dispatch.js`）。任务记录为 `git: false` 后目录才执行 `git init` 并提交时，继续/恢复会在发送前重新读取 Git 事实，清掉 `git: false` 并写入当前基础分支和基础 commit；worker 改为先创建 Worktree，后续审查和任务收尾都走 Git 流程。排队中的任务在启动前也做同样的重新识别（`src/git-mode.js`、`src/continue.js`、`src/launch-queue.js`）。
-- `mode=merge` 要求 `land=true`；`branches` 每项是分支名或 16 位 Task ID，最多 20 项。`operation` 默认 `merge`：此时用户没有点名分支必须省略 `branches`（空数组也按省略处理），由插件取项目里所有未合并的 worker 分支；点名时只处理这些目标。`operation=revert` 时 `branches` 必填，每个目标分支必须已经合入 base branch 且存在 merge commit，插件不会自动推断回退目标。Task ID 会按本 Router Session 和 Project 解析成 worker 分支，目标分支必须存在且不能是 base branch（`src/validation.js:39-49`、`src/validation.js:81-86`、`src/dispatch.js:137-218`）。
-- `mode=remove` 要求非空 `branches`，每项是分支名或 16 位 Task ID，最多 20 项且去重；不接受 `images`、`land` 或 `worktreeName`。可传 `project` 绝对路径指定要清理的项目，省略时用 Router 当前目录。Router 直接删除，不建 Task、不启动 worker。Task ID 必须是本项目的记录；直接给分支名时只接受 `sl-*` 分支或位于 `.agents/worktrees/` 下的 Worktree。base branch、运行中的任务、非本插件创建的分支、有不洁改动的 Worktree 和被其他 Worktree 检出的分支都会被拒绝（`src/validation.js:64-71`、`src/dispatch.js:252-319`）。
-- 同一个 Router Session 可以给多个项目派工：Task 记录自己的 `projectRoot`，`worker_status`、`continue_worker` 和 `stop_worker` 只校验 Router Session，不再要求 Router 当前目录与 Task 项目一致；`worker_status` 按项目分组，并只为 Git 项目列出项目里现有的 worker 分支和 worktree。不同 Router Session 的 Task 仍然互相不可读（`src/continue.js:321-324`、`src/worker-status.js:170-188`、`src/worker-stop.js:54-58`）。
+- Task ID 是 `[agent.id, callId]` 的 SHA-256 前 16 位十六进制（`src/dispatch.js:288`）。
+- 同一对 `agent.id` 与 `callId` 再次派发时：已有 Task 若不在 `starting` 或 `failed`，直接返回该 Task；处于这两个状态则报 `Dispatch <id> is already being established; inspect the task board before retrying`（`src/dispatch.js:291-299`）。
+- 同一对 `agent.id` 与 `callId` 再次派发到另一个项目时拒绝：`Task id is already owned by another Session or project`（`src/dispatch.js:295-297`）。
+- 派发时先在 `project` 路径上识别项目根：属于 Git 仓库时存仓库根并读取基础 commit、基础分支和工作区状态，除 `?? .agents/worktrees/.gitignore` 和 `./tmp` 下的未跟踪临时文件外有未提交改动就拒绝；不属于任何 Git 仓库时存给出的绝对路径，Task 记录 `git: false`，不要求 commit、分支或干净工作区（`src/validation.js:30-38`、`src/dispatch.js:223-232`）。
+- 非 Git 项目支持 `change` 和 `report`：worker 直接在工作区执行，没有 Worktree、提交、合并或推送；`mode=merge` 与 `land=true` 需要 Git 仓库，派发时直接拒绝；`remove_worker_branches` 也只适用于 Git 项目（`src/dispatch.js`、`src/remove-tool.js`）。任务记录为 `git: false` 后目录才执行 `git init` 并提交时，继续/恢复会在发送前重新读取 Git 事实，清掉 `git: false` 并写入当前基础分支和基础 commit；worker 改为先创建 Worktree，后续审查和任务收尾都走 Git 流程。排队中的任务在启动前也做同样的重新识别（`src/git-mode.js`、`src/continue.js`、`src/launch-queue.js`）。
+- `mode=merge` 要求 `land=true`；`branches` 每项是分支名或 16 位 Task ID，最多 20 项。`operation` 默认 `merge`：此时用户没有点名分支必须省略 `branches`（空数组也按省略处理），由插件取项目里所有未合并的 worker 分支；点名时只处理这些目标。`operation=revert` 时 `branches` 必填，每个目标分支必须已经合入 base branch 且存在 merge commit，插件不会自动推断回退目标。Task ID 会按本 Router Session 和 Project 解析成 worker 分支，目标分支必须存在且不能是 base branch（`src/validation.js:39-49`、`src/validation.js:81-86`、`src/dispatch.js:149-232`）。
+- `remove_worker_branches` 是独立工具，要求非空 `branches`，每项是分支名或 16 位 Task ID，最多 20 项且去重。可传 `project` 绝对路径指定要清理的项目，省略时用 Router 当前目录。Router 直接删除，不建 Task、不启动 worker。Task ID 必须是本项目的记录；直接给分支名时只接受 `sl-*` 分支或位于 `.agents/worktrees/` 下的 Worktree。base branch、运行中的任务、非本插件创建的分支、有不洁改动的 Worktree 和被其他 Worktree 检出的分支都会被拒绝（`src/validation.js:96-101`、`src/remove-tool.js:27-94`）。
+- 同一个 Router Session 可以给多个项目派工：Task 记录自己的 `projectRoot`，`worker_status`、`continue_worker` 和 `stop_worker` 只校验 Router Session，不再要求 Router 当前目录与 Task 项目一致；`worker_status` 和 `branch_status` 都只按 Router Session 过滤；`branch_status` 为任务所在的每个 Git 项目列出 worker 分支和 worktree。不同 Router Session 的 Task 仍然互相不可读（`src/continue.js:321-324`、`src/worker-status.js:68-101`、`src/branch-status.js:94-116`、`src/worker-stop.js:54-58`）。
 - 新 worker 受面板「设置」的并发上限约束：名额内启动，超出写为 `queued` 并按创建顺序等待；review 是 worker 的子代理，不占 worker 名额，但和 worker 一起计入 DSH Host 的 `maxActiveSubagents`（默认 8）。Host 报 `ACTIVATION_LIMIT_REACHED` 时把记录写回 `queued` 并结束本轮启动，下一次 `pumpWorkers` 再试，不把 Task 记为失败。`starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动扫描和下一次 `pumpWorkers` 会读事实后回收：Review 通过、分支存在且 Worktree HEAD 仍等于 reviewed HEAD 的落为 `awaiting-merge`，否则落为 `failed` 并写明是无 turn/end 还是会话在恢复前结束；失联的 `starting`/`resuming` 同时释放名额，有活着 Session 的记录不受影响。Router 的 `stop_worker` 和面板都可以停止运行中或排队中的 Task：状态写成 `cancelled`，worker 被中断，名额立即释放（`src/worker-settings.js`、`src/launch-queue.js:56-122`、`src/launch-queue.js:222-244`、`src/subagent-capacity.js`、`index.js:394-397`、`src/worker-stop.js`）。
-- 用户输入里的本地文件路径、粘贴图片和上传文件由插件自动转交：提取后把路径写入 Task 的 `attachmentPaths`，附件引用写入 `files`、`images`，worker 启动时附在首条消息文本之后，续派发和追加合并消息同样附带。Router 工具不再接收 `images`；附件提取或保存失败时本次派发失败（`src/input-attachments.js:108-205`、`src/dispatch.js:424-440`、`src/launch-queue.js:158-172`、`src/continue.js:351-362`、`src/message-images.js:54-90`）。
-- 只询问 worker 或任务状态、或项目 worker 分支和 worktree 时，Router 用 `worker_status` 查询本会话派发的任务（可跨项目），不新建 Task；每个 Git 项目还会列出项目里现有的 worker 分支和 worktree（分支名、tip、worktree 路径、是否已合入 base、worktree 是否干净）。任务被停止或排队 worker 开始执行时，Router 收到后台状态通知。
+- 用户输入里的本地文件路径、粘贴图片和上传文件由插件自动转交：提取后把路径写入 Task 的 `attachmentPaths`，附件引用写入 `files`、`images`，worker 启动时附在首条消息文本之后，续派发和追加合并消息同样附带。Router 工具不再接收 `images`；附件提取或保存失败时本次派发失败（`src/input-attachments.js:108-205`、`src/dispatch.js:320-325`、`src/launch-queue.js:158-172`、`src/continue.js:351-362`、`src/message-images.js:54-90`）。
+- 只询问 worker 或任务状态时，Router 用 `worker_status` 查询本会话派发的任务（可跨项目），不新建 Task；只询问项目 worker 分支和 worktree 时用 `branch_status`，按项目列出分支名、对应任务 ID、tip、worktree 路径、是否已合入 base、worktree 是否干净。任务被停止或排队 worker 开始执行时，Router 收到后台状态通知。
 
 ### 已有工作
 
@@ -50,7 +50,7 @@
 
 ### 不交叉
 
-- `dispatch_worker` 不恢复已有 Task；`mode=merge` 是唯一会把新的合并或回退请求追加给运行中 Worker 的派发路径。`mode=remove` 只删除分支和 Worktree，不创建、恢复或续派 Task。
+- `dispatch_worker` 不恢复已有 Task；`mode=merge` 是唯一会把新的合并或回退请求追加给运行中 Worker 的派发路径。`remove_worker_branches` 只删除分支和 Worktree，不创建、恢复或续派 Task。
 - `continue_worker` 不创建 Task 或 Worktree。
 - `stop_worker` 只终止现有 worker，不创建 Task、不追加要求、不删除记录、分支或 Worktree；任务要重新开始就新建派发。
 - 文件重叠不是合并工作的理由；新目标有自己的 Worker、Worktree 和分支，合并路径会拒绝冲突（`src/validation.js:12-23`、`src/merge.js:50-55`）。
@@ -59,7 +59,7 @@
 
 | 级别 | 授予方式 | 允许什么 | 默认 |
 | --- | --- | --- | --- |
-| 观察 | 作为 Router Session | 读取输入，调用 `dispatch_worker`、`continue_worker` 和 `stop_worker`；只问任务状态或项目 worker 分支/worktree 时调用 `worker_status` | 每个输入 |
+| 观察 | 作为 Router Session | 读取输入，调用 `dispatch_worker`、`continue_worker` 和 `stop_worker`；只问任务状态时调用 `worker_status`，只问项目 worker 分支/worktree 时调用 `branch_status`，明确要求删除时调用 `remove_worker_branches` | 每个输入 |
 | 委派 | `dispatch_worker` 且 `mode=change`、`mode=report` 或 `mode=merge` | 创建一个 Task 和一个 Worker Session，或把 merge 请求追加给运行中的 merge worker | 否；需要决定 |
 | 编辑 | change 任务中调用 `create_worktree`（仅 Git 项目） | Git 项目在分配的 Worktree 工作，未进入前除只读的 `knowledge_query` / `knowledge_get` 外其他工具被拦；非 Git 项目直接使用项目根 | 否；Git 项目 Worker 必须先进入 Worktree（只读知识库查询除外），非 Git 项目无需进入 |
 | 审查 | 完成后调用 `review_worker_commit` | Git 项目读取已提交 diff，非 Git 项目读取当前项目文件和工作区内容，并启动一个独立 reviewer；reviewer 只能在 `./tmp` 写临时文件，不能创建或改变分支、引用与历史 | 否；Git 项目需要干净的已提交 Worktree |
@@ -67,7 +67,7 @@
 | 落地 | change/report 派发或续派发时携带 `land=true` | change worker 可推送指派分支、开 PR；只限指派分支与 reviewed HEAD | 否；未携带时不推送、不开 PR、不合并 |
 | 合并与回退 | 用户直接指示时由 router 派发 `mode=merge`：没有运行中的 merge worker 就新派发，已有则追加；回退带 `operation=revert` 并点名已合入的分支；面板任务行的合并操作 | merge worker 用 `merge_branch` 把 `mergeBranches` 合入自己的 worktree 分支，用 `revert_branch` 撤销 `revertBranches` 的 merge commit，审查结果再用 `request_merge` 记录合入意图；审查通过且 worker 结束后由插件把 reviewed merge branch 本地合入 base branch。面板直接把 reviewed HEAD 合入所选分支，不需要 `gh` | 否；需要明确授权、审查通过的 HEAD、干净的项目 checkout 和 full access |
 | 发送 PR | 用户在面板点击「提交 PR」 | 推送 reviewed HEAD 到所选 GitHub remote 并打开或复用该 HEAD 的 Pull request | 否；需要任务已结束 Worker 工作、审查通过的 HEAD、`gh` 账号、GitHub remote 和 full access |
-| 删除分支 | 用户在仍有 worker 分支的 Task 行点击「删除分支」，或用户明确要求时 router 调用 `dispatch_worker mode=remove` | 删除 worker 分支；登记且干净的 Worktree 一并移除（`./tmp` 下未跟踪临时文件不算脏，移除前清掉） | 否；需要明确点击或用户指示，运行中的 Task、脏 Worktree、被其他 Worktree 检出的分支、base branch 和非本插件创建的分支拒绝 |
+| 删除分支 | 用户在仍有 worker 分支的 Task 行点击「删除分支」，或用户明确要求时 router 调用 `remove_worker_branches` | 删除 worker 分支；登记且干净的 Worktree 一并移除（`./tmp` 下未跟踪临时文件不算脏，移除前清掉） | 否；需要明确点击或用户指示，运行中的 Task、脏 Worktree、被其他 Worktree 检出的分支、base branch 和非本插件创建的分支拒绝 |
 | 停止任务 | Router 调用 `stop_worker`，或安装 owner 在运行中或排队中的 Task 行点击「停止」 | 在 Task 锁内把 `queued`、`starting`、`running`、`resuming` 写成 `cancelled` 终态，中断 Worker Session 当前执行并立即释放并发名额；记录保留在面板并按失败显示，重复停止返回同一状态 | 否；需要用户明确要求或点击，已结束的 Task 拒绝；停止不会删除记录、分支或 Worktree |
 | 删除任务 | 安装 owner 在面板点击「删除任务」、「删除所选」或「一键删除」 | 先停止运行中或排队中的 Task 并等待 worker 离开运行态，再移除所选或标签页里的全部 Task 记录（不受筛选影响）和各自的 worker 会话映射，保留 worker 分支和 Worktree | 否；需要明确点击，正在合并或发布的 Task 由 Host 拒绝并保留 |
 | 一键删除分支 | 安装 owner 在「分支 / worktree」标签页点击「一键删除」 | 逐条删除当前所选项目里的全部本插件 Worktree 和 `sl-*` 分支：有 Worktree 的走一步删除，没有 Worktree 的只删分支；运行中任务的行由 Host 拒绝并保留 | 否；需要明确点击，不可删除或删除失败的行保留并报告错误 |
@@ -82,22 +82,22 @@
 | `report` | `dispatch_worker` 传 `mode=report` | 无 | 只允许写 `./tmp` 下的临时文件 | 不提交 | 不审查 | `report_task` |
 | `answer` | `dispatch_worker` 传 `mode=answer` | 无 | 不修改 | 不提交 | 不审查 | Router 直接回答，不建 Task |
 | `merge` | `dispatch_worker` 传 `mode=merge`（回退再加 `operation=revert`） | 必须 | 合并请求只在解决合并冲突时修改，回退请求只撤销目标分支的 merge commit；PR 请求不改目标分支 | 合并或回退提交（PR 请求无提交） | 合并或回退请求可以，直到通过 | `request_merge` 或 `request_pull_request` 记录意图；合并或回退请求先 `review_worker_commit`，审查通过后由插件执行 |
-| `remove` | `dispatch_worker` 传 `mode=remove` | 不创建 | 不修改项目文件 | 不提交 | 不审查 | Router 直接删除指定的 worker 分支和干净 Worktree，不建 Task、不启动 worker |
+| `remove_worker_branches` | 独立管理工具，不是 `dispatch_worker` 的 mode | 不创建 | 不修改项目文件 | 不提交 | 不审查 | Router 直接删除指定的 worker 分支和干净 Worktree，不建 Task、不启动 worker |
 
 ## Router 规则
 
 Router Session 运行 `superagent-lite` 预设。派发守卫只对该预设生效（`src/turn-guard.js:89-93`）。
 
-- 每个用户输入至少需要当前回合内一次成功的 `dispatch_worker`、`continue_worker`、`stop_worker` 或 `worker_status` 结果；输入里有多个独立任务时，每个任务各一次成功的 `dispatch_worker`，同一轮的多个调用并行执行、各自启动 worker。失败的工具结果不算；`mode=answer` 和 `mode=remove` 的成功结果算（`src/turn-guard.js:73-108`）。
+- 每个用户输入至少需要当前回合内一次成功的 `dispatch_worker`、`continue_worker`、`stop_worker`、`worker_status`、`branch_status` 或 `remove_worker_branches` 结果；输入里有多个独立任务时，每个任务各一次成功的 `dispatch_worker`，同一轮的多个调用并行执行、各自启动 worker。失败的工具结果不算；`mode=answer`、`branch_status` 和 `remove_worker_branches` 的成功结果算（`src/turn-guard.js:56-135`）。
 - 完成回合没有决定时，等 agent 空闲后插入提醒。提醒是 `source.kind = superagent-lite-reminder` 的用户角色消息，不是新输入（`src/turn-guard.js:7`、`src/turn-guard.js:33-51`）。
 - 每个输入最多提醒 2 次；新的用户输入重置预算（`src/turn-guard.js:3-7`、`src/turn-guard.js:56-70`）。
 - Router 从输入本身判断，不检查仓库、不运行项目命令；项目工作交给 Worker。
-- 用户要求停止已派发任务的 worker 时调用 `stop_worker`；它和 `continue_worker` 都是管理已有 worker 的工具，管理动作本身就是该任务的路由决定，不为同一任务额外派发；同一轮仍可并行处理其他独立任务（`src/worker-stop.js:34-68`、`src/router-prompt.js:1-48`）。
+- 用户要求停止已派发任务的 worker 时调用 `stop_worker`；它和 `continue_worker` 都是管理已有 worker 的工具，管理动作本身就是该任务的路由决定，不为同一任务额外派发；同一轮仍可并行处理其他独立任务（`src/worker-stop.js:34-68`、`src/router-prompt.js:1-50`）。
 
 - Router 只在派发、续派、停止 worker、只查询 worker 状态或用户要求加载 skill 时调用别的工具；全局记忆由运行时上下文注入，没有模型侧记忆工具。
 - 任务停止和排队 worker 开始执行会以 `source.kind = superagent-lite-worker-status` 的用户角色消息注入 Router 的下一模型步；它不唤醒新回合、不算新输入，Router 需要当前全量状态时调用 `worker_status`（`src/worker-status.js`、`src/launch-queue.js`、`index.js`）。
-- 派发参数在碰文件前完成校验：`mode` 必填，`project` 为绝对路径，`title` 1–120 字符，`task` 1–20,000 字符；change 和 merge 还要求英文 `worktreeName`（`src/dispatch.js:323-372`、`src/validation.js:1-108`）。
-- 合并、回退或开 PR 只在用户明确授权后执行：直接指示或面板的对应操作。直接指示的合并、回退或 PR 请求默认派发 `mode=merge` 的新 worker，不续派分支所属的 Task（`cordis.patch.yml:34`、`src/dispatch.js:31-85`）。
+- 派发参数在碰文件前完成校验：`mode` 必填，`project` 为绝对路径，`title` 1–120 字符，`task` 1–20,000 字符；change 和 merge 还要求英文 `worktreeName`（`src/dispatch.js:234-409`、`src/validation.js:1-101`）。
+- 合并、回退或开 PR 只在用户明确授权后执行：直接指示或面板的对应操作。直接指示的合并、回退或 PR 请求默认派发 `mode=merge` 的新 worker，不续派分支所属的 Task（`cordis.patch.yml:34`、`src/dispatch.js:53-87`）。
 
 ## Worker 规则
 
@@ -227,7 +227,7 @@ merge worker 不执行最终落地，只记录要做什么；审查通过且 wor
 ### 审查、删除分支、停止任务与删除任务
 
 - 面板的 `review` 动作对未合并、HEAD 未审查且有提交的 Task 运行一次独立审查；Worker Session 必须还活着。通过写 `awaiting-merge`，有意见写 `review-required`（`src/git-actions.js:446-468`）。
-- 面板的 `delete-branch` 和 router 的 `mode=remove` 适用于仍有 worker 分支的 Task，不要求已合并。`mode=remove` 不建 Task，但复用同一组 `src/merge.js` 删除函数和安全检查。运行中（`queued`、`starting`、`running`、`resuming`、`publishing`、`merging`）的 Task 拒绝；Worktree 已登记且干净时先 `git worktree remove`（`./tmp` 下的未跟踪临时文件不算脏，移除前用 `git clean -fd -- tmp` 清掉），有未提交改动或移除失败时拒绝并返回错误；随后 `git branch -D`，仍被其他 Worktree 检出的分支由 git 拒绝并报告持有者，记录 `branchDeletedAt` 并清空 `worktree`（`src/merge.js:163-212`）。删除后非失败的 Task 面板显示为已完成，失败 Task 保持失败；Host 响应带回最新行视图，供面板就地更新（`src/git-actions.js:333-338`、`src/git-actions.js:547-566`）。
+- 面板的 `delete-branch` 和 router 的 `remove_worker_branches` 适用于仍有 worker 分支的 Task，不要求已合并。`remove_worker_branches` 不建 Task，但复用同一组 `src/merge.js` 删除函数和安全检查。运行中（`queued`、`starting`、`running`、`resuming`、`publishing`、`merging`）的 Task 拒绝；Worktree 已登记且干净时先 `git worktree remove`（`./tmp` 下的未跟踪临时文件不算脏，移除前用 `git clean -fd -- tmp` 清掉），有未提交改动或移除失败时拒绝并返回错误；随后 `git branch -D`，仍被其他 Worktree 检出的分支由 git 拒绝并报告持有者，记录 `branchDeletedAt` 并清空 `worktree`（`src/merge.js:163-212`、`src/remove-tool.js:27-94`）。删除后非失败的 Task 面板显示为已完成，失败 Task 保持失败；Host 响应带回最新行视图，供面板就地更新（`src/git-actions.js:333-338`、`src/git-actions.js:547-566`）。
 - 面板的「分支 / worktree」标签页只从任务记录所属的 Git 项目读取 `<项目根>/.agents/worktrees/` 下的 Worktree 和本地 `sl-*` 分支；用户自己的分支、其他 Worktree 和 master 不进入清单，也无法通过该端点删除。`GET /superagent-lite/branches` 返回对象清单；`DELETE` 用 `kind=worktree`（带绝对 `path`）只移除 Worktree 并保留分支，用 `kind=worktree-and-branch`（同样带绝对 `path`）在同一个按项目根串行的上下文里先移除干净 Worktree、再执行 `git branch -D`（仍被其他 Worktree 检出的分支由 git 拒绝并报告持有者），并记录 `branchDeletedAt`、清空 `worktree`（没有任务记录的孤儿对象同样可删），用 `kind=branch` 删除没有 Worktree 检出的 `sl-*` 分支并记录 `branchDeletedAt`、清空 `worktree`。Worktree 已删但分支删除失败时返回明确错误并说明残留的分支；运行中的 Task、脏 Worktree（`./tmp` 下未跟踪临时文件除外）、仍被 Worktree 检出的分支和未知对象都会被拒绝（400/409），三类动作都只允许 owner（`src/branches-panel.js:15-72`、`src/git-actions.js:643-771`、`src/merge.js:217-288`）。
 - 面板的「停止」和 Router 的 `stop_worker` 出现在运行中或排队中的 Task；面板向 `/superagent-lite/tasks` 发送 `POST`，body 为 `{"taskId":"<id>","action":"stop"}`，Router 直接调用 `stop_worker`。两条入口走同一停止路径：面板只接受 owner 和 16 位任务 ID，`stop_worker` 只接受本 Router Session 和 16 位任务 ID；在 Task 锁内复核状态仍为 `queued`、`starting`、`running` 或 `resuming` 后写成 `cancelled`，调用 `ctx.subagents.interrupt` 中断当前 Worker 回合，并立即 `pumpWorkers` 让排队任务启动；已经 `cancelled` 时重复停止返回 200 或幂等结果，其他已结束状态返回 `409` 或报错。停止保留记录、Session 映射、分支和 Worktree，面板把该记录按失败显示（`src/board.js:23-69`、`src/task-store.js:120-140`、`src/worker-stop.js`、`src/worker-control.js:5-20`）。
 - 面板的「删除任务」向 `/superagent-lite/tasks` 发送 `DELETE`，只接受 owner 和 16 位任务 ID。运行中或排队中的 Task 先走同一停止路径，并等待 Worker 离开运行态（10 秒超时后返回 `409`、不删除）；`merging` 或 `publishing` 中的 Task 直接拒绝；其余 Task 删除记录和 worker 会话映射，分支和 Worktree 保留（`src/board.js:70-120`、`src/worker-control.js:22-42`、`src/task-store.js:101-117`）。
@@ -243,7 +243,7 @@ merge worker 不执行最终落地，只记录要做什么；审查通过且 wor
 
 ## 版本
 
-Task 在创建和审查时固定自己的条件：保存的需求、父 Session、Project、基础 commit 和 reviewed HEAD。改提示词或规则不会重写运行中的 Task；之后的回合和新派发使用新文本（`src/dispatch.js:406-447`、`src/review.js:82-97`、`src/continue.js:157-261`）。
+Task 在创建和审查时固定自己的条件：保存的需求、父 Session、Project、基础 commit 和 reviewed HEAD。改提示词或规则不会重写运行中的 Task；之后的回合和新派发使用新文本（`src/dispatch.js:324-343`、`src/review.js:82-97`、`src/continue.js:157-261`）。
 
 Git 动作执行时会重新检查 Task 和 checkout；HEAD 移动、分支变化、目标脏或有新提交时停止动作，不使用过期审查（`src/git-actions.js:607-622`、`src/merge.js:66-86`）。
 

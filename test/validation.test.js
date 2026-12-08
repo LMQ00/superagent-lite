@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import test from 'node:test'
-import { validateDispatchArguments } from '../src/validation.js'
+import { validateDispatchArguments, validateRemoveArguments } from '../src/validation.js'
 
 const project = resolve('projects', 'alpha')
 
@@ -11,11 +11,11 @@ test('mode=answer answers directly and takes no project', () => {
   assert.throws(() => validateDispatchArguments({ mode: 'answer', project }), /project is only accepted/)
 })
 
-test('mode is required and limited to change, report, answer, merge, and remove', () => {
+test('mode is required and limited to change, report, answer, and merge', () => {
   assert.throws(() => validateDispatchArguments({}), /mode/)
   assert.throws(() => validateDispatchArguments({ delegate: false, reason: 'old interface' }), /mode/)
   assert.throws(() => validateDispatchArguments({ mode: 'docs' }), /mode/)
-  assert.throws(() => validateDispatchArguments({ mode: 'remove' }), /branches/)
+  assert.throws(() => validateDispatchArguments({ mode: 'remove' }), /mode/)
 })
 
 test('change and report require title, project and task', () => {
@@ -83,7 +83,7 @@ test('merge dispatches require land, make targets optional, and keep branches in
     ...args,
     branches: ['sl-one', 'a4939a132f499bb4', 'sl-one'],
   }).branches, ['sl-one', 'a4939a132f499bb4'])
-  assert.throws(() => validateDispatchArguments({ ...args, mode: 'change', branches: ['sl-one'] }), /only accepted for merge and remove/)
+  assert.throws(() => validateDispatchArguments({ ...args, mode: 'change', branches: ['sl-one'] }), /only accepted for merge tasks/)
   assert.equal(validateDispatchArguments(args).operation, 'merge')
   assert.equal(validateDispatchArguments({ ...args, operation: 'merge' }).operation, 'merge')
   assert.deepEqual(validateDispatchArguments({ ...args, operation: 'revert', branches: ['sl-one'] }).branches, ['sl-one'])
@@ -94,27 +94,22 @@ test('merge dispatches require land, make targets optional, and keep branches in
   assert.throws(() => validateDispatchArguments({ ...args, mode: 'change', operation: 'merge' }), /operation is only accepted for merge tasks/)
 })
 
-test('mode=remove needs only branches and accepts an optional absolute project', () => {
-  assert.deepEqual(validateDispatchArguments({
-    mode: 'remove',
+test('remove_worker_branches needs only branches and accepts an optional absolute project', () => {
+  assert.deepEqual(validateRemoveArguments({
     branches: ['sl-one', 'a4939a132f499bb4', 'sl-one'],
   }), {
-    delegate: false,
-    mode: 'remove',
     branches: ['sl-one', 'a4939a132f499bb4'],
   })
-  assert.deepEqual(validateDispatchArguments({
-    mode: 'remove', project, branches: ['sl-one'],
+  assert.deepEqual(validateRemoveArguments({
+    branches: ['sl-one'], project,
   }), {
-    delegate: false,
-    mode: 'remove',
     branches: ['sl-one'],
     project,
   })
-  assert.throws(() => validateDispatchArguments({ mode: 'remove', project: 'relative', branches: ['sl-one'] }), /project/)
-  assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: [] }), /branches/)
-  assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: ['bad branch'] }), /remove target/)
-  assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: ['-bad'] }), /remove target/)
-  assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: ['sl-one'], land: true }), /land/)
-  assert.throws(() => validateDispatchArguments({ mode: 'remove', branches: ['sl-one'], worktreeName: 'remove-one' }), /worktreeName/)
+  assert.throws(() => validateRemoveArguments({ project: 'relative', branches: ['sl-one'] }), /project/)
+  assert.throws(() => validateRemoveArguments({ branches: [] }), /branches/)
+  assert.throws(() => validateRemoveArguments({}), /branches/)
+  assert.throws(() => validateRemoveArguments({ branches: ['bad branch'] }), /remove target/)
+  assert.throws(() => validateRemoveArguments({ branches: ['-bad'] }), /remove target/)
+  assert.throws(() => validateRemoveArguments({ branches: Array.from({ length: 21 }, (_, index) => `sl-${index}`) }), /at most 20/)
 })

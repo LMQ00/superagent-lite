@@ -162,7 +162,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | 启动 | 启用 bundle，启动 DSH Web |
 | 重载 | 禁用再启用 bundle，或重启 DSH Web |
 | 停止 | 禁用 bundle，或停止 DSH Web |
-| 任务状态 | 打开「项目任务」；6 个状态分组见 [005 界面](005-panel.md)，顺序由 [003 生命周期](003-lifecycle.md) 定义。也可以直接问 Router，它用 `worker_status` 查询本会话的排队、运行、已交付、已取消和失败任务（包括派到其他项目的任务），按项目分组，并列出每个 Git 项目现有的 worker 分支和 worktree（分支名、tip、worktree 路径、是否已合入 base、worktree 是否干净） |
+| 任务状态 | 打开「项目任务」；6 个状态分组见 [005 界面](005-panel.md)，顺序由 [003 生命周期](003-lifecycle.md) 定义。也可以直接问 Router，它用 `worker_status` 查询本会话的排队、运行、已交付、已取消和失败任务（包括派到其他项目的任务），按项目分组；用 `branch_status` 查询项目里现有的 worker 分支和 worktree（分支名、对应任务 ID、tip、worktree 路径、是否已合入 base、worktree 是否干净） |
 | 行内动作 | 未合并提供合并和提交 PR；未审查提供审查；有 worker 分支的行提供删除分支（运行中禁用）；运行中或排队中提供停止；每行提供删除任务（运行中或排队中会先停止再删除，合并或发布中禁用）。任务行可勾选后批量删除；任务标签页的「一键删除」一次删除标签页里的全部任务记录（不受筛选影响），合并或发布中的任务由 Host 拒绝并保留。 「分支 / worktree」标签页只列本插件创建的 Worktree 和 `sl-*` 分支，按项目下拉框一次只显示一个项目，分别提供删除 Worktree 与删除分支（运行中禁用），以及一键删除当前项目的全部对象（运行中任务的行由 Host 拒绝并保留）；删除成功后就地更新该标签页。失败动作显示后端错误，Task 保留已存储的生命周期状态 |
 | 停止变化 | 任务被停止时，插件向 Router 注入后台 `worker-status` 通知；通知不打开新回合、不算新用户输入。停止把 Task 写成 `cancelled` 终态并保留记录，面板显示「已取消」标签；worker 被中断，并发名额立即释放，排队任务可以启动 |
 | 记录位置 | `~/.dsh/superagent-lite/tasks/` 保存 Task 记录；旧版本 `tasks/cancelled/` 的排队取消墓碑仍可被 `worker_status` 查询；worker 设置（含存档占用上限）在 `~/.dsh/superagent-lite/worker-settings.json`；记忆在 `~/.dsh/superagent-lite/memory/`；原始归档和 memory 读取的会话记录在 `~/.dsh/superagent-lite/task/archive/`；全局 skill 在 `~/.agents/skills/<skill名>/`；项目 skill 在 `<项目根>/.dsh/skills/<skill名>/`；Worktree 在 `<项目根>/.agents/worktrees/`，由面板「分支 / worktree」标签页单独管理 |
@@ -224,7 +224,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | 派发消息显示为普通对话，不是「收到任务消息」卡片 | 先看「项目任务」面板顶部是否显示「桌面版内置运行时只读」。有该提示时，DSH 从只读的 `app.asar` 运行，插件无法写入客户端任务卡补丁或子代理 `promptSource` 补丁，消息会一直是普通文本；这是桌面版的已知限制，不必反复重启，也无法通过 `patch.exe` 或手工改文件解决。没有该提示时，npm 安装通常是 DSH 升级覆盖了补丁：插件启动时会自动补打并在日志提示重启；看到提示后再重启一次 DSH。`0.2.3-alpha.1` 的子代理初始任务由 Host 原生记录，不需要该补丁。DSH-go 按 [HOST-PATCH](HOST-PATCH.md) 和 [HOST-PATCH-AGENT-MESSAGE](HOST-PATCH-AGENT-MESSAGE.md) 手动应用 |
 | `Project checkout has uncommitted changes; commit or stash them before dispatching workers` | 提交或 stash Git 项目的 checkout；允许的脏行是 `?? .agents/worktrees/.gitignore` 和 `./tmp` 下的未跟踪临时文件。非 Git 目录不会报这条 |
 
-| `project is only accepted for change, report, merge, or remove tasks` | `mode=answer` 不派 worker，也没有项目归属；去掉 `project` 后直接回答 |
+| `project is only accepted for change, report, or merge tasks` | `mode=answer` 不派 worker，也没有项目归属；去掉 `project` 后直接回答 |
 | `project must be an absolute path` | `dispatch_worker` 的 `project` 参数必须是项目绝对路径，与面板项目筛选项一致；相对路径或空值会被拒绝 |
 | `Merge tasks require a git repository` | 当前目录不属于任何 Git 仓库；merge 只能对 Git 项目派发 |
 | `Landing requires a git repository; this project is not under git` | 非 Git 项目不能推送、开 PR 或合并；去掉 `land` 后按 change 流程交付 |
@@ -255,9 +255,9 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | `The worktree at <path> is not on the worker branch <branch>; remove it before deleting the branch` | 登记的工作树已切到别的分支；先移除该工作树再删除分支 |
 | `The worker branch is still checked out in the worktree at <path>; remove it before deleting the branch` | 分支被其他工作树检出；先移除那个工作树再删除分支 |
 | `Delete the worktree at <path> before deleting its branch` | 分支仍被某个 Worktree 检出；先移除那个 Worktree 再删除分支 |
-| `Removing worker branches requires a git repository` | `mode=remove` 只适用于 Git 项目；非 Git 目录没有分支和 Worktree 可删 |
-| `Remove target task <id> does not belong to this project` | `mode=remove` 的 Task ID 必须属于 `project`（省略时为 Router 当前目录）指定的项目；确认项目根或改用分支名 |
-| `The base branch "<branch>" cannot be removed` | `mode=remove` 不能删除当前检出的 base branch；改删 worker 分支 |
+| `Removing worker branches requires a git repository` | `remove_worker_branches` 只适用于 Git 项目；非 Git 目录没有分支和 Worktree 可删 |
+| `Remove target task <id> does not belong to this project` | `remove_worker_branches` 的 Task ID 必须属于 `project`（省略时为 Router 当前目录）指定的项目；确认项目根或改用分支名 |
+| `The base branch "<branch>" cannot be removed` | `remove_worker_branches` 不能删除当前检出的 base branch；改删 worker 分支 |
 | `The worktree at <path> was not created by this plugin; remove it manually` | 该分支在 `.agents/worktrees/` 之外的工作树检出；手动移除后再删分支 |
 | `The branch "<branch>" is not a worker branch created by this plugin` | 直接给的分支名不是 `sl-*` 且没有插件登记的 Worktree；删除插件创建的对象，或从面板处理 |
 | `Could not remove the worker worktree at <path>: ...` | 工作树移除失败；按错误信息处理占用或权限问题后重试 |
