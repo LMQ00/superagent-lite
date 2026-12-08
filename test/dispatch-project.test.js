@@ -74,7 +74,7 @@ test('dispatch targets the named project instead of the router directory', async
 
   const result = await dispatch.execute({
     mode: 'change', project: taskProject, title: 'Update the other project',
-    worktreeName: 'update-other-project', task: 'Update notes.txt.',
+    worktreeName: 'update-other-project', task: 'Update notes.txt.\n\nContext: notes.txt lives in this project.',
   }, exec('cross-project'))
 
   assert.equal(result.delegated, true)
@@ -85,6 +85,7 @@ test('dispatch targets the named project instead of the router directory', async
   assert.equal(activations.length, 1)
   assert.equal(activations[0].cwd, taskProject)
   assert.match(activations[0].prompt[0].text, new RegExp(`Project: ${taskProject.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
+  assert.ok(activations[0].prompt[0].text.includes('Requirements:\nUpdate notes.txt.\n\nContext: notes.txt lives in this project.'))
 
   const report = await createWorkerStatusTool().execute({}, exec('status'))
   assert.match(report, new RegExp(result.taskId))

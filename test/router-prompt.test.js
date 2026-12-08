@@ -46,17 +46,26 @@ test('the router prompt parses the request into aspects and splits them across w
   assert.match(text, /Use mode=answer only when the input asks something the conversation or your knowledge already answers and needs no project work or verification/)
 })
 
-test('the router prompt shapes the worker instruction without distorting or adding to it', () => {
+test('the router prompt keeps the original request verbatim and adds only the context a worker needs', () => {
   const text = routerPromptText()
-  assert.match(text, /first correct its grammar, wording, and illogical phrasing into fluent, logical sentences/)
-  assert.match(text, /Keep the intent and information intact: do not distort or embellish it/)
+  assert.match(text, /copy it verbatim/)
+  assert.match(text, /do not correct its grammar, wording, or illogical phrasing, and do not summarize or paraphrase it/)
+  assert.match(text, /add only the context a worker without this conversation needs to understand it/)
+  assert.match(text, /what the request refers to, which part of the input this task owns, and decisions already made/)
+  assert.match(text, /combine both into one self-contained prompt/)
   assert.match(text, /Do not add features, requirements, a plan, or acceptance criteria the user did not mention/)
+  assert.doesNotMatch(text, /first correct its grammar, wording, and illogical phrasing into fluent, logical sentences/)
 
   const dispatch = createDispatchTool({})
-  assert.match(dispatch.description, /correct grammar, wording, and illogical phrasing into fluent, logical sentences/)
-  assert.match(dispatch.description, /keep the intent and information intact/)
-  assert.match(dispatch.parameters.properties.task.description, /in fluent, logical sentences/)
-  assert.doesNotMatch(dispatch.description, /without rewriting or paraphrasing it/)
+  assert.match(dispatch.description, /Copy the user's original request into the task verbatim/)
+  assert.match(dispatch.description, /do not correct, rewrite, summarize, or omit anything/)
+  assert.match(dispatch.description, /add only the context a worker without this conversation needs to understand it/)
+  assert.match(dispatch.description, /combine both into one self-contained task prompt/)
+  assert.match(dispatch.description, /Do not add features, requirements, a plan, or acceptance criteria the user did not state/)
+  assert.doesNotMatch(dispatch.description, /correct grammar, wording, and illogical phrasing into fluent, logical sentences/)
+  assert.match(dispatch.parameters.properties.task.description, /one self-contained prompt for the worker/)
+  assert.match(dispatch.parameters.properties.task.description, /copied verbatim/)
+  assert.match(dispatch.parameters.properties.task.description, /a worker without this conversation needs to understand it/)
 })
 
 test('the router prompt marks its first assembly of a turn so the snapshot is written every turn', () => {
