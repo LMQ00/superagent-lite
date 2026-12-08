@@ -73,8 +73,10 @@ async function setupPluginRepo() {
 
 function taskStore(initial) {
   const records = new Map(initial.map(record => [record.id, { ...record }]))
+  const updates = []
   return {
     records,
+    updates,
     async readTask(id) {
       const record = records.get(id)
       return record && { ...record }
@@ -85,6 +87,7 @@ function taskStore(initial) {
     async updateTask(id, changes) {
       const record = records.get(id)
       const next = { ...record, ...(typeof changes === 'function' ? changes(record) : changes) }
+      updates.push({ id, next })
       records.set(id, next)
       return next
     },
@@ -299,16 +302,17 @@ test('a branch whose head moved after approval is unreviewed and not mergeable',
   assert.equal(view.git.canReview, true)
 })
 
-test('a reviewed branch settles a stale review-required record as awaiting-merge', async () => {
+test('a reviewed branch displays unmerged without writing the stale review-required record', async () => {
   const facts = await setupRepo()
   const record = recordFor(facts, { status: 'review-required' })
   const store = taskStore([record])
   const view = (await managerFor(store).list([record], signal)).get(taskId)
   assert.equal(view.status, 'unmerged')
-  assert.equal((await store.readTask(taskId)).status, 'awaiting-merge')
+  assert.equal(store.updates.length, 0)
+  assert.equal((await store.readTask(taskId)).status, 'review-required')
 })
 
-test('an approved review for the same commit is adopted across tasks', async () => {
+test('an approved review for the same commit is adopted for display only', async () => {
   const facts = await setupRepo()
   const donor = recordFor(facts, { id: 'a'.repeat(16) })
   const recipient = recordFor(facts, { id: 'b'.repeat(16), status: 'review-required', review: undefined })
@@ -317,9 +321,33 @@ test('an approved review for the same commit is adopted across tasks', async () 
   const views = await manager.list([donor, recipient], signal)
   assert.equal(views.get(recipient.id).status, 'unmerged')
   assert.equal(views.get(recipient.id).git.reviewed, true)
+  assert.deepEqual(views.get(recipient.id).git.reviewedHead, facts.workerHead)
+  assert.deepEqual(store.updates, [])
   const stored = await store.readTask(recipient.id)
-  assert.deepEqual(stored.review, { head: facts.workerHead, reviewerSessionId: 'reviewer', approved: true })
-  assert.equal(stored.status, 'awaiting-merge')
+  assert.equal(stored.review, undefined)
+  assert.equal(stored.status, 'review-required')
+})
+
+test('reading the task list never writes a task record', async () => {
+  const facts = await setupRepo()
+  await git(['merge', '--no-ff', '--no-edit', 'sl-feature'], facts.repo)
+  const records = [
+    recordFor(facts, { id: '1'.repeat(16), status: 'review-required' }),
+    recordFor(facts, { id: '2'.repeat(16), status: 'awaiting-ci', prUrl }),
+    recordFor(facts, {
+      id: '3'.repeat(16), mode: 'report', status: 'review-required',
+      report: { message: '结论与证据', at: '2026-11-24T00:00:00.000Z' },
+    }),
+  ]
+  const store = taskStore(records)
+  store.updateTask = async () => { throw new Error('the read path wrote a task record') }
+  const gh = async () => JSON.stringify({
+    state: 'MERGED', headRefOid: facts.workerHead, headRefName: 'sl-feature', baseRefName: 'main',
+    isCrossRepository: false, isDraft: false, author: { login: 'dsh' }, comments: 0, reviews: 0,
+    statusCheckRollup: [], mergeable: 'MERGEABLE',
+  })
+  const views = await managerFor(store, { gh }).list(records, signal)
+  assert.deepEqual(records.map(record => views.get(record.id).status), ['completed', 'completed', 'answer'])
 })
 
 test('a merged worker branch shows completed and can delete its branch', async () => {
@@ -332,7 +360,8 @@ test('a merged worker branch shows completed and can delete its branch', async (
   assert.equal(view.git.merged, true)
   assert.equal(view.git.canMerge, false)
   assert.equal(view.git.canDelete, true)
-  assert.equal((await store.readTask(taskId)).status, 'merged')
+  assert.deepEqual(store.updates, [])
+  assert.equal((await store.readTask(taskId)).status, 'review-required')
 })
 
 test('a merged branch is completed after its worktree and branch are gone', async () => {
@@ -345,7 +374,8 @@ test('a merged branch is completed after its worktree and branch are gone', asyn
   const view = (await managerFor(store).list([record], signal)).get(taskId)
   assert.equal(view.status, 'completed')
   assert.equal(view.git.merged, true)
-  assert.equal((await store.readTask(taskId)).status, 'merged')
+  assert.deepEqual(store.updates, [])
+  assert.equal((await store.readTask(taskId)).status, 'awaiting-merge')
 })
 
 test('a completed worker turn without commits is completed, not unreviewed', async () => {
@@ -394,6 +424,7 @@ test('report-only and failed tasks land in answer and failed', async () => {
   const views = await manager.list([report, failed], signal)
   assert.equal(views.get(report.id).status, 'answer')
   assert.equal(views.get(failed.id).status, 'failed')
+  assert.deepEqual(store.updates, [])
   assert.equal((await store.readTask(report.id)).status, 'completed')
   assert.equal((await store.readTask(failed.id)).status, 'failed')
 })
@@ -410,7 +441,8 @@ test('a delivered report is answer without entering the review or merge path', a
   const view = (await managerFor(store).list([report], signal)).get(report.id)
   assert.equal(view.status, 'answer')
   assert.equal(view.git, undefined)
-  assert.equal((await store.readTask(report.id)).status, 'completed')
+  assert.deepEqual(store.updates, [])
+  assert.equal((await store.readTask(report.id)).status, 'review-required')
 })
 
 test('a closed pull request is failed and a merged pull request is completed', async () => {
@@ -426,8 +458,11 @@ test('a closed pull request is failed and a merged pull request is completed', a
       statusCheckRollup: [], mergeable: 'MERGEABLE',
     })
   }
-  const closedView = (await managerFor(taskStore([closed]), { gh: ghClosed }).list([closed], signal)).get(closed.id)
+  const closedStore = taskStore([closed])
+  const closedView = (await managerFor(closedStore, { gh: ghClosed }).list([closed], signal)).get(closed.id)
   assert.equal(closedView.status, 'failed')
+  assert.deepEqual(closedStore.updates, [])
+  assert.equal((await closedStore.readTask(closed.id)).status, 'awaiting-ci')
   const mergedGh = async () => JSON.stringify({
     state: 'MERGED', headRefOid: facts.workerHead, headRefName: 'sl-feature', baseRefName: 'main',
     isCrossRepository: false, isDraft: false, author: { login: 'dsh' }, comments: 0, reviews: 0,
@@ -436,7 +471,8 @@ test('a closed pull request is failed and a merged pull request is completed', a
   const mergedStore = taskStore([merged])
   const mergedView = (await managerFor(mergedStore, { gh: mergedGh }).list([merged], signal)).get(merged.id)
   assert.equal(mergedView.status, 'completed')
-  assert.equal((await mergedStore.readTask(merged.id)).status, 'merged')
+  assert.deepEqual(mergedStore.updates, [])
+  assert.equal((await mergedStore.readTask(merged.id)).status, 'awaiting-ci')
 })
 
 test('a merged task with a pull request does not query GitHub on every read', async () => {
@@ -508,7 +544,7 @@ test('merging a merge worker branch records the delivered commits in history', a
 
 test('merge refuses a task that has not finished its worker turn', async () => {
   const facts = await setupRepo()
-  for (const status of ['resuming', 'running', 'publishing', 'merging', 'failed', 'delivery-blocked']) {
+  for (const status of ['resuming', 'running', 'publishing', 'merging']) {
     const store = taskStore([recordFor(facts, { status })])
     await assert.rejects(
       managerFor(store).perform(taskId, 'merge', { target: 'release' }, signal),
@@ -919,7 +955,7 @@ test('publish requires a configured GitHub remote and a reviewed head', async ()
 
 test('publish refuses a task that has not finished its worker turn', async () => {
   const facts = await setupRepo()
-  for (const status of ['resuming', 'running', 'publishing', 'merging', 'failed', 'delivery-blocked']) {
+  for (const status of ['resuming', 'running', 'publishing', 'merging']) {
     let called = false
     const store = taskStore([recordFor(facts, { status })])
     const manager = managerFor(store, { publish: async () => { called = true } })
@@ -950,8 +986,6 @@ test('merge and publish reject the same task states and stale reviews', async ()
     { status: 'running' },
     { status: 'publishing' },
     { status: 'merging' },
-    { status: 'failed' },
-    { status: 'delivery-blocked' },
     { status: 'awaiting-merge', review: 'missing' },
     { status: 'awaiting-merge', review: 'unapproved' },
     { status: 'awaiting-merge', review: 'stale' },
@@ -973,6 +1007,34 @@ test('merge and publish reject the same task states and stale reviews', async ()
     assert.ok(failures[0], `${status} merge should fail`)
     assert.equal(failures[0], failures[1], `${status} merge and publish should agree`)
     assert.equal((await store.readTask(taskId)).status, status)
+  }
+})
+
+test('a delivery action settles a reviewed record the read path left stale', async () => {
+  for (const status of ['review-required', 'failed', 'delivery-blocked']) {
+    const facts = await setupRepo()
+    const store = taskStore([recordFor(facts, { status })])
+    const merged = await managerFor(store).perform(taskId, 'merge', { target: 'release' }, signal)
+    assert.equal(merged.status, 'merged', `${status} should still be deliverable after an approved review`)
+    assert.equal((await store.readTask(taskId)).status, 'merged')
+  }
+  for (const status of ['review-required', 'failed', 'delivery-blocked']) {
+    const facts = await setupRepo()
+    const store = taskStore([recordFor(facts, { status })])
+    const manager = managerFor(store, {
+      gh: async args => {
+        if (args[0] !== 'auth') throw new Error('unexpected gh')
+        return 'Logged in to github.com account tester'
+      },
+      publish: async (task, origin, _signal, write) => {
+        await write({ status: 'awaiting-ci', prUrl, prState: 'OPEN' })
+        return { url: prUrl, state: 'OPEN', number: '7', adopted: false }
+      },
+    })
+    const published = await manager.perform(taskId, 'publish', { remote: 'origin' }, signal)
+    assert.equal(published.status, 'awaiting-ci')
+    assert.ok(store.updates.some(update => update.next.status === 'awaiting-merge'),
+      `${status} should settle before publish`)
   }
 })
 
@@ -1071,6 +1133,15 @@ test('a panel review needs the worker Session and records requested changes', as
     policy: () => ({ mode: 'danger-full-access' }),
   })
   await assert.rejects(noAgent.perform(taskId, 'review', {}, signal), /worker Session is not running/)
+})
+
+test('detail lists the recorded branch commits after the worktree is gone', async () => {
+  const facts = await setupRepo()
+  const record = recordFor(facts, { review: undefined, status: 'review-required' })
+  await git(['worktree', 'remove', facts.worktree], facts.repo)
+  const detail = await managerFor(taskStore([record])).detail(taskId, signal)
+  assert.deepEqual(detail.commits.map(commit => commit.subject), ['change notes'])
+  assert.deepEqual(detail.files, [{ path: 'notes.txt', additions: 1, deletions: 1 }])
 })
 
 test('detail lists local branches, GitHub remotes and the gh account', async () => {

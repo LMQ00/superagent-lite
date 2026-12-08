@@ -92,9 +92,14 @@ export function createTaskStore(baseDir = join(homedir(), '.dsh', 'superagent-li
     return serializeForRoot(baseDir, `task:${safe}`, async () => {
       const path = join(tasksDir, `${safe}.json`)
       const task = JSON.parse(await readFile(path, 'utf8'))
-      const next = { ...task, ...(typeof changes === 'function' ? changes(task) : changes), updatedAt: new Date().toISOString() }
-      await writeAtomic(path, next)
-      return next
+      const patch = typeof changes === 'function' ? changes(task) : changes
+      const next = { ...task, ...patch }
+      // updatedAt drives the list order and the stale-Session window, so a
+      // transition that changes no field must not rewrite or refresh it.
+      if (JSON.stringify({ ...next, updatedAt: task.updatedAt }) === JSON.stringify(task)) return task
+      const saved = { ...next, updatedAt: new Date().toISOString() }
+      await writeAtomic(path, saved)
+      return saved
     })
   }
 

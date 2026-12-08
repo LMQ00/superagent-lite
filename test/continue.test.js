@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test, { after } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
 const tmp = fileURLToPath(new URL('../tmp/', import.meta.url))
 await mkdir(tmp, { recursive: true })
@@ -30,6 +32,56 @@ async function taskFixture(id, status = 'running') {
     projectRoot: home, baseCommit: 'abc', baseBranch: 'main', workerSessionId: 'worker',
     status, createdAt: new Date().toISOString(),
   })
+}
+
+const run = promisify(execFile)
+
+async function git(args, cwd) {
+  const { stdout } = await run('git', ['-c', 'user.name=dsh', '-c', 'user.email=dsh@local', '-c', 'commit.gpgsign=false', ...args], { cwd, maxBuffer: 1 << 20 })
+  return stdout.trimEnd()
+}
+
+// The merged-task guard asks git (and gh for a recorded pull request) before
+// reopening a settled Task; these contexts answer both without a real Host.
+function gitContext(base, script) {
+  return {
+    ...base,
+    subprocess: {
+      async resolveExecutable(name) { return name },
+      spawn({ argv, cwd, env }) {
+        const args = argv.slice(1)
+        let index = 0
+        while (args[index] === '-c') index += 2
+        const command = args.slice(index)
+        const scripted = script?.(command)
+        if (scripted) {
+          return {
+            done: Promise.resolve({ exitCode: scripted.exitCode ?? 0 }),
+            collected: {
+              stdout: { readFrom: () => ({ text: scripted.stdout ?? '', lossy: false }) },
+              stderr: { readFrom: () => ({ text: scripted.stderr ?? '' }) },
+            },
+          }
+        }
+        let stdout = ''
+        let stderr = ''
+        const done = new Promise(resolve => {
+          execFile(argv[0], argv.slice(1), { cwd, env, maxBuffer: 1 << 20 }, (error, out, err) => {
+            stdout = out ?? ''
+            stderr = err ?? ''
+            resolve({ exitCode: error ? (typeof error.code === 'number' ? error.code : 1) : 0 })
+          })
+        })
+        return {
+          done,
+          collected: {
+            stdout: { readFrom: () => ({ text: stdout, lossy: false }) },
+            stderr: { readFrom: () => ({ text: stderr }) },
+          },
+        }
+      },
+    },
+  }
 }
 
 function context(sends, worker, onSend, sessionQuery) {
@@ -483,6 +535,66 @@ test('continue_worker refuses a task whose branch was already merged', async () 
     /is already merged; dispatch new work instead of resuming it/,
   )
   assert.equal((await readTask(id)).status, 'merged')
+})
+
+test('continue_worker refuses a task whose reviewed commit is already merged into its base', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const { createTask, readTask } = await import('../src/task-store.js')
+  const root = await mkdtemp(join(tmp, 'continue-merged-'))
+  try {
+    await git(['init', '-b', 'main'], root)
+    await writeFile(join(root, 'notes.txt'), 'original\n')
+    await git(['add', 'notes.txt'], root)
+    await git(['commit', '-m', 'initial'], root)
+    const baseCommit = await git(['rev-parse', 'HEAD'], root)
+    await git(['switch', '-q', '-c', 'sl-test'], root)
+    await writeFile(join(root, 'notes.txt'), 'updated\n')
+    await git(['commit', '-am', 'change notes'], root)
+    const head = await git(['rev-parse', 'HEAD'], root)
+    await git(['switch', '-q', 'main'], root)
+    await git(['merge', '--no-ff', '--no-edit', 'sl-test'], root)
+    const id = '7100000000000001'
+    await createTask({
+      id, title: 'Task', task: originalTask, parentSessionId: 'router', projectRoot: root,
+      baseCommit, baseBranch: 'main', workerSessionId: 'worker', status: 'awaiting-merge',
+      worktree: { path: root, branch: 'sl-test', baseCommit }, review: { head, reviewerSessionId: 'reviewer', approved: true },
+      createdAt: new Date().toISOString(),
+    })
+    const tool = createContinueTool(gitContext(context([])))
+    await assert.rejects(
+      tool.execute({ taskId: id, task: 'More work' }, { agent: { id: 'router' }, signal: new AbortController().signal }),
+      /is already merged into main; dispatch new work instead of resuming it/,
+    )
+    assert.equal((await readTask(id)).status, 'awaiting-merge')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('continue_worker refuses a task whose exact pull request was merged', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const { createTask, readTask } = await import('../src/task-store.js')
+  const id = '7100000000000002'
+  const baseCommit = 'a'.repeat(40)
+  const head = 'b'.repeat(40)
+  await createTask({
+    id, title: 'Task', task: originalTask, parentSessionId: 'router', projectRoot: home,
+    baseCommit, baseBranch: 'main', workerSessionId: 'worker', status: 'awaiting-merge',
+    prUrl: 'https://github.com/example/project/pull/7',
+    worktree: { path: join(home, 'worktree'), branch: 'sl-test', baseCommit },
+    review: { head, reviewerSessionId: 'reviewer', approved: true },
+    createdAt: new Date().toISOString(),
+  })
+  const tool = createContinueTool(gitContext(context([]), command => command[0] === 'pr' ? {
+    stdout: JSON.stringify({
+      state: 'MERGED', headRefOid: head, headRefName: 'sl-test', baseRefName: 'main', isCrossRepository: false,
+    }),
+  } : { exitCode: 1 }))
+  await assert.rejects(
+    tool.execute({ taskId: id, task: 'More work' }, { agent: { id: 'router' }, signal: new AbortController().signal }),
+    /is already merged through https:\/\/github\.com\/example\/project\/pull\/7/,
+  )
+  assert.equal((await readTask(id)).status, 'awaiting-merge')
 })
 
 test('continue_worker refuses a task whose worker branch was deleted', async () => {

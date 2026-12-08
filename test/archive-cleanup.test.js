@@ -24,7 +24,7 @@ const {
 } = await import('../src/worker-settings.js')
 const { createSettingsPanelHandler } = await import('../src/settings-panel.js')
 const {
-  cleanArchives, enforceArchiveQuota, enforceArchiveLimit, protectedSessionIds,
+  cleanArchives, completionProjectedTasks, enforceArchiveQuota, enforceArchiveLimit, protectedSessionIds,
 } = await import('../src/archive-cleanup.js')
 const { createTask, listTasks, removeTask } = await import('../src/task-store.js')
 
@@ -192,6 +192,23 @@ test('protected session ids cover running, unfinished and unknown statuses', () 
   ]
   assert.deepEqual(protectedSessionIds(tasks),
     ['running', 'awaiting', 'review', 'failed', 'unknown'])
+})
+
+test('derived completed views release archives that the read path no longer writes', () => {
+  const tasks = [
+    { id: 'a', status: 'awaiting-merge', workerSessionId: 'merged' },
+    { id: 'b', status: 'review-required', workerSessionId: 'delivered' },
+    { id: 'c', status: 'awaiting-ci', workerSessionId: 'open' },
+  ]
+  const views = new Map([
+    ['a', { status: 'completed' }],
+    ['b', { status: 'answer' }],
+    ['c', { status: 'unmerged' }],
+  ])
+  assert.deepEqual(completionProjectedTasks(tasks, views).map(task => [task.id, task.status]),
+    [['a', 'completed'], ['b', 'completed'], ['c', 'awaiting-ci']])
+  assert.deepEqual(protectedSessionIds(completionProjectedTasks(tasks, views)), ['open'])
+  assert.deepEqual(completionProjectedTasks(tasks, undefined), tasks)
 })
 
 test('quota enforcement uses the saved byte limit and keeps protected sessions', async () => {

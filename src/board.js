@@ -124,11 +124,16 @@ export function createBoardHandler(connection, agents, tasks = listTasks, git, r
       return
     }
     const records = await tasks()
+    // A failing Git view degrades to the stored Task facts instead of failing
+    // the whole panel read; the derived status is display-only and never writes
+    // the record. Action flags below stay on the stored lifecycle because the
+    // stop and delete handlers re-check that same stored status.
     const views = git ? await git.list(records, AbortSignal.timeout(30_000)).catch(() => undefined) : undefined
     const hostPatch = typeof host === 'function' ? host() : host
     const rows = records.map(record => {
       const { id, title, projectRoot, mode, status, workerSessionId, parentSessionId, updatedAt, createdAt, prUrl, failure, land, landAuthorizedAt } = record
       const view = views?.get(id)
+      const rowFailure = view && Object.hasOwn(view, 'failure') ? view.failure : failure
       const unconfirmed = ['starting', 'running', 'resuming'].includes(status) && !agents.get(workerSessionId)
       const row = {
         id, title, projectRoot, mode, workerSessionId, parentSessionId, prUrl,
@@ -141,7 +146,7 @@ export function createBoardHandler(connection, agents, tasks = listTasks, git, r
         ...(status === 'cancelled' ? { cancelled: true } : {}),
         deletable: !ACTIVE_DELIVERY.has(status),
         ...(land === true && typeof landAuthorizedAt === 'string' ? { landAuthorizedAt } : {}),
-        ...(typeof failure === 'string' && failure ? { failure } : {}),
+        ...(typeof rowFailure === 'string' && rowFailure ? { failure: rowFailure } : {}),
       }
       return view?.git ? { ...row, git: view.git } : row
     })

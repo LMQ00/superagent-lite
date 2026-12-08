@@ -97,3 +97,21 @@ test('task store rejects path-shaped identities', async () => {
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('a no-op transition does not rewrite the record or refresh updatedAt', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'superagent-lite-'))
+  const store = createTaskStore(root)
+  try {
+    const task = {
+      id: '0123456789abcdef', status: 'awaiting-merge', title: 'Settled',
+      updatedAt: '2026-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z',
+    }
+    assert.equal(await store.createTask(task), true)
+    assert.deepEqual(await store.updateTask(task.id, {}), task)
+    assert.deepEqual(await store.updateTask(task.id, { status: 'awaiting-merge' }), task)
+    assert.deepEqual(await store.updateTask(task.id, () => ({})), task)
+    assert.deepEqual(await store.readTask(task.id), task)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
