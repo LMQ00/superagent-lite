@@ -9,14 +9,14 @@ import { fileURLToPath } from 'node:url'
 
 const tmp = fileURLToPath(new URL('../tmp/', import.meta.url))
 await mkdir(tmp, { recursive: true })
-const home = await mkdtemp(join(tmp, 'dispatch-remove-'))
+const home = await mkdtemp(join(tmp, 'remove-tool-'))
 process.env.HOME = home
 after(() => rm(home, { recursive: true, force: true }))
 beforeEach(async () => {
   for (const task of await listTasks()) await removeTask(task.id)
 })
 
-const { createDispatchTool } = await import('../src/dispatch.js')
+const { createRemoveTool } = await import('../src/remove-tool.js')
 const { createTask, listTasks, readTask, removeTask } = await import('../src/task-store.js')
 
 function git(cwd, args, allowFailure = false) {
@@ -94,21 +94,19 @@ async function taskFor(id, repo, branch, path, status = 'awaiting-merge', projec
   })
 }
 
-test('mode=remove deletes a task worktree and branch without starting a worker or task', async () => {
+test('remove_worker_branches deletes a task worktree and branch without starting a worker or task', async () => {
   const repo = await repoFixture('by-task')
   const branch = 'sl-remove-by-task'
   const worktree = await worktreeFixture(repo, branch)
   const taskId = '1111111111111111'
   await taskFor(taskId, repo, branch, worktree)
   const { ctx, activations } = context(repo)
-  const tool = createDispatchTool(ctx)
+  const tool = createRemoveTool(ctx)
   const before = await listTasks()
 
-  const result = await tool.execute({ mode: 'remove', branches: [taskId] }, exec())
+  const result = await tool.execute({ branches: [taskId] }, exec())
 
   assert.deepEqual(result, {
-    delegated: false,
-    mode: 'remove',
     removedBranches: [branch],
     removedWorktrees: [worktree],
   })
@@ -123,7 +121,7 @@ test('mode=remove deletes a task worktree and branch without starting a worker o
   assert.match(tool.output.render({}, result)[0].text, /Removed branch sl-remove-by-task and worktree/)
 })
 
-test('mode=remove resolves a branch name to its task record and records the deletion there', async () => {
+test('remove_worker_branches resolves a branch name to its task record and records the deletion there', async () => {
   const repo = await repoFixture('branch-with-task')
   const branch = 'sl-remove-branch-with-task'
   const worktree = await worktreeFixture(repo, branch)
@@ -131,7 +129,7 @@ test('mode=remove resolves a branch name to its task record and records the dele
   await taskFor(taskId, repo, branch, worktree)
   const { ctx } = context(repo)
 
-  const result = await createDispatchTool(ctx).execute({ mode: 'remove', branches: [branch] }, exec('branch-task'))
+  const result = await createRemoveTool(ctx).execute({ branches: [branch] }, exec('branch-task'))
 
   assert.deepEqual(result.removedBranches, [branch])
   assert.deepEqual(result.removedWorktrees, [worktree])
@@ -140,48 +138,48 @@ test('mode=remove resolves a branch name to its task record and records the dele
   assert.equal(typeof task.branchDeletedAt, 'string')
 })
 
-test('mode=remove accepts a branch name and is idempotent when the branch is already gone', async () => {
+test('remove_worker_branches accepts a branch name and is idempotent when the branch is already gone', async () => {
   const repo = await repoFixture('by-branch')
   const branch = 'sl-remove-by-branch'
   const worktree = await worktreeFixture(repo, branch)
   const { ctx } = context(repo)
-  const tool = createDispatchTool(ctx)
+  const tool = createRemoveTool(ctx)
 
-  const result = await tool.execute({ mode: 'remove', branches: [branch] }, exec('branch'))
+  const result = await tool.execute({ branches: [branch] }, exec('branch'))
   assert.deepEqual(result.removedBranches, [branch])
   assert.deepEqual(result.removedWorktrees, [worktree])
   assert.equal(existsSync(worktree), false)
 
-  const again = await tool.execute({ mode: 'remove', branches: [branch] }, exec('branch-again'))
-  assert.deepEqual(again, { delegated: false, mode: 'remove', removedBranches: [], removedWorktrees: [] })
+  const again = await tool.execute({ branches: [branch] }, exec('branch-again'))
+  assert.deepEqual(again, { removedBranches: [], removedWorktrees: [] })
   assert.match(tool.output.render({}, again)[0].text, /No worker branch or worktree was left to remove/)
 })
 
-test('mode=remove refuses the base branch, a running task, a dirty worktree, and an unrelated branch', async () => {
+test('remove_worker_branches refuses the base branch, a running task, a dirty worktree, and an unrelated branch', async () => {
   const repo = await repoFixture('safety')
   const { ctx } = context(repo)
-  const tool = createDispatchTool(ctx)
+  const tool = createRemoveTool(ctx)
 
-  await assert.rejects(tool.execute({ mode: 'remove', branches: ['main'] }, exec('base')), /base branch.*cannot be removed/)
+  await assert.rejects(tool.execute({ branches: ['main'] }, exec('base')), /base branch.*cannot be removed/)
 
   const runningBranch = 'sl-remove-running'
   const runningPath = await worktreeFixture(repo, runningBranch)
   const runningId = '2222222222222222'
   await taskFor(runningId, repo, runningBranch, runningPath, 'running')
-  await assert.rejects(tool.execute({ mode: 'remove', branches: [runningId] }, exec('running')), /still running/)
+  await assert.rejects(tool.execute({ branches: [runningId] }, exec('running')), /still running/)
   assert.equal(existsSync(runningPath), true)
 
   const dirtyBranch = 'sl-remove-dirty'
   const dirtyPath = await worktreeFixture(repo, dirtyBranch)
   await writeFile(join(dirtyPath, 'uncommitted.txt'), 'dirty\n')
-  await assert.rejects(tool.execute({ mode: 'remove', branches: [dirtyBranch] }, exec('dirty')), /uncommitted changes/)
+  await assert.rejects(tool.execute({ branches: [dirtyBranch] }, exec('dirty')), /uncommitted changes/)
   assert.equal(existsSync(dirtyPath), true)
 
   git(repo, ['branch', 'feature-unrelated', 'main'])
-  await assert.rejects(tool.execute({ mode: 'remove', branches: ['feature-unrelated'] }, exec('unrelated')), /not a worker branch created by this plugin/)
+  await assert.rejects(tool.execute({ branches: ['feature-unrelated'] }, exec('unrelated')), /not a worker branch created by this plugin/)
 })
 
-test('mode=remove targets the named project and rejects a task from another project without it', async () => {
+test('remove_worker_branches targets the named project and rejects a task from another project without it', async () => {
   const repo = await repoFixture('ownership')
   const other = await repoFixture('other-project')
   const branch = 'sl-remove-other'
@@ -189,17 +187,17 @@ test('mode=remove targets the named project and rejects a task from another proj
   const taskId = '3333333333333333'
   await taskFor(taskId, other, branch, worktree, 'awaiting-merge', other)
   const { ctx } = context(repo)
-  const tool = createDispatchTool(ctx)
+  const tool = createRemoveTool(ctx)
 
-  await assert.rejects(tool.execute({ mode: 'remove', branches: [taskId] }, exec('other')), /does not belong to this project/)
-  const removed = await tool.execute({ mode: 'remove', project: other, branches: [taskId] }, exec('other-explicit'))
+  await assert.rejects(tool.execute({ branches: [taskId] }, exec('other')), /does not belong to this project/)
+  const removed = await tool.execute({ project: other, branches: [taskId] }, exec('other-explicit'))
   assert.deepEqual(removed.removedBranches, [branch])
   assert.deepEqual(removed.removedWorktrees, [worktree])
 
   const folder = await mkdtemp(join(tmpdir(), 'superagent-lite-not-git-'))
   try {
-    const outside = createDispatchTool(context(folder).ctx)
-    await assert.rejects(outside.execute({ mode: 'remove', branches: ['sl-anything'] }, exec('non-git')), /requires a git repository/)
+    const outside = createRemoveTool(context(folder).ctx)
+    await assert.rejects(outside.execute({ branches: ['sl-anything'] }, exec('non-git')), /requires a git repository/)
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
