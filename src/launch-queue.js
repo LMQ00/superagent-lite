@@ -1,4 +1,5 @@
 import { dataRoot, listTasks, readTask, updateTask } from './task-store.js'
+import { isReviewedHead, reviewedHead } from './delivery.js'
 import { buildWorkerPrompt } from './worker-prompt.js'
 import { deliverQueuedFollowUps } from './continue.js'
 import { forgetLanding } from './landing.js'
@@ -70,11 +71,11 @@ function reclaimedFailure(task) {
 // reclaimed Task lands where `subagent/end` would have put it.
 async function reclaimedOutcome(ctx, task) {
   const { path, branch } = task.worktree ?? {}
-  if (task.git !== false && task.review?.approved === true && typeof task.review.head === 'string' &&
+  if (task.git !== false && reviewedHead(task) !== undefined &&
       typeof path === 'string' && typeof branch === 'string') {
     try {
       await runCommand(ctx, ['rev-parse', '--verify', `refs/heads/${branch}^{commit}`], path)
-      if (await runCommand(ctx, ['rev-parse', '--verify', 'HEAD^{commit}'], path) === task.review.head) {
+      if (isReviewedHead(task, await runCommand(ctx, ['rev-parse', '--verify', 'HEAD^{commit}'], path))) {
         return { status: 'awaiting-merge' }
       }
     } catch {
@@ -118,6 +119,11 @@ export function occupiedSlots(ctx, tasks, now = Date.now()) {
   return tasks.filter(task => {
     if (task.status === 'starting' || task.status === 'resuming') {
       return runningAgent(ctx, task) || reservesSlot(task, now)
+    }
+    // A reported change task is awaiting delivery, but its worker may still be
+    // running the memory step and keeps its slot until the turn ends.
+    if (task.status === 'awaiting-merge' && task.finishedAt === undefined) {
+      return ctx.agents?.get?.(task.workerSessionId)?.status === 'running'
     }
     return task.status === 'running' && runningAgent(ctx, task)
   }).length

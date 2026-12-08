@@ -178,6 +178,103 @@ test('a report-only task completes through report_task without a branch, commit,
   assert.deepEqual(ghCalls(env.commands), [])
 })
 
+test('a follow-up queued before report_task reopens the frozen report worker', async () => {
+  const { repo, baseCommit } = await createRepo('report-reopen-race')
+  const env = harness(repo)
+  await apply(env.ctx)
+  const taskId = '0123456789abcde2'
+  await createRunningTask({ id: taskId, workerSessionId: 'worker-reopen', repo, baseCommit, mode: 'report' })
+  const { worker, registered, guard } = await createWorker(env.agents, 'worker-reopen')
+  await env.listeners.get('agent/created')({ agent: worker })
+
+  // The follow-up reaches the running worker, then its current step delivers
+  // the report and freezes the worker before the follow-up starts its step.
+  const { createContinueTool } = await import('../src/continue.js')
+  await createContinueTool(env.ctx).execute(
+    { taskId, task: 'Add a section' },
+    { agent: { id: 'router', session: { id: 'router' } }, signal: new AbortController().signal },
+  )
+  await registered.get('report_task').tool.execute(
+    { report: 'First report.' },
+    { agent: worker, signal: new AbortController().signal },
+  )
+  assert.equal((await readTask(taskId)).status, 'completed')
+  assert.match(guard({ name: 'read' }), /frozen/)
+  // The Host resolves this step's tools before `agent/pre-step`: the frozen
+  // worker is still admitted so the follow-up step can report once thawed,
+  // while the guard keeps every call denied until then.
+  assert.equal(registered.get('report_task').options.when(), true)
+  assert.equal(registered.get('message_router').options.when({ agent: worker }), true)
+  assert.match(guard({ name: 'report_task' }), /frozen/)
+  assert.match(guard({ name: 'message_router' }), /frozen/)
+
+  // The queued follow-up opens the next step: the delivered report task is
+  // reopened and the worker is thawed before that step's tools execute.
+  await env.listeners.get('agent/pre-step')(
+    { agent: worker, messages: [{ source: { kind: 'agent-message' } }] },
+    async () => ({ kind: 'enter', messages: [] }),
+  )
+  assert.equal((await readTask(taskId)).status, 'running')
+  assert.equal(guard({ name: 'read' }), undefined)
+  assert.equal(guard({ name: 'bash' }), undefined)
+  assert.equal(guard({ name: 'report_task' }), undefined)
+  assert.equal(registered.get('report_task').options.when(), true)
+
+  await registered.get('report_task').tool.execute(
+    { report: 'Updated report.' },
+    { agent: worker, signal: new AbortController().signal },
+  )
+  const task = await readTask(taskId)
+  assert.equal(task.status, 'completed')
+  assert.equal(task.report.message, 'Updated report.')
+  assert.match(guard({ name: 'read' }), /frozen/)
+})
+
+test('continue_worker reopens a delivered report task whose worker already stopped', async () => {
+  const { repo, baseCommit } = await createRepo('report-reopen-ended')
+  const env = harness(repo)
+  await apply(env.ctx)
+  const taskId = '0123456789abcde3'
+  await createRunningTask({ id: taskId, workerSessionId: 'worker-reopen-ended', repo, baseCommit, mode: 'report' })
+  const { worker, registered, guard } = await createWorker(env.agents, 'worker-reopen-ended')
+  await env.listeners.get('agent/created')({ agent: worker })
+  await registered.get('report_task').tool.execute(
+    { report: 'First report.' },
+    { agent: worker, signal: new AbortController().signal },
+  )
+  worker.status = 'idle'
+  env.listeners.get('subagent/end')({ id: worker.id, parentSessionId: 'router', stopReason: 'completed' })
+  await waitFor()
+  assert.equal((await readTask(taskId)).status, 'completed')
+  assert.match(guard({ name: 'read' }), /frozen/)
+  // The resumed step is resolved before the pre-step that promotes it, so the
+  // report tool must be admitted even while the worker is still frozen.
+  assert.equal(registered.get('report_task').options.when(), true)
+  assert.match(guard({ name: 'report_task' }), /frozen/)
+
+  const { createContinueTool } = await import('../src/continue.js')
+  const result = await createContinueTool(env.ctx).execute(
+    { taskId, task: 'Add a section' },
+    { agent: { id: 'router', session: { id: 'router' } }, signal: new AbortController().signal },
+  )
+  assert.match(result, /Follow-up delivered/)
+  assert.equal((await readTask(taskId)).status, 'resuming')
+  assert.equal(guard({ name: 'read' }), undefined)
+
+  await env.listeners.get('agent/pre-step')(
+    { agent: worker, messages: [{ source: { kind: 'agent-message' } }] },
+    async () => ({ kind: 'enter', messages: [] }),
+  )
+  assert.equal((await readTask(taskId)).status, 'running')
+  assert.equal(guard({ name: 'report_task' }), undefined)
+  assert.equal(registered.get('report_task').options.when(), true)
+  await registered.get('report_task').tool.execute(
+    { report: 'Updated report.' },
+    { agent: worker, signal: new AbortController().signal },
+  )
+  assert.equal((await readTask(taskId)).status, 'completed')
+})
+
 test('a report-only task may write scratch files under ./tmp', async () => {
   const { repo, baseCommit } = await createRepo('report-scratch')
   const env = harness(repo)

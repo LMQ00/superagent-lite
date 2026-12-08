@@ -242,6 +242,49 @@ test('a reviewed current head is unmerged with merge and publish actions', async
   assert.equal((await store.readTask(taskId)).status, 'awaiting-merge')
 })
 
+test('the panel offers merge and publish only for statuses the actions accept', async () => {
+  const facts = await setupRepo()
+  const accepted = new Set(['review-required', 'awaiting-merge', 'awaiting-ci', 'failed', 'delivery-blocked', 'ready'])
+  const rejected = ['completed', 'cancelled', 'interrupted', 'merge-conflict', 'running', 'resuming', 'publishing', 'merging']
+  for (const status of [...accepted, ...rejected]) {
+    const record = recordFor(facts, { status })
+    const view = (await managerFor(taskStore([record])).list([record], signal)).get(taskId)
+    assert.equal(view.git.canMerge, accepted.has(status), `${status} canMerge`)
+    assert.equal(view.git.canPublish, accepted.has(status), `${status} canPublish`)
+    if (accepted.has(status)) {
+      assert.equal(view.git.mergeReason, undefined, `${status} mergeReason`)
+      assert.equal(view.git.publishReason, undefined, `${status} publishReason`)
+    } else {
+      assert.equal(view.git.mergeReason, `The task is ${status}; only a task that finished its worker turn with an approved review can be delivered`)
+      assert.equal(view.git.publishReason, `The task is ${status}; only a task that finished its worker turn with an approved review can be delivered`)
+    }
+  }
+})
+
+test('every status the panel offers a delivery button for is accepted by the action', async () => {
+  for (const status of ['review-required', 'awaiting-merge', 'awaiting-ci', 'failed', 'delivery-blocked', 'ready']) {
+    const facts = await setupRepo()
+    const merged = await managerFor(taskStore([recordFor(facts, { status })]))
+      .perform(taskId, 'merge', { target: 'release' }, signal)
+    assert.equal(merged.status, 'merged', status)
+  }
+})
+
+test('a completed record with a reviewed head offers no delivery button and the action rejects it too', async () => {
+  const facts = await setupRepo()
+  const record = recordFor(facts, { status: 'completed' })
+  const store = taskStore([record])
+  const manager = managerFor(store)
+  const view = (await manager.list([record], signal)).get(taskId)
+  assert.equal(view.git.canMerge, false)
+  assert.equal(view.git.canPublish, false)
+  assert.match(view.git.mergeReason, /can be delivered/)
+  await assert.rejects(
+    manager.perform(taskId, 'merge', { target: 'release' }, signal),
+    /Only a task that finished its worker turn can be delivered/,
+  )
+})
+
 test('a dirty project checkout disables merge and explains why', async () => {
   const facts = await setupRepo()
   await writeFile(join(facts.repo, 'dirty.txt'), 'dirty\n')
@@ -443,6 +486,29 @@ test('a delivered report is answer without entering the review or merge path', a
   assert.equal(view.git, undefined)
   assert.deepEqual(store.updates, [])
   assert.equal((await store.readTask(report.id)).status, 'review-required')
+})
+
+test('a report task reopened by a follow-up stays running in the panel view', async () => {
+  const facts = await setupRepo()
+  const report = { message: '结论与证据', at: '2026-11-24T00:00:00.000Z' }
+  const reopened = ['running', 'resuming', 'queued'].map((status, index) => recordFor(facts, {
+    id: `${'f'.repeat(15)}${index}`,
+    mode: 'report',
+    status,
+    report,
+    review: undefined,
+    worktree: undefined,
+  }))
+  const stale = recordFor(facts, {
+    id: 'e'.repeat(16), mode: 'report', status: 'review-required', report, review: undefined, worktree: undefined,
+  })
+  const records = [...reopened, stale]
+  const store = taskStore(records)
+  const views = await managerFor(store).list(records, signal)
+  for (const task of reopened) assert.equal(views.get(task.id).status, 'running', task.status)
+  assert.equal(views.get(stale.id).status, 'answer')
+  assert.equal(views.get(stale.id).failure, undefined)
+  assert.deepEqual(store.updates, [])
 })
 
 test('a closed pull request is failed and a merged pull request is completed', async () => {
@@ -711,6 +777,28 @@ test('deleting the branch of a running task is refused with a clear reason', asy
   )
   assert.equal((await store.readTask(taskId)).worktree.branch, 'sl-feature')
   assert.ok((await git(['rev-parse', '--verify', 'refs/heads/sl-feature'], facts.repo)).length > 0)
+})
+
+test('a task whose reviewed report is already delivered stays unmerged while its worker runs the memory step', async () => {
+  const facts = await setupRepo()
+  const record = recordFor(facts)
+  const store = taskStore([record])
+  const managerForAgent = status => createGitManager(
+    { ...context(), agents: { get: id => id === 'worker' ? { id: 'worker', session: { id: 'worker' }, status } : undefined, list: () => [] } },
+    {
+      store,
+      git: (args, cwd) => git(args, cwd),
+      gh: async () => { throw new Error('gh unavailable') },
+      checkedHead: async task => git(['rev-parse', '--verify', 'HEAD^{commit}'], task.worktree.path),
+      policy: () => ({ mode: 'danger-full-access' }),
+    },
+  )
+  // The report moved the record to awaiting-merge before the memory step; the
+  // still-running worker Session must not pull the row back to running.
+  const duringMemory = (await managerForAgent('running').list([record], signal)).get(taskId)
+  assert.equal(duringMemory.status, 'unmerged')
+  const afterEnd = (await managerForAgent('idle').list([record], signal)).get(taskId)
+  assert.equal(afterEnd.status, 'unmerged')
 })
 
 test('deleting a branch whose worktree has uncommitted changes is refused', async () => {
@@ -1012,14 +1100,14 @@ test('merge and publish reject the same task states and stale reviews', async ()
 })
 
 test('a delivery action settles a reviewed record the read path left stale', async () => {
-  for (const status of ['review-required', 'failed', 'delivery-blocked']) {
+  for (const status of ['review-required', 'failed', 'delivery-blocked', 'ready']) {
     const facts = await setupRepo()
     const store = taskStore([recordFor(facts, { status })])
     const merged = await managerFor(store).perform(taskId, 'merge', { target: 'release' }, signal)
     assert.equal(merged.status, 'merged', `${status} should still be deliverable after an approved review`)
     assert.equal((await store.readTask(taskId)).status, 'merged')
   }
-  for (const status of ['review-required', 'failed', 'delivery-blocked']) {
+  for (const status of ['review-required', 'failed', 'delivery-blocked', 'ready']) {
     const facts = await setupRepo()
     const store = taskStore([recordFor(facts, { status })])
     const manager = managerFor(store, {

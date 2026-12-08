@@ -3,6 +3,7 @@ import { listTasks, readTask, taskForSession, updateTask } from './src/task-stor
 import { stopWorker } from './src/worker-stop.js'
 import { interruptWorker } from './src/worker-control.js'
 import { checkLandingCommand, forgetLanding, initLanding, landingState } from './src/landing.js'
+import { isReviewedHead, reviewedHead } from './src/delivery.js'
 import { gitModeAdopted } from './src/git-mode.js'
 import { createWorktreeTool } from './src/worktree-tool.js'
 import { createBoardHandler, createGitActionHandler } from './src/board.js'
@@ -14,6 +15,7 @@ import { createGitManager } from './src/git-actions.js'
 import { createDispatchGuard } from './src/turn-guard.js'
 import { createMessageRouterTool } from './src/message-router.js'
 import { createReportTool } from './src/report-tool.js'
+import { forgetWorkerReopen, registerWorkerReopen } from './src/worker-reopen.js'
 import { isTmpWrite } from './src/tmp-write.js'
 import { createSettingsPanelHandler } from './src/settings-panel.js'
 import { completionProjectedTasks } from './src/archive-cleanup.js'
@@ -115,6 +117,32 @@ export async function apply(ctx) {
     void tracked.finally(() => jobs.delete(tracked))
   }
   const lifetime = new AbortController()
+
+  // report_task ends a report task by delivering its report and freezes the
+  // worker so it cannot keep working past the delivery. A follow-up on the
+  // same task reaches the worker as the next step, so that step must lift the
+  // freeze and reopen the delivered report task before its tools resolve.
+  ctx.on('agent/pre-step', async ({ agent: candidate, messages }, next) => {
+    const entry = workers.get(candidate.id)
+    if (!entry || !messages?.some(message => message?.source?.kind === 'agent-message')) return next()
+    try {
+      const current = await readTask(entry.taskId)
+      if (current?.status === 'completed') {
+        if (current.mode !== 'report') return next()
+        await updateTask(entry.taskId, latest =>
+          latest.mode === 'report' && latest.status === 'completed' ? { status: 'running' } : {})
+      } else if (current?.status === 'starting' || current?.status === 'resuming') {
+        await updateTask(entry.taskId, latest =>
+          latest.status === current.status ? { status: 'running' } : {})
+      } else {
+        return next()
+      }
+      entry.state.frozen = false
+    } catch (error) {
+      ctx.logger?.warn(`superagent-lite worker reopen: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    return next()
+  })
 
   // A plugin reload disposes the previous instance's registrations but leaves
   // its agents alive, so activation must be replayable: `apply` activates every
@@ -267,25 +295,28 @@ export async function apply(ctx) {
       }
       return
     })
+    // The Host resolves a step's tools before `agent/pre-step`, so a worker
+    // reopened by a follow-up must still be admitted in that step. The guard
+    // denies every call while frozen, which keeps a settled worker inert
+    // without hiding the tools a reopened one needs.
     const checkout = agent.ctx.tools.register(createWorktreeTool(ctx, agent, task.id, path => { state.path = path }), {
-      when: () => !state.frozen && !reportOnly && !nonGit(),
+      when: () => !reportOnly && !nonGit(),
     })
     const merge = agent.ctx.tools.register(createMergeTool(ctx, agent, task.id), {
-      when: ({ agent: candidate }) => candidate === agent && !state.frozen && mergeMode,
+      when: ({ agent: candidate }) => candidate === agent && mergeMode,
     })
     const revert = agent.ctx.tools.register(createRevertTool(ctx, agent, task.id), {
-      when: ({ agent: candidate }) => candidate === agent && !state.frozen && mergeMode,
+      when: ({ agent: candidate }) => candidate === agent && mergeMode,
     })
     const requestMerge = agent.ctx.tools.register(createMergeIntentTool(ctx, agent, task.id), {
-      when: ({ agent: candidate }) => candidate === agent && !state.frozen && mergeMode,
+      when: ({ agent: candidate }) => candidate === agent && mergeMode,
     })
     const requestPullRequest = agent.ctx.tools.register(createPullRequestTool(ctx, agent, task.id), {
-      when: ({ agent: candidate }) => candidate === agent && !state.frozen && mergeMode,
+      when: ({ agent: candidate }) => candidate === agent && mergeMode,
     })
     const review = agent.ctx.tools.register(createReviewTool(ctx, agent, task.id), {
-      when: () => !state.frozen && !reportOnly,
+      when: () => !reportOnly,
     })
-    const activeWorker = candidate => candidate === agent && !state.frozen
     let memoryAttempted = false
     const message = agent.ctx.tools.register(createMessageRouterTool(ctx, agent, task.id, async (_text, exec) => {
       if (memoryAttempted || task.mode !== 'change' || !inCheckout()) return undefined
@@ -302,13 +333,18 @@ export async function apply(ctx) {
         ctx.logger.warn(`superagent-lite memory extraction: ${error instanceof Error ? error.message : String(error)}`)
         return undefined
       }
-    }), { when: ({ agent: candidate }) => activeWorker(candidate) })
+    }), { when: ({ agent: candidate }) => candidate === agent })
     const report = agent.ctx.tools.register(createReportTool(ctx, agent, task.id, () => !state.frozen, () => { state.frozen = true }), {
-      when: () => reportOnly && !state.frozen,
+      when: () => reportOnly,
     })
+    const reopen = () => { state.frozen = false }
+    registerWorkerReopen(agent.id, reopen)
     workers.set(agent.id, {
       taskId: task.id, state, session: agent.session,
-      dispose: () => { memory?.(); projectSkill?.(); report(); message(); review(); requestPullRequest(); requestMerge(); merge(); revert(); checkout(); guard() },
+      dispose: () => {
+        forgetWorkerReopen(agent.id, reopen)
+        memory?.(); projectSkill?.(); report(); message(); review(); requestPullRequest(); requestMerge(); merge(); revert(); checkout(); guard()
+      },
     })
     markers.set(agent.id, 'message_router')
   }
@@ -363,9 +399,19 @@ export async function apply(ctx) {
     track((async () => {
       try {
         const task = await taskForSession(undefined, info.id)
-        if (!task || task.parentSessionId !== info.parentSessionId || task.status !== 'running') return
+        if (!task || task.parentSessionId !== info.parentSessionId) return
+        // A reviewed change task already moved to awaiting-merge when it reported;
+        // that report cleared finishedAt, so this event only finalizes the record.
+        const reported = task.status === 'awaiting-merge' && task.finishedAt === undefined
+        if (task.status !== 'running' && !reported) return
         const publish = changes => updateTask(task.id, changes)
         const stopped = { stopReason: info.stopReason, finishedAt: new Date().toISOString() }
+        // The delivered branch was deleted during the memory step; the read path
+        // already settles that record, so only write the ending facts.
+        if (reported && !task.worktree) {
+          await publish(stopped)
+          return
+        }
         if (task.mode === 'report') {
           await publish({ ...stopped, status: 'failed', failure: 'Report-only task ended without report_task' })
           return
@@ -388,14 +434,14 @@ export async function apply(ctx) {
           await publish({ ...stopped, status: 'failed' })
           return
         }
-        if (task.review?.approved !== true && !pullRequestDelivery) {
+        if (reviewedHead(task) === undefined && !pullRequestDelivery) {
           await publish({ ...stopped, status: 'review-required' })
           return
         }
         const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(15 * 60_000)])
         let current
         try {
-          if (task.review?.approved === true && await worktreeHead(ctx, task, signal) !== task.review.head) {
+          if (reviewedHead(task) !== undefined && !isReviewedHead(task, await worktreeHead(ctx, task, signal))) {
             await publish({ ...stopped, status: 'review-required' })
             return
           }

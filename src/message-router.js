@@ -1,4 +1,4 @@
-import { taskForSession } from './task-store.js'
+import { taskForSession, updateTask } from './task-store.js'
 import { imageBlocks, imagesParameter } from './message-images.js'
 
 export function createMessageRouterTool(ctx, agent, taskId, onReported) {
@@ -17,11 +17,23 @@ export function createMessageRouterTool(ctx, agent, taskId, onReported) {
     output: { schema: { type: 'string' }, render: (_args, text) => [{ type: 'text', text }] },
     async execute({ message, images }, exec) {
       const task = await taskForSession(taskId, agent.id)
-      if (exec.agent !== agent || !task || task.status !== 'running') throw new Error('Only the active worker for this task can message its router')
+      // A reviewed change task that already reported stays reportable for the
+      // rest of its turn; only the first report delivers it.
+      const reported = task?.status === 'awaiting-merge' && task.mode === 'change' && task.git !== false
+      if (exec.agent !== agent || !task || (task.status !== 'running' && !reported)) throw new Error('Only the active worker for this task can message its router')
       const text = message.trim()
       if (!text || text.length > 4000) throw new Error('Message must contain 1-4000 characters')
       const imageContent = await imageBlocks(ctx, images, ctx.workingDirectory?.get(agent.session), exec.signal)
       await ctx.subagents.sendMessage(agent, task.parentSessionId, [{ type: 'text', text }, ...imageContent], { signal: exec.signal })
+      // The reviewed commit is delivered to the router now. The memory step
+      // that follows is post-delivery bookkeeping: the panel must show the
+      // task as awaiting-merge even while that step still runs.
+      if (task.mode === 'change' && task.git !== false && task.review?.approved === true) {
+        await updateTask(taskId, latest => latest.status === 'running' && latest.mode === 'change' &&
+          latest.git !== false && latest.review?.approved === true
+          ? { status: 'awaiting-merge', finishedAt: undefined, stopReason: undefined }
+          : {})
+      }
       await onReported?.(text, exec)
       return `Message delivered to the router for ${taskId}.`
     },

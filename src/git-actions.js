@@ -3,7 +3,10 @@ import { runCommand, runProcess } from './process.js'
 import { githubRepository, publishGithub, pullRequestUrl } from './github.js'
 import { deleteWorkerBranch, deleteWorkerBranchOnly, deleteWorkerWorktreeAndBranch, mergeWorkerBranch, parseStatusV2, parseWorktrees, removeWorkerWorktree } from './merge.js'
 import { setLandingPullRequest, setLandingReview } from './landing.js'
-import { assertStillDeliverable, deliverableHead } from './delivery.js'
+import {
+  DELIVERY_PHASE_STATUSES, REPAIRABLE_STATUSES, assertStillDeliverable, deliverableHead,
+  deliveryStatusReason, isDeliverableStatus, isReviewedHead, reviewedHead,
+} from './delivery.js'
 import { runReview, worktreeHead } from './review.js'
 import { panelStatus, reviewIndex, reviewKey } from './status.js'
 
@@ -12,10 +15,8 @@ export { pullRequestUrl }
 const TASK_ID = /^[a-f0-9]{16}$/
 const PR_CACHE_MS = 30_000
 const PR_TIMEOUT_MS = 10_000
-const DELIVERY_STATUSES = ['review-required', 'awaiting-merge', 'awaiting-ci', 'merge-queued', 'publishing', 'merging', 'delivery-blocked']
 const RUNNING_STATUSES = ['queued', 'starting', 'running', 'resuming', 'publishing', 'merging']
 const FAILED_STATUSES = ['failed', 'delivery-blocked', 'merge-conflict', 'interrupted', 'cancelled']
-const HEALABLE = ['review-required', 'delivery-blocked', 'failed', 'ready']
 const PLUGIN_BRANCH = /^sl-/
 const PLUGIN_WORKTREE = '.agents/worktrees/'
 
@@ -186,16 +187,16 @@ export function createGitManager(ctx, dependencies = {}) {
   // that leaves the read path stale would offer a merge button whose stored
   // status fails `deliverableHead`.
   async function refreshDeliverable(task, signal) {
-    if (!HEALABLE.includes(task.status) || task.review?.approved !== true) return task
+    if (!REPAIRABLE_STATUSES.includes(task.status) || !reviewedHead(task)) return task
     let head
     try {
       head = await checkedHead(task, signal)
     } catch {
       return task
     }
-    if (head !== task.review.head) return task
+    if (!isReviewedHead(task, head)) return task
     return store.updateTask(task.id, latest =>
-      HEALABLE.includes(latest.status) && latest.review?.approved === true && latest.review.head === head
+      REPAIRABLE_STATUSES.includes(latest.status) && isReviewedHead(latest, head)
         ? { status: 'awaiting-merge', failure: undefined }
         : {})
   }
@@ -215,7 +216,7 @@ export function createGitManager(ctx, dependencies = {}) {
         '--jq', '{state,headRefOid,headRefName,baseRefName,isCrossRepository,isDraft,author:{login:.author.login},comments:(.comments|length),reviews:([.reviews[]|select((.body // "") | test("[^[:space:]]"))]|length),statusCheckRollup,mergeable}',
       ], task.projectRoot, combined)
       const view = JSON.parse(raw)
-      const exact = view.headRefOid === task.review?.head &&
+      const exact = view.headRefOid === reviewedHead(task) &&
         view.headRefName === task.worktree?.branch &&
         view.baseRefName === task.baseBranch &&
         view.isCrossRepository === false
@@ -330,10 +331,12 @@ export function createGitManager(ctx, dependencies = {}) {
     // A merged Task is terminal; re-reading GitHub every 30 seconds only adds a
     // `gh` spawn to each panel load and cannot change the row.
     if (task.prUrl && task.status !== 'merged') pr = await pullRequestFacts(task, signal)
-    // A report-only task has no review or merge path. Once report_task delivered
-    // its conclusion it is complete even if the stored status is stale.
+    // A report-only task has no review or merge path. A follow-up reopens a
+    // delivered report task, so a live status stays running; a settled stale
+    // status still shows the delivery.
     if (task.mode === 'report' || task.report) {
-      const delivered = Boolean(task.report) || (task.mode === 'report' && DELIVERY_STATUSES.includes(task.status))
+      const live = RUNNING_STATUSES.includes(task.status)
+      const delivered = !live && (Boolean(task.report) || (task.mode === 'report' && DELIVERY_PHASE_STATUSES.includes(task.status)))
       return {
         status: panelStatus({ ...task, status: delivered ? 'completed' : task.status }),
         failure: delivered ? undefined : task.failure,
@@ -352,7 +355,7 @@ export function createGitManager(ctx, dependencies = {}) {
     const head = facts?.head
     const base = task.worktree?.baseCommit ?? task.baseCommit
     const hasCommits = head === undefined ? undefined : head !== base
-    let reviewed = task.review?.approved === true && head !== undefined && head === task.review.head
+    let reviewed = isReviewedHead(task, head)
     if (!reviewed && head !== undefined) {
       const adopted = reviews?.get(reviewKey(task.projectRoot, head))
       if (adopted && !(task.review?.head === head && task.review?.approved === false)) {
@@ -363,41 +366,44 @@ export function createGitManager(ctx, dependencies = {}) {
         // The approved commit is the same one, so landing keeps its reviewed
         // scope even before a delivery action writes the adopted review down.
         setLandingReview(task.id, { head: adopted.head, approved: true })
-        reviewed = true
+        reviewed = isReviewedHead(task, head)
       }
     }
     const mergedInPr = pr?.exact === true && pr.state === 'MERGED'
     // A removed worktree leaves no live HEAD. The recorded reviewed commit is
     // still enough to verify that the branch reached the base branch.
-    const mergedHead = head ?? task.review?.head
+    const mergedHead = head ?? reviewedHead(task)
     const merged = mergedInPr || task.status === 'merged' ||
       (mergedHead !== undefined && mergedHead !== base && await isMerged(task, mergedHead, project, signal))
     const closed = pr?.exact === true && pr.state === 'CLOSED'
-    const healed = !merged && reviewed && !closed && HEALABLE.includes(task.status)
+    const healed = !merged && reviewed && !closed && REPAIRABLE_STATUSES.includes(task.status)
     const settled = {
       ...task,
-      status: merged && DELIVERY_STATUSES.includes(task.status) ? 'merged' : healed ? 'awaiting-merge' : task.status,
+      status: merged && DELIVERY_PHASE_STATUSES.includes(task.status) ? 'merged' : healed ? 'awaiting-merge' : task.status,
       ...(merged && mergedInPr ? { prState: 'MERGED' } : {}),
       ...(closed ? { failure: 'The pull request was closed' } : {}),
       ...(healed ? { failure: undefined } : {}),
     }
     const worker = ctx.agents?.get?.(task.workerSessionId)
     const githubRemotes = project.remotes.filter(remote => remote.repository)
-    const canMerge = reviewed && !merged && !closed && hasCommits &&
+    const deliverable = isDeliverableStatus(task.status, reviewed)
+    const canMerge = deliverable && reviewed && !merged && !closed && hasCommits &&
       project.checkout?.clean === true && typeof project.checkout?.branch === 'string'
     const mergeReason = merged ? 'This branch is already merged'
       : closed ? 'The pull request was closed; reopen it or dispatch a new task'
-        : !hasCommits ? 'This worker branch has no commits'
-          : !reviewed ? 'The reviewed commit is not the current worker head'
-            : !project.checkout ? 'The project checkout could not be read'
-              : typeof project.checkout.branch !== 'string' ? 'The project checkout is not on a branch'
-                : !project.checkout.clean ? 'The project checkout has uncommitted changes' : undefined
-    const canPublish = reviewed && !merged && !closed && hasCommits && githubRemotes.length > 0
+        : !deliverable ? deliveryStatusReason(task.status)
+          : !hasCommits ? 'This worker branch has no commits'
+            : !reviewed ? 'The reviewed commit is not the current worker head'
+              : !project.checkout ? 'The project checkout could not be read'
+                : typeof project.checkout.branch !== 'string' ? 'The project checkout is not on a branch'
+                  : !project.checkout.clean ? 'The project checkout has uncommitted changes' : undefined
+    const canPublish = deliverable && reviewed && !merged && !closed && hasCommits && githubRemotes.length > 0
     const publishReason = merged ? 'This branch is already merged'
       : closed ? 'The pull request was closed; reopen it or dispatch a new task'
-        : !hasCommits ? 'This worker branch has no commits'
-          : !reviewed ? 'The reviewed commit is not the current worker head'
-            : githubRemotes.length === 0 ? 'This project has no GitHub remote' : undefined
+        : !deliverable ? deliveryStatusReason(task.status)
+          : !hasCommits ? 'This worker branch has no commits'
+            : !reviewed ? 'The reviewed commit is not the current worker head'
+              : githubRemotes.length === 0 ? 'This project has no GitHub remote' : undefined
     const canReview = hasCommits && !reviewed && !merged && !closed && Boolean(worker)
     const reviewReason = merged ? 'This task is already merged'
       : !hasCommits ? 'This worker branch has no commits'
@@ -520,7 +526,7 @@ export function createGitManager(ctx, dependencies = {}) {
   async function publishAction(task, remoteName, signal) {
     if (typeof remoteName !== 'string' || !remoteName) throw new Error('A remote is required to send a pull request')
     requireFullAccess(task)
-    const head = await deliverableHead(ctx, task, signal, (task, signal) => checkedHead(task, signal))
+    const head = await deliverableHead(task, () => checkedHead(task, signal))
     const remotes = await remotesFor(task.projectRoot, signal)
     const remote = remotes.find(candidate => candidate.name === remoteName)
     if (!remote) throw new Error('The selected remote is not configured for this project')
@@ -540,7 +546,7 @@ export function createGitManager(ctx, dependencies = {}) {
         return result(task, 'publish', { status: 'merged', prUrl: task.prUrl, prState: 'MERGED', message: `Task ${task.id} is already merged.` })
       }
       if (pr?.exact && pr.state === 'CLOSED') {
-        await store.updateTask(task.id, latest => DELIVERY_STATUSES.includes(latest.status)
+        await store.updateTask(task.id, latest => DELIVERY_PHASE_STATUSES.includes(latest.status)
           ? { status: 'delivery-blocked', prState: 'CLOSED', failure: 'The pull request was closed' }
           : {})
         throw new Error('The pull request was closed; reopen it or dispatch a new task')

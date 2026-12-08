@@ -1,3 +1,5 @@
+import { approvedReviewHead } from './delivery.js'
+
 // The panel status answers what a person can do with a Task. It is derived from
 // the stored Task plus the Git and Review facts, never written back as a stored
 // lifecycle status: "unmerged" and "unreviewed" are display states, while
@@ -12,14 +14,17 @@ const FAILED = new Set(['failed', 'delivery-blocked', 'merge-conflict', 'interru
 export function panelStatus(task, facts = {}) {
   const status = task?.status
   if (typeof status !== 'string') return 'failed'
-  // A delivered report is the task's completed state even when the stored
-  // status is stale: report_task never enters review or merge.
-  if (task.report) return 'answer'
   if (task.mode === 'report') {
-    if (status === 'completed') return 'answer'
+    // A follow-up reopens a delivered report task, so a live status wins over
+    // the recorded report; a settled stale status still shows the delivery.
+    if (RUNNING.has(status)) return 'running'
+    if (task.report || status === 'completed') return 'answer'
     if (FAILED.has(status)) return 'failed'
     return 'running'
   }
+  // A delivered report is the task's completed state even when the stored
+  // status is stale: report_task never enters review or merge.
+  if (task.report) return 'answer'
   if (task.git === false) {
     // Without git there is no branch to merge or publish, so an approved
     // workspace review is the delivered state instead of "unmerged".
@@ -52,9 +57,9 @@ export function reviewKey(projectRoot, head) {
 export function reviewIndex(records) {
   const index = new Map()
   for (const record of records ?? []) {
-    const review = record?.review
-    if (review?.approved === true && typeof review.head === 'string' && typeof record.projectRoot === 'string') {
-      index.set(reviewKey(record.projectRoot, review.head), review)
+    const head = approvedReviewHead(record?.review)
+    if (head !== undefined && typeof record.projectRoot === 'string') {
+      index.set(reviewKey(record.projectRoot, head), record.review)
     }
   }
   return index

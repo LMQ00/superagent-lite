@@ -1,4 +1,5 @@
 import { resolve } from 'node:path'
+import { reviewedHead } from './delivery.js'
 import { runCommandSync } from './process.js'
 
 // A Task may land (push, open a pull request, merge) only when the router
@@ -15,7 +16,7 @@ export function initLanding(task) {
     branch: task.worktree?.branch,
     baseBranch: task.baseBranch,
     projectRoot: task.projectRoot,
-    reviewHead: task.review?.approved === true ? task.review.head : undefined,
+    review: task.review,
     prUrl: task.prUrl,
   }
   states.set(task.id, state)
@@ -45,7 +46,7 @@ export function setLandingWorktree(taskId, worktree) {
 export function setLandingReview(taskId, review) {
   const state = states.get(taskId)
   if (!state) return
-  state.reviewHead = review?.approved === true && typeof review.head === 'string' ? review.head : undefined
+  state.review = review
 }
 
 export function clearLandingReview(taskId) {
@@ -332,16 +333,12 @@ export function inspectLandingCommand(command) {
   return command.split(SHELL_SEGMENTS).flatMap(inspectSegment)
 }
 
-function isReviewedCommit(value, head) {
-  if (value === head) return true
-  return value.length >= 7 && head.startsWith(value)
-}
-
 function reviewedScope(state, facts) {
   if (!facts) return 'Landing cannot verify the checkout; run the command from the task\'s worktree or project checkout.'
-  if (!state.reviewHead) return 'Landing requires an approved review of this task; commit, call review_worker_commit, and retry.'
-  if (facts.head !== state.reviewHead) {
-    return `Landing is limited to the task's reviewed commit ${state.reviewHead}; the checkout HEAD is ${facts.head}.`
+  const head = reviewedHead(state)
+  if (!head) return 'Landing requires an approved review of this task; commit, call review_worker_commit, and retry.'
+  if (facts.head !== head) {
+    return `Landing is limited to the task's reviewed commit ${head}; the checkout HEAD is ${facts.head}.`
   }
   return undefined
 }
@@ -356,6 +353,7 @@ function checkPush(state, action, facts) {
   if (facts.branch !== state.branch) {
     return `Landing is limited to the task's assigned branch ${state.branch}; the checkout is on ${facts.branch}.`
   }
+  const head = reviewedHead(state)
   for (const refspec of action.refspecs) {
     if (refspec.source === '') return 'Landing may not delete a ref; push only the reviewed commit to the assigned branch.'
     if (!refspec.destination || !normalizeRef(refspec.destination) || refspec.destination === 'HEAD') {
@@ -365,11 +363,14 @@ function checkPush(state, action, facts) {
       return `Landing may push only refs/heads/${state.branch}; ${refspec.destination} is outside it.`
     }
     if (refspec.source !== '') {
+      // Only the full hash, the assigned branch, or HEAD may name the reviewed
+      // commit. An abbreviated hash is a different revision: a branch with that
+      // name resolves to its own tip, which need not be reviewed.
       const allowed = normalizeRef(refspec.source) === state.branch ||
         refspec.source === 'HEAD' ||
-        isReviewedCommit(refspec.source, state.reviewHead)
+        refspec.source === head
       if (!allowed) {
-        return `Landing may push only the reviewed commit ${state.reviewHead}; ${refspec.source} is outside it.`
+        return `Landing may push only the reviewed commit ${head}; ${refspec.source} is outside it.`
       }
     }
   }
@@ -379,7 +380,8 @@ function checkPush(state, action, facts) {
 function checkMerge(state, action, facts) {
   if (!state.allowMerge) return 'Merging is performed by a newly dispatched merge worker; this task may only push or open a pull request.'
   if (!facts) return 'Landing cannot verify the checkout; run the command from the project checkout.'
-  if (!state.reviewHead) return 'Landing requires an approved review of this task; commit, call review_worker_commit, and retry.'
+  const head = reviewedHead(state)
+  if (!head) return 'Landing requires an approved review of this task; commit, call review_worker_commit, and retry.'
   if (typeof state.projectRoot !== 'string' || !state.projectRoot) return 'Landing has no project checkout to merge into.'
   if (facts.top !== resolve(state.projectRoot)) {
     return `Landing merges from the project checkout at ${state.projectRoot}.`
@@ -387,8 +389,8 @@ function checkMerge(state, action, facts) {
   if (facts.branch !== state.baseBranch) {
     return `Landing merges into ${state.baseBranch}; the project checkout is on ${facts.branch}.`
   }
-  if (!isReviewedCommit(action.target, state.reviewHead)) {
-    return `Landing merges only the reviewed commit ${state.reviewHead}; ${action.target} is outside it.`
+  if (action.target !== head) {
+    return `Landing merges only the reviewed commit ${head}; ${action.target} is outside it.`
   }
   return undefined
 }
@@ -430,7 +432,7 @@ export function landingDenial(actions, state, facts) {
     return 'This merge task records delivery with request_merge or request_pull_request; the plugin performs the merge, push, or pull request after review. Landing commands are refused.'
   }
   if (!state?.authorized) return 'Landing is not authorized for this task: push, pull request, and merge commands are refused.'
-  if (!state.reviewHead) return 'Landing requires an approved review of this task; commit, call review_worker_commit, and retry.'
+  if (!reviewedHead(state)) return 'Landing requires an approved review of this task; commit, call review_worker_commit, and retry.'
   for (const action of actions) {
     if (action.kind === 'unsupported') {
       return `Landing command is not supported: ${action.reason}.`

@@ -12,7 +12,7 @@ process.env.HOME = home
 after(() => rm(home, { recursive: true, force: true }))
 
 const { apply } = await import('../index.js')
-const { createTask, linkWorkerSession, listTasks, readTask, removeTask } = await import('../src/task-store.js')
+const { createTask, linkWorkerSession, listTasks, readTask, removeTask, updateTask } = await import('../src/task-store.js')
 
 beforeEach(async () => {
   for (const task of await listTasks()) await removeTask(task.id)
@@ -232,4 +232,89 @@ test('the plugin opens one pull request per reviewed target branch after the wor
   assert.equal(env.ghCalls.filter(args => args[1] === 'create').length, 2)
   assert.ok(env.ghCalls.some(args => args[1] === 'create' && args[args.indexOf('--head') + 1] === 'sl-first'))
   assert.ok(env.ghCalls.some(args => args[1] === 'create' && args[args.indexOf('--head') + 1] === 'sl-second'))
+})
+
+test('a change task already moved to awaiting-merge by its report is finalized when the worker ends', async () => {
+  const facts = await createRepo('reported-awaiting-merge')
+  const worktree = join(home, 'reported-awaiting-merge-worktree')
+  const branch = 'sl-reported-awaiting-merge'
+  git(facts.repo, ['worktree', 'add', '-b', branch, worktree])
+  await writeFile(join(worktree, 'notes.txt'), 'updated\n')
+  git(worktree, ['commit', '-am', 'change'])
+  const head = git(worktree, ['rev-parse', 'HEAD'])
+  const id = 'eeee000000000003'
+  await createTask({
+    id,
+    title: 'Reported change',
+    task: 'Change it.',
+    mode: 'change',
+    parentSessionId: 'router',
+    projectRoot: facts.repo,
+    baseCommit: facts.baseCommit,
+    baseBranch: 'main',
+    workerSessionId: 'worker-reported-awaiting-merge',
+    worktree: { path: worktree, branch, repositoryRoot: facts.repo, sourceBranch: 'main' },
+    review: { head, reviewerSessionId: 'reviewer', approved: true },
+    status: 'awaiting-merge',
+    createdAt: new Date().toISOString(),
+  })
+  await linkWorkerSession(id, 'worker-reported-awaiting-merge')
+  const env = harness()
+  env.warns = []
+  env.ctx.logger.warn = message => env.warns.push(String(message))
+  await apply(env.ctx)
+  await workerAgent(env, 'worker-reported-awaiting-merge', worktree)
+  env.listeners.get('subagent/end')({ id: 'worker-reported-awaiting-merge', parentSessionId: 'router', stopReason: 'completed' })
+
+  const task = await waitFor(async () => {
+    const record = await readTask(id)
+    return record?.finishedAt ? record : undefined
+  })
+  assert.equal(task.status, 'awaiting-merge')
+  assert.equal(task.stopReason, 'completed')
+})
+
+
+test('a reported change task whose branch was deleted during the memory step still finalizes without failing', async () => {
+  const facts = await createRepo('reported-deleted-branch')
+  const worktree = join(home, 'reported-deleted-branch-worktree')
+  const branch = 'sl-reported-deleted-branch'
+  git(facts.repo, ['worktree', 'add', '-b', branch, worktree])
+  await writeFile(join(worktree, 'notes.txt'), 'updated\n')
+  git(worktree, ['commit', '-am', 'change'])
+  const head = git(worktree, ['rev-parse', 'HEAD'])
+  const id = 'eeee000000000004'
+  await createTask({
+    id,
+    title: 'Reported change with deleted branch',
+    task: 'Change it.',
+    mode: 'change',
+    parentSessionId: 'router',
+    projectRoot: facts.repo,
+    baseCommit: facts.baseCommit,
+    baseBranch: 'main',
+    workerSessionId: 'worker-reported-deleted-branch',
+    worktree: { path: worktree, branch, repositoryRoot: facts.repo, sourceBranch: 'main' },
+    review: { head, reviewerSessionId: 'reviewer', approved: true },
+    status: 'awaiting-merge',
+    createdAt: new Date().toISOString(),
+  })
+  await linkWorkerSession(id, 'worker-reported-deleted-branch')
+  const env = harness()
+  env.warns = []
+  env.ctx.logger.warn = message => env.warns.push(String(message))
+  await apply(env.ctx)
+  await workerAgent(env, 'worker-reported-deleted-branch', worktree)
+  // The user deletes the delivered branch before the worker's turn has ended.
+  git(facts.repo, ['worktree', 'remove', '--force', worktree])
+  git(facts.repo, ['branch', '-D', branch])
+  await updateTask(id, { worktree: undefined, branchDeletedAt: new Date().toISOString() })
+  env.listeners.get('subagent/end')({ id: 'worker-reported-deleted-branch', parentSessionId: 'router', stopReason: 'completed' })
+
+  const task = await waitFor(async () => {
+    const record = await readTask(id)
+    return record?.finishedAt ? record : undefined
+  })
+  assert.equal(task.status, 'awaiting-merge')
+  assert.equal(task.failure, undefined)
 })

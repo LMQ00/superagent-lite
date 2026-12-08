@@ -4,7 +4,12 @@ import { notifyWorkerStatus } from './worker-status.js'
 import { interruptWorker, waitForWorkerStop } from './worker-control.js'
 
 export async function stopWorker(ctx, taskId, { waitForStop = false, notify = true, timeoutMs } = {}) {
-  const result = await stopTask(taskId)
+  // A change worker may already have reported (awaiting-merge) while its memory
+  // step still runs; stopping must still reach that live worker.
+  const current = await readTask(taskId)
+  const allowAwaitingMerge = current?.status === 'awaiting-merge' &&
+    ctx.agents?.get?.(current.workerSessionId)?.status === 'running'
+  const result = await stopTask(taskId, { allowAwaitingMerge })
   if (!result) return undefined
   const { task, stopped } = result
   let interruptError
@@ -58,7 +63,8 @@ description: 'Stop the worker of a task already dispatched by this Router Sessio
       if (record.status === 'cancelled') {
         return `Task ${taskId} is already cancelled; its worker is not running.`
       }
-      if (!STOPPABLE_STATUSES.has(record.status)) {
+      const liveWorker = ctx.agents?.get?.(record.workerSessionId)?.status === 'running'
+      if (!STOPPABLE_STATUSES.has(record.status) && !(record.status === 'awaiting-merge' && liveWorker)) {
         throw new Error(`Task ${taskId} is already ${record.status}; there is no worker to stop`)
       }
       const result = await stopWorker(ctx, taskId, { notify: false })
