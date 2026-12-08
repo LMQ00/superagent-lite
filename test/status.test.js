@@ -26,6 +26,24 @@ test('only a committed head without an approved review is unreviewed', () => {
   assert.equal(panelStatus(task({ status: 'running' }), { reviewed: false, hasCommits: true }), 'running')
 })
 
+test('a live worker keeps the row running through review and its memory step', () => {
+  // The worker reports only after the memory step; a delivery state recorded
+  // meanwhile must not read as already delivered.
+  assert.equal(panelStatus(task({ status: 'awaiting-merge' }), { workerRunning: true, reviewed: true, hasCommits: true }), 'running')
+  assert.equal(panelStatus(task({ status: 'review-required' }), { workerRunning: true, reviewed: true, hasCommits: true }), 'running')
+  assert.equal(panelStatus(task({ status: 'running', review: { head: 'h', approved: true } }), { workerRunning: true, reviewed: true, hasCommits: true }), 'running')
+  assert.equal(panelStatus(task({ status: 'awaiting-merge' }), { workerRunning: false, reviewed: true, hasCommits: true }), 'unmerged')
+  assert.equal(panelStatus(task({ status: 'awaiting-merge' }), { reviewed: true, hasCommits: true }), 'unmerged')
+  assert.equal(panelStatus(task({ status: 'merged' }), { workerRunning: true }), 'completed')
+})
+
+test('a non-git worker still running after approval is running until it ends', () => {
+  const workspace = { mode: 'change', git: false, review: { head: 'workspace', approved: true } }
+  assert.equal(panelStatus({ ...workspace, status: 'awaiting-merge' }, { workerRunning: true }), 'running')
+  assert.equal(panelStatus({ ...workspace, status: 'completed' }, { workerRunning: true }), 'running')
+  assert.equal(panelStatus({ ...workspace, status: 'completed' }, {}), 'completed')
+})
+
 test('a completed turn that committed nothing is completed instead of unreviewed', () => {
   assert.equal(panelStatus(task({ status: 'review-required', stopReason: 'completed' }), { reviewed: false, merged: false, hasCommits: false }), 'completed')
   assert.equal(panelStatus(task({ status: 'failed', stopReason: 'error' }), { reviewed: false, hasCommits: false }), 'failed')
