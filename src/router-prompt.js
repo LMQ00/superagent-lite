@@ -17,11 +17,15 @@ export const ROUTER_PROMPT = [
 // stamping the first assembly of each turn keeps this reminder visible in the
 // GUI on every turn instead of only the first one.
 const TURN_MARKERS = new WeakMap()
+// The wall clock can hand the same millisecond to two turns; moving the marker
+// forward keeps every turn distinct so the snapshot is recorded again.
+let lastMarker = 0
 
 function turnMarker(signal) {
   let marker = TURN_MARKERS.get(signal)
   if (marker === undefined) {
-    marker = new Date().toISOString()
+    lastMarker = Math.max(Date.now(), lastMarker + 1)
+    marker = new Date(lastMarker).toISOString()
     TURN_MARKERS.set(signal, marker)
   }
   return marker

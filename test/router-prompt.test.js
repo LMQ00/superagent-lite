@@ -69,6 +69,14 @@ test('the router prompt marks its first assembly of a turn so the snapshot is wr
   assert.equal(routerPromptText(), 'Routing reminder for this user input:\n' + ROUTER_PROMPT.join('\n'))
 })
 
+test('two turns assembled in the same millisecond still get distinct reminders', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) })
+  const first = routerPromptText({ signal: new AbortController().signal })
+  const second = routerPromptText({ signal: new AbortController().signal })
+  assert.match(first, /created at \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\):/)
+  assert.notEqual(second, first, 'a clock stuck in one millisecond must not repeat the reminder')
+})
+
 test('the router prompt is a required runtime context so every request carries it', () => {
   const contexts = []
   const ctx = { systemPrompt: { context(entry) { contexts.push(entry); return () => {} } } }
