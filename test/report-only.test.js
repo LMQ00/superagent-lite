@@ -215,23 +215,61 @@ test('report tmp scratch does not block the next dispatch', async () => {
   assert.equal((await readTask(result.taskId)).baseCommit.length, 40)
 })
 
-test('a report-only task cannot report after committing', async () => {
-  const { repo, baseCommit } = await createRepo('report-commit')
+test('a report-only task completes after another task advances the base branch', async () => {
+  const { repo, baseCommit } = await createRepo('report-advanced')
+  const env = harness(repo)
+  await apply(env.ctx)
+  const taskId = 'fedcba9876543212'
+  await createRunningTask({ id: taskId, workerSessionId: 'worker-advanced', repo, baseCommit, mode: 'report' })
+  const { worker, registered } = await createWorker(env.agents, 'worker-advanced')
+  await env.listeners.get('agent/created')({ agent: worker })
+
+  git(repo, ['checkout', '-b', 'sl-other-task'])
+  await writeFile(join(repo, 'other.txt'), 'landed\n')
+  git(repo, ['add', 'other.txt'])
+  git(repo, ['commit', '-m', 'another task changes the project'])
+  git(repo, ['checkout', 'main'])
+  git(repo, ['merge', '--no-ff', '-m', "Merge branch 'sl-other-task'", 'sl-other-task'])
+  const advanced = git(repo, ['rev-parse', 'HEAD'])
+  assert.notEqual(advanced, baseCommit)
+  assert.equal(git(repo, ['merge-base', '--is-ancestor', baseCommit, advanced]), '')
+
+  const conclusion = '结论：基线在检查期间被另一任务推进，仍可交付报告。'
+  const result = await registered.get('report_task').tool.execute(
+    { report: conclusion },
+    { agent: worker, signal: new AbortController().signal },
+  )
+  assert.match(result, /Report delivered/)
+  assert.deepEqual(env.delivered, [{
+    sender: 'worker-advanced',
+    target: 'router',
+    text: `Report-only task ${taskId} (no branch, commit, review, or pull request):\n${conclusion}`,
+  }])
+  const task = await readTask(taskId)
+  assert.equal(task.status, 'completed')
+  assert.equal(task.review, undefined)
+  assert.equal(task.prUrl, undefined)
+  assert.equal(git(repo, ['rev-parse', 'HEAD']), advanced)
+})
+
+test('a report-only task cannot report after its base history is rewritten', async () => {
+  const { repo, baseCommit } = await createRepo('report-rewrite')
   const env = harness(repo)
   await apply(env.ctx)
   const taskId = 'fedcba9876543210'
-  await createRunningTask({ id: taskId, workerSessionId: 'worker-commit', repo, baseCommit, mode: 'report' })
-  const { worker, registered } = await createWorker(env.agents, 'worker-commit')
+  await createRunningTask({ id: taskId, workerSessionId: 'worker-rewrite', repo, baseCommit, mode: 'report' })
+  const { worker, registered } = await createWorker(env.agents, 'worker-rewrite')
   await env.listeners.get('agent/created')({ agent: worker })
 
-  await writeFile(join(repo, 'notes.txt'), 'changed\n')
-  git(repo, ['commit', '-am', 'a report task must not commit'])
+  await writeFile(join(repo, 'notes.txt'), 'rewritten\n')
+  git(repo, ['commit', '-a', '--amend', '-m', 'a report task must not rewrite HEAD'])
+  assert.notEqual(git(repo, ['rev-parse', 'HEAD']), baseCommit)
   await assert.rejects(
     registered.get('report_task').tool.execute({ report: '结论' }, { agent: worker, signal: new AbortController().signal }),
-    /must not commit or move HEAD/,
+    /must not rewrite HEAD or switch to unrelated history/,
   )
 
-  env.listeners.get('subagent/end')({ id: 'worker-commit', parentSessionId: 'router', stopReason: 'completed' })
+  env.listeners.get('subagent/end')({ id: 'worker-rewrite', parentSessionId: 'router', stopReason: 'completed' })
   await waitFor()
   const task = await readTask(taskId)
   assert.equal(task.status, 'failed')

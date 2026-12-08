@@ -58,7 +58,7 @@ Host 的消息内容支持图片块 `{ type: 'image', attachment }` 和文件块
 | router → worker 首次派发、续派发或追加合并 | 无 `images` 参数；用户输入附件由代码自动提取 | 附件引用写入 Task 的 `attachmentPaths`、`files`、`images`，随首条消息、续派发消息和追加合并消息发送（`src/input-attachments.js:108-205`、`src/dispatch.js:320-325`、`src/continue.js:351-362`、`src/launch-queue.js:158-172`） | worker 模型声明图片输入；路径文本不需要 |
 
 | worker → router 报告 | `message_router.images` | 追加到报告文本之后（`src/message-router.js:23-24`） | router 模型声明图片输入 |
-| worker → router report 结论 | `report_task.images` | 追加到报告文本之后（`src/report-tool.js:38-39`） | router 模型声明图片输入 |
+| worker → router report 结论 | `report_task.images` | 追加到报告文本之后（`src/report-tool.js:47-48`） | router 模型声明图片输入 |
 | worker → review | `review_worker_commit.images` | 追加到审查提示词文本之后（`src/review.js:207-226`） | reviewer 模型声明图片输入 |
 
 附件块跟在提示词文本之后；图片块累计受 Host 的 `imageLimits` 限制。文本路径没有图片输入要求；图片块要求接收方模型声明图片输入。任务记录的 `images`、`files` 和 `attachmentPaths` 会被 `review_worker_commit` 自动附加到审查提示词和审查消息，worker 不需要重发。worker → router 和 worker → review 的 `images` 参数仍保留，用于 worker 自己生成的截图或图表（`src/input-attachments.js:108-205`、`src/dispatch.js:320-325`、`src/continue.js:286-326`、`src/launch-queue.js:162-178`、`src/review.js:151-177`、`src/message-images.js:54-102`）。

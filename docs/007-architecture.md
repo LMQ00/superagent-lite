@@ -127,7 +127,7 @@ Router 的只读分支与 worktree 查询模块。`createBranchStatusTool` 提�
 
 ### `src/tmp-write.js`
 
-报告和审查角色的临时文件范围：`isTmpWrite(root, file)` 判断 `write` / `edit` 的目标是否在 `root/tmp` 内并拒绝 `..` 越界；`ensureTmpFolder(root)` 在 worker 启动（项目根）和 reviewer 启动（Worktree 或项目根）前创建缺失的 `./tmp`；`isUntrackedTmpChange(line)` 识别 `git status --porcelain` / `--porcelain=v2` 里 `./tmp` 下的未跟踪临时文件，让派发、合并、report 的 checkout 校验、面板脏状态、review 的干净 Worktree 校验和分支/Worktree 删除都放行这些文件，同时仍把 `./tmp` 中已跟踪文件的改动算作改动；删除 Worktree 前 `src/merge.js` 用 `git clean -fd -- tmp` 清掉这些未跟踪文件，避免 git 因未跟踪文件拒绝移除（`src/tmp-write.js:1-25`、`index.js:237-255`、`src/helper-guard.js:122-135`、`src/launch-queue.js:143-148`、`src/review.js:145-149`、`src/review.js:55-58`、`src/report-tool.js:32-34`、`src/dispatch.js:190-192`、`src/merge.js:29-33`、`src/merge.js:192-193`）。
+报告和审查角色的临时文件范围：`isTmpWrite(root, file)` 判断 `write` / `edit` 的目标是否在 `root/tmp` 内并拒绝 `..` 越界；`ensureTmpFolder(root)` 在 worker 启动（项目根）和 reviewer 启动（Worktree 或项目根）前创建缺失的 `./tmp`；`isUntrackedTmpChange(line)` 识别 `git status --porcelain` / `--porcelain=v2` 里 `./tmp` 下的未跟踪临时文件，让派发、合并、report 的 checkout 校验、面板脏状态、review 的干净 Worktree 校验和分支/Worktree 删除都放行这些文件，同时仍把 `./tmp` 中已跟踪文件的改动算作改动；删除 Worktree 前 `src/merge.js` 用 `git clean -fd -- tmp` 清掉这些未跟踪文件，避免 git 因未跟踪文件拒绝移除（`src/tmp-write.js:1-25`、`index.js:237-255`、`src/helper-guard.js:122-135`、`src/launch-queue.js:143-148`、`src/review.js:145-149`、`src/review.js:55-58`、`src/report-tool.js:41-43`、`src/dispatch.js:190-192`、`src/merge.js:29-33`、`src/merge.js:192-193`）。
 
 ### `src/delivery.js`
 
@@ -170,7 +170,7 @@ merge worker 的 `request_pull_request` 工具和 PR 投递。工具只接受用
 
 ### `src/report-tool.js`
 
-结束 report 任务：检查活跃 Worker、report 模式、没有 Worktree，Git 项目还要求 HEAD 仍在 base commit、checkout 除 `./tmp` 下的未跟踪临时文件外未变；非 Git 项目跳过 git 校验，把结论和证据发给 Router，并写入 `completed`（`src/report-tool.js:1-50`、`src/tmp-write.js:23-25`）。
+结束 report 任务：检查活跃 Worker、report 模式、没有 Worktree，Git 项目还要求记录的基础 commit 仍是 HEAD 的祖先（同项目其他任务在检查期间推进 base branch 后仍可完成，HEAD 被改写或切到不相关历史时拒绝）、checkout 除 `./tmp` 下的未跟踪临时文件外未变；非 Git 项目跳过 git 校验，把结论和证据发给 Router，并写入 `completed`（`src/report-tool.js:1-59`、`src/tmp-write.js:23-25`）。
 
 ### `src/message-router.js`
 
@@ -315,7 +315,7 @@ merge worker 的 `request_pull_request` 工具和 PR 投递。工具只接受用
 | `test/preset-injection.test.js` | Router 预设挂载 agent instructions，Worker 预设保留自己的配置。 |
 | `test/process.test.js` | git/gh 默认 65,536 字节上限、自定义上限和超限报错。 |
 | `test/prompt-config.test.js` | Router 提示词的回复、合并授权，以及提示词与文档的一致性。 |
-| `test/report-only.test.js` | report 任务的完成、联网检索与只读查询工具放行、`./tmp` 下临时文件放行、`./tmp` 以外写文件/提交/弄脏 checkout 拒绝、伪造 Worktree 拒绝、报告提示词，以及 `mode=answer` 无 Task/Worker/命令副作用。 |
+| `test/report-only.test.js` | report 任务的完成、联网检索与只读查询工具放行、`./tmp` 下临时文件放行、`./tmp` 以外写文件、HEAD 被改写或切到不相关历史、弄脏 checkout 拒绝、其他任务推进 base branch 后仍可完成、伪造 Worktree 拒绝、报告提示词，以及 `mode=answer` 无 Task/Worker/命令副作用。 |
 | `test/review-scope.test.js` | Reviewer 可自由读取，只读 git 子命令与只读参数放行，创建/删除/移动分支等写法被拒，diff/改动文件/非 Git 项目文件算证据。 |
 | `test/review.test.js` | Reviewer 提示词不带 diff、无证据裁决被拒、读改动文件算证据、`./tmp` 下的临时文件不影响 HEAD 校验，以及非 Git 工作区审查。 |
 | `test/router-prompt.test.js` | 路由提醒的内容（每个方面一次决定、每个输入至少一次、多个独立任务同一轮各一次派发且并行执行、任务状态与分支状态查询分开、删除分支是独立工具、不改项目文件的任务走 report、报告和状态通知算背景、整体提示词原样保留用户请求并补充无上下文 worker 所需的信息且不曲解不增加）、每轮时间标记在同一轮内稳定且跨轮变化（同一毫秒内的两轮也不相同），以及由 `router.js` 以必需运行时上下文注册。 |

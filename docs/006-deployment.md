@@ -289,6 +289,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | `The review changed during delivery` | 准备期间 Review 被替换或 HEAD 移动；重新审查当前 HEAD |
 | `GitHub authentication is required to publish: ...` | 运行 `gh auth login` 后重试；本地合并不需要 `gh` |
 | `Report-only tasks inspect the checkout and external sources read-only, may write only under ./tmp, and end with report_task.` | report 任务在 `./tmp` 之外写文件、提交或创建 Worktree 等；只用只读检查、`./tmp` 下的临时文件、联网检索、知识库和只读命令，并以 `report_task` 结束 |
+| `Report-only tasks must not rewrite HEAD or switch to unrelated history` | 检查期间 checkout 的 HEAD 被改写（amend、rebase、reset）或切到不含记录基础 commit 的历史；恢复原来的历史后重试，或重新派发报告任务。另一任务正常推进 base branch 不会触发这条拒绝 |
 | `Report-only tasks must leave the project checkout unchanged` | checkout 里有 `./tmp` 未跟踪临时文件以外的改动；还原这些改动后再调用 `report_task` |
 | `Report-only task ended without report_task` | 回合结束前必须调用 `report_task`；重新派发报告任务 |
 | `Only the active worker for this task can message its router` | `message_router` 是 Worker 工具，Router 不能调用 |
