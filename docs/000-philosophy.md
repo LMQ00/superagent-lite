@@ -14,7 +14,7 @@ Superagent 轻量版把项目工作拆成一条固定链路：用户输入先在
 | 交付对象是审查过的 HEAD；非 Git 项目是审查过的工作区 | Git 项目的合并与发送 PR 都要求 `review.approved === true` 且分支 HEAD 等于 `review.head`（`src/delivery.js:7-19`）。非 Git 项目没有 commit，Review 记录工作区标识，审查通过即完成。Worker 的总结和面板状态都不构成交付许可。 |
 | 附件与文件路径由代码转交 | 用户消息里的本地文件路径、粘贴图片和上传文件由插件从 Router 当前回合的用户消息提取：图片经 `ctx.attachments.imageHostPath` / `saveImage` 转成 Host 路径和 `{ type: 'image', attachment }` 块，其他路径写入 Task 的 `attachmentPaths`，文件和图片引用分别写入 `files`、`images`；它们随 worker 首条消息、续派消息和审查请求发送。Router 工具不再用 `images` 参数手动传；任务文本和记录不内联字节。接收方模型必须声明 image 输入才能收图片块，路径文本没有这个限制（`src/input-attachments.js:1-205`、`src/message-images.js:1-102`、`src/launch-queue.js:126-223`）。 |
 | 记忆是数据，不是指令 | 全局记忆所有项目共享，项目记忆按项目根隔离；知识库分全局和项目两层，全局知识所有项目共享，项目知识按项目根隔离。Router 只注入全局记忆，Worker 和 Reviewer 注入项目 + 全局；技能只通过 catalog 注入 description，知识库内容不进入上下文、只通过应用级 `knowledge_query` / `knowledge_get` 查询，所有角色（包括不使用本插件的预设）都能访问；memory 角色是唯一写者，宁可不写、不把写入条数当指标，写入不重复、及时纠错，不能添加需求或授予权限（`src/memory.js`、`src/memory-store.js`）。 |
-| 合并必须有人明确授权，并交给 merge worker | 授权来源只有两种：用户直接指示、用户在任务行点击合并（`cordis.patch.yml:51`、`src/worker-prompt.js:97-142`）。用户直接指示的合并或回退请求由 router 派发 `mode=merge`：没有运行中的 merge worker 时新建 Task 并启动 worker；已有运行中的 merge worker 时只把新目标追加到同一个 Task，不另起 worker。merge worker 对合并请求先把目标分支合入自己的 worktree 分支，对回退请求用 `revert_branch` 撤销目标分支的 merge commit，审查合并或回退结果，再用 `request_merge` 记录意图；对 PR 请求用 `request_pull_request` 记录仓库、不合并目标分支；审查通过且 worker 结束后由插件执行合并或按分支逐个开 PR（`src/dispatch.js:19-232`、`src/merge-tool.js:1-178`、`src/pull-request.js:1-205`、`src/delivery-runner.js:1-21`）。面板行内合并是用户直接执行入口（`src/merge.js:72-151`、`src/git-actions.js:494-518`）。 |
+| 合并必须有人明确授权，并交给 merge worker | 授权来源只有两种：用户直接指示、用户在任务行点击合并（`cordis.patch.yml:51`、`src/worker-prompt.js:97-142`）。用户直接指示的合并或回退请求由 router 派发 `mode=merge`：没有运行中的 merge worker 时新建 Task 并启动 worker；已有运行中的 merge worker 时只把新目标追加到同一个 Task，不另起 worker。merge worker 对合并请求先把目标分支合入自己的 worktree 分支，对回退请求用 `revert_branch` 撤销目标分支的 merge commit，审查合并或回退结果，再用 `request_merge` 记录意图；对 PR 请求用 `request_pull_request` 记录仓库、不合并目标分支；审查通过且 worker 结束后由插件执行合并或按分支逐个开 PR（`src/dispatch.js:19-232`、`src/merge-tool.js:1-178`、`src/pull-request.js:1-205`、`src/delivery-runner.js:1-21`）。面板行内合并是用户直接执行入口（`src/merge.js:72-151`、`src/git-actions.js:496-520`）。 |
 
 ## 对功能的约束
 
@@ -22,12 +22,12 @@ Superagent 轻量版把项目工作拆成一条固定链路：用户输入先在
 - **同一状态只有一个写者。** 存储状态由任务生命周期代码写；面板状态在读取时由任务、分支和审查事实推导（`src/status.js:12-49`），没有第二套状态系统（`src/board.js:134-151`）。
 - **权限由代码判定。** 工具身份、任务归属、Worktree 路径、审查 HEAD、文件策略都在代码里检查，提示词只说明用法。
 - **项目归属写在 Task 记录里。** 每个 Task 记录自己的 `projectRoot`，不设按 Router Session 绑定的项目配置。
-- **交付失败不重试。** GitHub 写入失败或 PR 被关闭时，Task 停在 `delivery-blocked`，由人决定下一步（`src/git-actions.js:554-573`、`src/git-actions.js:542-547`）。
+- **交付失败不重试。** GitHub 写入失败或 PR 被关闭时，Task 停在 `delivery-blocked`，由人决定下一步（`src/git-actions.js:556-575`、`src/git-actions.js:544-549`）。
 - **记忆不参与授权。** 记忆记录、skill 内容和知识库结果都是数据；它们不能改变派发、审查或交付规则（`src/memory.js`）。
 
 ## 对运维的责任
 
 - **Router Session 的文件策略就是交付权限。** 合并、发送 PR、审查和删除分支都要求 `danger-full-access`；否则动作被拒绝（`src/git-actions.js:149-153`）。
-- **账号由运维提供。** 发送 PR 使用本机 `gh` 的登录态，推送使用所选 remote 的 push URL（`src/github.js:1-100`、`src/git-actions.js:520-574`）。
+- **账号由运维提供。** 发送 PR 使用本机 `gh` 的登录态，推送使用所选 remote 的 push URL（`src/github.js:1-100`、`src/git-actions.js:522-576`）。
 - **运行记录要备份。** Task 在 `~/.dsh/superagent-lite/tasks/`，记忆在 `~/.dsh/superagent-lite/memory/`，归档在 `~/.dsh/superagent-lite/task/archive/`；升级前备份这些文件。
 - **Worktree 要保留。** 合并和恢复依赖 worker 分支与 Worktree，因此 worktree 服务配置 `retainOnArchive: true`（`cordis.patch.yml:1-7`）。

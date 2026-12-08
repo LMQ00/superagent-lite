@@ -125,8 +125,8 @@ Router Session 运行 `superagent-lite` 预设。派发守卫只对该预设生�
 - 凡是能直接用结果验证的需求，Reviewer 都要实际运行验证：编译并复现报告的 bug、执行命令或 API、渲染页面或 UI 并查看截图；不能只凭读代码通过，运行生成的文件放进 `./tmp` 或在提交裁决前清理（`src/review.js:82-114`）。
 - Reviewer 用 `submit_review` 记录裁决：内容「通过」是通过，其他内容记为审查意见。只有已认领的 Reviewer 能调用它，且一个审查只能提交一次（`src/review.js:19-41`）。Reviewer 可以用 `knowledge_query` 和 `knowledge_get` 查询全局和当前项目知识，但不能写入。
 - 工具拿到裁决后，还要确认 Reviewer 实际读过改动（Git 项目为 diff 或改动文件，非 Git 项目为项目文件）、Git 项目 Worker HEAD 没有移动，才写入 `review.head`、`review.reviewerSessionId` 和 `review.approved`；非 Git 项目写入工作区标识 `workspace`（`src/review.js:189-204`、`src/review.js:221`）。
-- 面板的 `review` 动作对 `unreviewed` 的 Git Task 运行同一审查，要求 Worker Session 仍活着；通过写 `awaiting-merge`，有意见写 `review-required`。非 Git Task 没有分支，面板不提供该动作（`src/git-actions.js:470-492`）。
-- 通过的审查属于它的 commit。同一 Project 的另一个 Task 当前 HEAD 就是该 commit 时，面板读取只在显示层采纳这条审查（landing 内存范围同步更新），不写任务记录；合并或发送 PR 动作会先把它落盘再交付（`src/git-actions.js:304-324`、`src/git-actions.js:355-368`）。
+- 面板的 `review` 动作对 `unreviewed` 的 Git Task 运行同一审查，要求 Worker Session 仍活着；通过写 `awaiting-merge`，有意见写 `review-required`。非 Git Task 没有分支，面板不提供该动作（`src/git-actions.js:472-494`）。
+- 通过的审查属于它的 commit。同一 Project 的另一个 Task 当前 HEAD 就是该 commit 时，面板读取只在显示层采纳这条审查（landing 内存范围同步更新），不写任务记录；合并或发送 PR 动作会先把它落盘再交付（`src/git-actions.js:304-324`、`src/git-actions.js:357-370`）。
 - 审查没有通过不直接改 Task 状态；Worker 修完再提交（非 Git 项目则继续改文件）、再次请求审查。Worker 结束时仍未通过，Task 才落到 `review-required`；非 Git 项目审查通过后结束时落到 `completed`（`index.js:404-424`）。
 
 ## 记忆规则
@@ -183,10 +183,10 @@ Reviewer 可以查看任意文件、运行命令和测试；只有两条限制�
 | 状态 | Task 已结束 Worker 工作（`awaiting-merge` 或 `awaiting-ci`）（`src/delivery.js:7-13`） |
 | 审查 | `review.approved === true`，且 worker 分支当前 HEAD 等于 `review.head`（`src/delivery.js:7-13`） |
 | 文件策略 | 动作执行时解析出的 Session 文件策略必须是 `danger-full-access`（`src/git-actions.js:149-153`） |
-| 任务模式 | report 任务没有 Git 操作（`src/git-actions.js:658`） |
+| 任务模式 | report 任务没有 Git 操作（`src/git-actions.js:660`） |
 | Task 记录 | 面板 Git 动作端点只接受 16 位任务 ID 和 `merge`、`publish`、`review`、`delete-branch`；分支 / worktree 标签页另有 `GET`/`DELETE /superagent-lite/branches`（`kind=worktree|worktree-and-branch|branch`）；停止任务走 `/superagent-lite/tasks` 的 `POST`（`action=stop`），任务删除走同一路径的 `DELETE`（`src/board.js:23-120`、`src/board.js:182-240`、`src/branches-panel.js`） |
 
-合并与发送 PR 共用 `deliverableHead`：状态、Worktree、审查和 HEAD 按同一套判定；执行前再用 `assertStillDeliverable` 复核状态与 Review。发送 PR 只额外要求 `gh auth status --hostname github.com` 成功，且所选 remote 指向 GitHub 仓库；写权限由 push 本身验证（`src/delivery.js:7-19`、`src/git-actions.js:520-532`）。
+合并与发送 PR 共用 `deliverableHead`：状态、Worktree、审查和 HEAD 按同一套判定；执行前再用 `assertStillDeliverable` 复核状态与 Review。发送 PR 只额外要求 `gh auth status --hostname github.com` 成功，且所选 remote 指向 GitHub 仓库；写权限由 push 本身验证（`src/delivery.js:7-19`、`src/git-actions.js:522-534`）。
 
 ### 本地合并
 
@@ -217,28 +217,28 @@ merge worker 不执行最终落地，只记录要做什么；审查通过且 wor
 面板的发送 PR 与本地合并共用同一套前置校验（`src/delivery.js:7-19`）；merge worker 的 PR 投递走上面的按分支逐个校验路径：
 
 - Task 已结束 Worker 工作（`awaiting-merge` 或 `awaiting-ci`）、有 worker 分支和 Worktree、`review.approved === true`、当前 HEAD 等于 `review.head`、文件策略为 full access。
-- 唯一额外条件是 GitHub：`gh auth status --hostname github.com` 必须成功，所选 remote 的 fetch 与 push URL 必须指向同一 GitHub 仓库；写权限由 push 本身验证（`src/git-actions.js:520-532`）。
+- 唯一额外条件是 GitHub：`gh auth status --hostname github.com` 必须成功，所选 remote 的 fetch 与 push URL 必须指向同一 GitHub 仓库；写权限由 push 本身验证（`src/git-actions.js:522-534`）。
 - 面板先读取 remote 列表，用户选择一个 GitHub remote；没登录 `gh` 时弹窗不能提交（`src/git-actions.js:261-281`、`src/git-actions.js:294-302`、`client.js:1180-1211`）。
-- 已有精确匹配且打开的 PR 时复用；已有精确匹配且已合并的 PR 时记为 `merged`；已关闭时拒绝（`src/git-actions.js:532-547`）。
-- 准备阶段用 `assertStillDeliverable` 复核状态与 Review 后把 Task 标为 `publishing`，把 reviewed HEAD 推送到所选 remote 的 push URL 和 `refs/heads/<worker branch>`，再创建 base 为 `task.baseBranch` 的 PR（`src/git-actions.js:549-553`、`src/github.js:64-99`）。
-- PR 打开后 Task 标为 `awaiting-ci`；发送命令失败时标为 `delivery-blocked`。GitHub 写入不自动重试（`src/git-actions.js:554-573`）。
+- 已有精确匹配且打开的 PR 时复用；已有精确匹配且已合并的 PR 时记为 `merged`；已关闭时拒绝（`src/git-actions.js:534-549`）。
+- 准备阶段用 `assertStillDeliverable` 复核状态与 Review 后把 Task 标为 `publishing`，把 reviewed HEAD 推送到所选 remote 的 push URL 和 `refs/heads/<worker branch>`，再创建 base 为 `task.baseBranch` 的 PR（`src/git-actions.js:551-555`、`src/github.js:64-99`）。
+- PR 打开后 Task 标为 `awaiting-ci`；发送命令失败时标为 `delivery-blocked`。GitHub 写入不自动重试（`src/git-actions.js:556-575`）。
 
 必需检查和分支保护由 GitHub 执行；插件不预先查询检查状态，只读取 PR 状态并展示检查汇总（不写回任务记录）（`src/git-actions.js:22-38`、`src/git-actions.js:203-238`）。
 
 ### 审查、删除分支、停止任务与删除任务
 
-- 面板的 `review` 动作对未合并、HEAD 未审查且有提交的 Task 运行一次独立审查；Worker Session 必须还活着。通过写 `awaiting-merge`，有意见写 `review-required`（`src/git-actions.js:470-492`）。
-- 面板的 `delete-branch` 和 router 的 `remove_worker_branches` 适用于仍有 worker 分支的 Task，不要求已合并。`remove_worker_branches` 不建 Task，但复用同一组 `src/merge.js` 删除函数和安全检查。运行中（`queued`、`starting`、`running`、`resuming`、`publishing`、`merging`）的 Task 拒绝；Worktree 已登记且干净时先 `git worktree remove`（`./tmp` 下的未跟踪临时文件不算脏，移除前用 `git clean -fd -- tmp` 清掉），有未提交改动或移除失败时拒绝并返回错误；随后 `git branch -D`，仍被其他 Worktree 检出的分支由 git 拒绝并报告持有者，记录 `branchDeletedAt` 并清空 `worktree`（`src/merge.js:163-212`、`src/remove-tool.js:27-94`）。删除后非失败的 Task 面板显示为已完成，失败 Task 保持失败；Host 响应带回最新行视图，供面板就地更新（`src/git-actions.js:343-349`、`src/git-actions.js:576-595`）。
-- 面板的「分支 / worktree」标签页只从任务记录所属的 Git 项目读取 `<项目根>/.agents/worktrees/` 下的 Worktree 和本地 `sl-*` 分支；用户自己的分支、其他 Worktree 和 master 不进入清单，也无法通过该端点删除。`GET /superagent-lite/branches` 返回对象清单；`DELETE` 用 `kind=worktree`（带绝对 `path`）只移除 Worktree 并保留分支，用 `kind=worktree-and-branch`（同样带绝对 `path`）在同一个按项目根串行的上下文里先移除干净 Worktree、再执行 `git branch -D`（仍被其他 Worktree 检出的分支由 git 拒绝并报告持有者），并记录 `branchDeletedAt`、清空 `worktree`（没有任务记录的孤儿对象同样可删），用 `kind=branch` 删除没有 Worktree 检出的 `sl-*` 分支并记录 `branchDeletedAt`、清空 `worktree`。Worktree 已删但分支删除失败时返回明确错误并说明残留的分支；运行中的 Task、脏 Worktree（`./tmp` 下未跟踪临时文件除外）、仍被 Worktree 检出的分支和未知对象都会被拒绝（400/409），三类动作都只允许 owner（`src/branches-panel.js:15-72`、`src/git-actions.js:669-796`、`src/merge.js:217-288`）。
+- 面板的 `review` 动作对未合并、HEAD 未审查且有提交的 Task 运行一次独立审查；Worker Session 必须还活着。通过写 `awaiting-merge`，有意见写 `review-required`（`src/git-actions.js:472-494`）。
+- 面板的 `delete-branch` 和 router 的 `remove_worker_branches` 适用于仍有 worker 分支的 Task，不要求已合并。`remove_worker_branches` 不建 Task，但复用同一组 `src/merge.js` 删除函数和安全检查。运行中（`queued`、`starting`、`running`、`resuming`、`publishing`、`merging`）的 Task 拒绝；Worktree 已登记且干净时先 `git worktree remove`（`./tmp` 下的未跟踪临时文件不算脏，移除前用 `git clean -fd -- tmp` 清掉），有未提交改动或移除失败时拒绝并返回错误；随后 `git branch -D`，仍被其他 Worktree 检出的分支由 git 拒绝并报告持有者，记录 `branchDeletedAt` 并清空 `worktree`（`src/merge.js:163-212`、`src/remove-tool.js:27-94`）。删除后非失败的 Task 面板显示为已完成，失败 Task 保持失败；Host 响应带回最新行视图，供面板就地更新（`src/git-actions.js:345-351`、`src/git-actions.js:578-597`）。
+- 面板的「分支 / worktree」标签页只从任务记录所属的 Git 项目读取 `<项目根>/.agents/worktrees/` 下的 Worktree 和本地 `sl-*` 分支；用户自己的分支、其他 Worktree 和 master 不进入清单，也无法通过该端点删除。`GET /superagent-lite/branches` 返回对象清单；`DELETE` 用 `kind=worktree`（带绝对 `path`）只移除 Worktree 并保留分支，用 `kind=worktree-and-branch`（同样带绝对 `path`）在同一个按项目根串行的上下文里先移除干净 Worktree、再执行 `git branch -D`（仍被其他 Worktree 检出的分支由 git 拒绝并报告持有者），并记录 `branchDeletedAt`、清空 `worktree`（没有任务记录的孤儿对象同样可删），用 `kind=branch` 删除没有 Worktree 检出的 `sl-*` 分支并记录 `branchDeletedAt`、清空 `worktree`。Worktree 已删但分支删除失败时返回明确错误并说明残留的分支；运行中的 Task、脏 Worktree（`./tmp` 下未跟踪临时文件除外）、仍被 Worktree 检出的分支和未知对象都会被拒绝（400/409），三类动作都只允许 owner（`src/branches-panel.js:15-72`、`src/git-actions.js:671-798`、`src/merge.js:217-288`）。
 - 面板的「停止」和 Router 的 `stop_worker` 出现在运行中或排队中的 Task；面板向 `/superagent-lite/tasks` 发送 `POST`，body 为 `{"taskId":"<id>","action":"stop"}`，Router 直接调用 `stop_worker`。两条入口走同一停止路径：面板只接受 owner 和 16 位任务 ID，`stop_worker` 只接受本 Router Session 和 16 位任务 ID；在 Task 锁内复核状态仍为 `queued`、`starting`、`running` 或 `resuming` 后写成 `cancelled`，调用 `ctx.subagents.interrupt` 中断当前 Worker 回合，并立即 `pumpWorkers` 让排队任务启动；已经 `cancelled` 时重复停止返回 200 或幂等结果，其他已结束状态返回 `409` 或报错。停止保留记录、Session 映射、分支和 Worktree，面板把该记录按失败显示（`src/board.js:23-69`、`src/task-store.js:125-145`、`src/worker-stop.js`、`src/worker-control.js:5-20`）。
 - 面板的「删除任务」向 `/superagent-lite/tasks` 发送 `DELETE`，只接受 owner 和 16 位任务 ID。运行中或排队中的 Task 先走同一停止路径，并等待 Worker 离开运行态（10 秒超时后返回 `409`、不删除）；`merging` 或 `publishing` 中的 Task 直接拒绝；其余 Task 删除记录和 worker 会话映射，分支和 Worktree 保留（`src/board.js:70-120`、`src/worker-control.js:22-42`、`src/task-store.js:106-122`）。
 
 - 任务标签页的「一键删除」对标签页里的全部任务（不受状态和项目筛选影响）逐条复用上面的 `DELETE` 路径；`merging`、`publishing` 中的 Task 也进入目标，由 Host 拒绝并保留。分支 / worktree 标签页的「一键删除」对当前所选项目里的全部对象逐条复用 `DELETE /superagent-lite/branches`：有 Worktree 的行用 `kind=worktree-and-branch`，没有 Worktree 的行用 `kind=branch`；运行中的行同样进入目标，由 Host 拒绝并保留。两个动作都先显示确认弹窗，成功行就地移除，失败行保留并显示聚合后的错误，不重新加载列表（`client.js:898-979`、`client.js:1014-1048`、`client.js:1745-1809`）。
-- 读取面板时只在显示层采纳同一 Project 的另一个 Task 为同一 commit 记录的通过审查，不把 reviewed HEAD 写回本 Task；下一次合并或发送 PR 动作会写回并设置 landing 范围（`src/git-actions.js:304-324`、`src/git-actions.js:355-368`、`src/git-actions.js:652-667`）。
+- 读取面板时只在显示层采纳同一 Project 的另一个 Task 为同一 commit 记录的通过审查，不把 reviewed HEAD 写回本 Task；下一次合并或发送 PR 动作会写回并设置 landing 范围（`src/git-actions.js:304-324`、`src/git-actions.js:357-370`、`src/git-actions.js:654-669`）。
 
 ### 并发与幂等
 
-- 面板的 merge、publish、review 和 delete-branch 按 Task ID 串行；同一 Task 的重复动作不会并行执行（`src/git-actions.js:124-131`、`src/git-actions.js:652-667`）。
+- 面板的 merge、publish、review 和 delete-branch 按 Task ID 串行；同一 Task 的重复动作不会并行执行（`src/git-actions.js:124-131`、`src/git-actions.js:654-669`）。
 - 删除 Task 与同一 Task 的状态写入在 `src/task-store.js` 中按记录串行，先停止、等待再删；第二次删除返回未找到。停止与启动队列也共用同一 Task 锁，停止写入 `cancelled` 后队列不会再把该 Task 改为 `starting`（`src/task-store.js:89-145`）。
 - 面板一次 Git 动作的 HTTP 超时为 15 分钟，请求体上限 4 KB（`src/board.js:216`、`src/board.js:235`）。
 
@@ -246,7 +246,7 @@ merge worker 不执行最终落地，只记录要做什么；审查通过且 wor
 
 Task 在创建和审查时固定自己的条件：保存的需求、父 Session、Project、基础 commit 和 reviewed HEAD。改提示词或规则不会重写运行中的 Task；之后的回合和新派发使用新文本（`src/dispatch.js:324-343`、`src/review.js:82-97`、`src/continue.js:202-306`）。
 
-Git 动作执行时会重新检查 Task 和 checkout；HEAD 移动、分支变化、目标脏或有新提交时停止动作，不使用过期审查（`src/git-actions.js:652-667`、`src/merge.js:74-97`）。
+Git 动作执行时会重新检查 Task 和 checkout；HEAD 移动、分支变化、目标脏或有新提交时停止动作，不使用过期审查（`src/git-actions.js:654-669`、`src/merge.js:74-97`）。
 
 ## 不完成时
 

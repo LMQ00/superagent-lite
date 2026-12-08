@@ -158,7 +158,7 @@ merge worker 的 `request_pull_request` 工具和 PR 投递。工具只接受用
 
 ### `src/git-actions.js`
 
-推导每个 Task 的六个面板状态，采纳同一 commit 由另一个 Task 记录的通过审查，读取本地分支、remote 和 `gh` 账号，并执行面板的 `merge`、`publish`、`review` 和 `delete-branch`。非 Git 任务没有分支，读取时不调用 git/gh，也没有这些交付动作；`delete-branch` 不要求分支已合并，运行中的 Task 禁用；删除后返回与重新读取一致的行视图，供面板就地更新。读取任务列表时每个 Worktree 只执行一条 `git status --porcelain=v2 --branch`（同时得到 HEAD、当前分支和脏状态，`./tmp` 下的未跟踪临时文件不算脏），每个项目用一条 `for-each-ref` 取得 base 分支 tip；它缓存 PR 事实 30 秒且已合并 Task 不再查询 GitHub，把精确 PR 状态只用于显示（读路径不写任务记录），用共用的 `deliverableHead` 检查状态、审查和 HEAD，再检查目标或 remote，按 Task 串行化动作；发送 PR 额外检查 `gh` 账号；状态推导和审查索引在 `src/status.js`（`src/git-actions.js:109-796`）。
+推导每个 Task 的六个面板状态，采纳同一 commit 由另一个 Task 记录的通过审查，读取本地分支、remote 和 `gh` 账号，并执行面板的 `merge`、`publish`、`review` 和 `delete-branch`。非 Git 任务没有分支，读取时不调用 git/gh，也没有这些交付动作；`delete-branch` 不要求分支已合并，运行中的 Task 禁用；删除后返回与重新读取一致的行视图，供面板就地更新。读取任务列表时每个 Worktree 只执行一条 `git status --porcelain=v2 --branch`（同时得到 HEAD、当前分支和脏状态，`./tmp` 下的未跟踪临时文件不算脏），每个项目用一条 `for-each-ref` 取得 base 分支 tip；它缓存 PR 事实 30 秒且已合并 Task 不再查询 GitHub，把精确 PR 状态只用于显示（读路径不写任务记录），用共用的 `deliverableHead` 检查状态、审查和 HEAD，再检查目标或 remote，按 Task 串行化动作；发送 PR 额外检查 `gh` 账号；状态推导和审查索引在 `src/status.js`（`src/git-actions.js:109-798`）。
 
 ### `src/github.js`
 
@@ -285,10 +285,10 @@ merge worker 的 `request_pull_request` 工具和 PR 投递。工具只接受用
 
 | 测试 | 覆盖什么 |
 | --- | --- |
-| `test/board.test.js` | owner 准入、公开字段投影、只读桌面运行时的 `host` 诊断与普通安装的隐藏、排队/停止/取消标记、推导面板状态、停止动作、先停止再删除、任务删除、动作校验和状态码。 |
+| `test/board.test.js` | owner 准入、公开字段投影、只读桌面运行时的 `host` 诊断与普通安装的隐藏、排队/停止/取消标记、推导面板状态（含 Git 视图不可用时被 follow-up 重新打开的 report 任务显示运行中）、停止动作、先停止再删除、任务删除、动作校验和状态码。 |
 | `test/client.test.js` | 槽位注册、中英渲染、六状态分组与筛选、只读桌面运行时提示与诊断路径、排队标记与名额释放后的就地更新、会话导航、停止运行中/排队中任务、合并/提交 PR/审查/删除分支/删除任务弹窗、任务批量删除与标签页一键删除、设置标签页（含模型、并发上限、存档档位、占用显示和一键清理反馈）、记忆标签页的搜索过滤/空状态/折叠展开/长文本截断、多 skill 展示/删除和错误，以及分支 / worktree 标签页的项目筛选、只读列表、删除 Worktree、一步删除 Worktree 和分支、删除分支的确认、就地更新、拒绝提示和当前项目对象的一键删除。 |
 | `test/continue.test.js` | 运行中、空闲、已结束和排队/启动中 Task 的 follow-up 路径、精简续派发结构、压缩回放、记录顺序、排队 follow-up 的记录与 Agent 已创建时的直接送达、已交付 report 任务的追加与恢复、report 续派消息文字，以及发送失败回滚。 |
-| `test/git-actions.test.js` | 推导状态、审查采纳、本地合并、任意分支删除与运行中/脏工作树/被占用工作树拒绝、remote 选择、面板审查、PR 状态推导（只显示、不写任务记录）、读取任务列表不写记录、合并/发送 PR 动作前落盘可交付状态，以及只列 `.agents/worktrees` 与 `sl-*` 对象、分别删除 Worktree / 分支和一步删除 Worktree 与分支（含孤儿对象与分支删除失败残留）。 |
+| `test/git-actions.test.js` | 推导状态（被 follow-up 重新打开的 report 任务保持运行中，过期未交付的 report 仍是仅回答）、审查采纳、本地合并、任意分支删除与运行中/脏工作树/被占用工作树拒绝、remote 选择、面板审查、PR 状态推导（只显示、不写任务记录）、读取任务列表不写记录、合并/发送 PR 动作前落盘可交付状态，以及只列 `.agents/worktrees` 与 `sl-*` 对象、分别删除 Worktree / 分支和一步删除 Worktree 与分支（含孤儿对象与分支删除失败残留）。 |
 | `test/github.test.js` | GitHub 仓库解析和 reviewed SHA 发送。 |
 | `test/helper-composition.test.js` | 已安装 DSH 服务下的 helper 边界和只读沙箱，以及应用级知识库读取工具对任意 agent scope 可见。 |
 | `test/helper-guard.test.js` | helper 认领、重载后按 agent 复用认领描述、记忆只读工具（含联网检索/网页读取与 `skill`）与 shell 限制、Reviewer 的 `./tmp` 写入放行与只读检索。 |

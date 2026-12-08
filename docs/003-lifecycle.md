@@ -4,7 +4,7 @@
 
 ## 阶段
 
-Task 记录只保存一个生命周期状态；面板不直接显示它，而是用存储状态、worker 分支、审查记录和 Pull request 事实推导出六个面板状态（`src/status.js:14-56`、`src/git-actions.js:327-443`）。推导回答的是「现在这个人能对这个 Task 做什么」。
+Task 记录只保存一个生命周期状态；面板不直接显示它，而是用存储状态、worker 分支、审查记录和 Pull request 事实推导出六个面板状态（`src/status.js:14-56`、`src/git-actions.js:327-445`）。推导回答的是「现在这个人能对这个 Task 做什么」。
 | 面板状态 | 成立条件（从上往下读） |
 | --- | --- |
 | `running` / 运行中 | 存储状态是 `queued`、`starting`、`running`、`resuming`、`publishing` 或 `merging` |
@@ -16,7 +16,7 @@ Task 记录只保存一个生命周期状态；面板不直接显示它，而是
 | `failed` / 失败 | 其他失败存储值（`failed`、`delivery-blocked`） |
 | `answer` / 仅回答 | Task 是 report 模式且存储为 `completed`，或记录了 `report`（`report_task` 已交付）；report 任务被 follow-up 重新打开（`running`/`resuming`/`starting`/`queued`）时显示运行中，不进入审查和合并判断，其余情况显示运行中或失败 |
 
-存储状态为 `review-required`、`delivery-blocked` 或 `failed`，而当前 HEAD 已有通过的审查时，面板把 Task 显示为 `awaiting-merge`；存储为 `review-required` 且 HEAD 已合并时显示为 `merged`。这些只是推导值，读路径不写记录；合并或发送 PR 动作开始前先用 `refreshDeliverable` 把可交付状态落盘，避免动作因存储状态过期而拒绝。worktree 已不在时用任务记录的 reviewed HEAD 核对基础分支（`src/git-actions.js:376-382`、`src/git-actions.js:652-667`）。
+存储状态为 `review-required`、`delivery-blocked` 或 `failed`，而当前 HEAD 已有通过的审查时，面板把 Task 显示为 `awaiting-merge`；存储为 `review-required` 且 HEAD 已合并时显示为 `merged`。这些只是推导值，读路径不写记录；合并或发送 PR 动作开始前先用 `refreshDeliverable` 把可交付状态落盘，避免动作因存储状态过期而拒绝。worktree 已不在时用任务记录的 reviewed HEAD 核对基础分支（`src/git-actions.js:378-384`、`src/git-actions.js:654-669`）。
 
 存储阶段表从上往下读，第一条成立的条件就是记录的生命周期阶段。精确匹配的合并 PR 可以覆盖存储的交付状态，`unconfirmed` 由面板在读取时计算。
 
@@ -39,7 +39,7 @@ Task 记录只保存一个生命周期状态；面板不直接显示它，而是
 | `queued` | 存储状态是 `queued`，等待插件 worker 名额或 Host 子代理名额；可停止，停止后是 `cancelled` | `running`，带「排队中」标签 |
 | `cancelled` | 存储状态是 `cancelled`，用户从面板停止；worker 已中断，名额已释放 | `failed`，带「已取消」标签 |
 
-存储阶段表以 worker 分支仍存在为默认前提。worker 分支已删除的 Task 不再按分支推导面板状态：非失败的 Task 显示为已完成，失败 Task 保持失败（显示值不写回存储状态）。worktree 已移除但任务记录仍保留分支名时，面板用记录的 reviewed HEAD 判断是否已合入基础分支，不会因为读不到工作树而停在「未合并」；report 任务同样不进入分支推导（`src/git-actions.js:343-349`）。
+存储阶段表以 worker 分支仍存在为默认前提。worker 分支已删除的 Task 不再按分支推导面板状态：非失败的 Task 显示为已完成，失败 Task 保持失败（显示值不写回存储状态）。worktree 已移除但任务记录仍保留分支名时，面板用记录的 reviewed HEAD 判断是否已合入基础分支，不会因为读不到工作树而停在「未合并」；report 任务同样不进入分支推导（`src/git-actions.js:345-351`）。
 
 面板字典还识别 `ready`、`merge-queued`、`merge-conflict`、`interrupted`、`cancelled` 的文案；当前停止路径写入 `cancelled` 终态并保留活动记录，供面板显示「已取消」标签。旧版本排队取消留下的 `cancelled` 墓碑仍可被 `worker_status` 查询，面板列表不显示（`client.js:44-45`、`src/status.js:8-10`、`src/task-store.js`、`src/worker-status.js`）。
 
@@ -74,7 +74,7 @@ Git 项目 Reviewer 收到保存的需求、follow-up 文本、项目 + 全局�
 
 Reviewer 用 `submit_review` 记录裁决：内容「通过」是通过，其他内容记为审查意见。工具确认裁决存在、Reviewer 实际读过改动、Worker HEAD 未移动后，才写入 `review.head`、`review.reviewerSessionId`、`review.approved`（`src/review.js:189-204`、`src/review.js:221`）。
 
-面板的 `review` 动作从活着的 Worker Session 对 `unreviewed` 的 HEAD 运行同一审查；通过后 Task 修正为 `awaiting-merge`，有意见则落到 `review-required`（`src/git-actions.js:470-492`）。
+面板的 `review` 动作从活着的 Worker Session 对 `unreviewed` 的 HEAD 运行同一审查；通过后 Task 修正为 `awaiting-merge`，有意见则落到 `review-required`（`src/git-actions.js:472-494`）。
 
 ### Memory 角色
 
@@ -140,17 +140,17 @@ change 和 merge 任务的 Worker 回合按以下顺序落定（`index.js:390-44
 
 `awaiting-merge` 是 Worker 工作的结束，不是 Task 的结束。merge worker 自己把 reviewed merge commit 合入 base branch 后，目标分支的提交就成为 base branch 的祖先；面板读取这些原任务时按「已包含在基础分支」收尾。Task 到 `merged` 的路径有三种：
 
-- 用户明确授权后由 merge worker（没有运行中的就新派发，已有则追加目标）把 reviewed merge commit 合入 base branch；回退请求的 reviewed 分支包含撤销目标分支 merge commit 的 revert 提交，合入后 base branch 得到回退结果（`src/merge-tool.js:19-78`、`src/landing.js:379-394`）；也可以由面板行内合并执行本地 `git merge --no-ff --log`，合并提交带上分支的功能性 commit 信息（`src/merge.js:72-151`、`src/git-actions.js:494-518`）。
-- 精确匹配的 PR 在 GitHub 上被合并，面板读取时只在显示层显示为 `merged`，不写回存储状态；发送 PR 动作遇到这种 PR 时仍会落盘为 `merged`（`src/git-actions.js:203-238`、`src/git-actions.js:538-547`）。
-- 面板读取时发现 worker HEAD 不是基础 commit，且已包含在基础分支中，只在显示层按已完成展示；worktree 已不在时改用记录的 reviewed HEAD 核对。存储状态属于 `review-required`、`awaiting-merge`、`awaiting-ci`、`merge-queued`、`publishing`、`merging`、`delivery-blocked` 时也不会因读取而回写 `merged`；`continue_worker` 会在恢复前核对已合入事实并拒绝，归档清理按推导出的已完成状态释放存档。没有自有提交的分支不算合并（`src/git-actions.js:369-382`、`src/continue.js:158-195`、`src/archive-cleanup.js:8-18`）。
+- 用户明确授权后由 merge worker（没有运行中的就新派发，已有则追加目标）把 reviewed merge commit 合入 base branch；回退请求的 reviewed 分支包含撤销目标分支 merge commit 的 revert 提交，合入后 base branch 得到回退结果（`src/merge-tool.js:19-78`、`src/landing.js:379-394`）；也可以由面板行内合并执行本地 `git merge --no-ff --log`，合并提交带上分支的功能性 commit 信息（`src/merge.js:72-151`、`src/git-actions.js:496-520`）。
+- 精确匹配的 PR 在 GitHub 上被合并，面板读取时只在显示层显示为 `merged`，不写回存储状态；发送 PR 动作遇到这种 PR 时仍会落盘为 `merged`（`src/git-actions.js:203-238`、`src/git-actions.js:540-549`）。
+- 面板读取时发现 worker HEAD 不是基础 commit，且已包含在基础分支中，只在显示层按已完成展示；worktree 已不在时改用记录的 reviewed HEAD 核对。存储状态属于 `review-required`、`awaiting-merge`、`awaiting-ci`、`merge-queued`、`publishing`、`merging`、`delivery-blocked` 时也不会因读取而回写 `merged`；`continue_worker` 会在恢复前核对已合入事实并拒绝，归档清理按推导出的已完成状态释放存档。没有自有提交的分支不算合并（`src/git-actions.js:371-384`、`src/continue.js:158-195`、`src/archive-cleanup.js:8-18`）。
 
-report 任务在 `report_task` 执行时到 `completed` 并冻结 worker；回合结束仍未调用 `report_task` 时到 `failed`，失败原因是 `Report-only task ended without report_task`（`src/report-tool.js:49-56`、`index.js:401`）。已交付的 report 任务被追加 follow-up 时会从 `completed` 重新打开：运行中的 worker 由 `continue_worker` 当场解冻，follow-up 进入下一个 step 时任务回到 `running`；已结束的 worker 先回到 `resuming`，再由同一 step 的开头改为 `running`，Worker 完成后再次调用 `report_task` 交付更新后的报告。面板读取带 `report` 记录的任务时只在显示层按「仅回答」收尾（存储状态不写回，过期的交付状态显示为 `completed`），不进入分支、审查或合并推导；仍在运行且没交付报告的 report 任务显示运行中，失败则保持失败。
+report 任务在 `report_task` 执行时到 `completed` 并冻结 worker；回合结束仍未调用 `report_task` 时到 `failed`，失败原因是 `Report-only task ended without report_task`（`src/report-tool.js:49-56`、`index.js:401`）。已交付的 report 任务被追加 follow-up 时会从 `completed` 重新打开：运行中的 worker 由 `continue_worker` 当场解冻，follow-up 进入下一个 step 时任务回到 `running`；已结束的 worker 先回到 `resuming`，再由同一 step 的开头改为 `running`，Worker 完成后再次调用 `report_task` 交付更新后的报告。面板读取带 `report` 记录的任务时，已结束的按「仅回答」收尾（存储状态不写回，过期的交付状态显示为 `completed`），被 follow-up 重新打开的 `running`/`resuming` 显示运行中；两种情况都不进入分支、审查或合并推导，仍在运行且没交付报告的 report 任务显示运行中，失败则保持失败（`src/git-actions.js:333-344`、`src/status.js:15-22`）。
 
 Router 可以用 `stop_worker` 停止运行中或排队中的 Task，安装 owner 也可以从面板停止或删除 Task。停止把 Task 写成 `cancelled` 并中断 worker，名额立即释放，记录保留；删除会先停止并等待 worker 离开运行态，再移除记录和 worker 会话映射，不回收 worker 分支或 Worktree；`merging` 或 `publishing` 中的 Task 不能删除。等待超过 10 秒时删除返回 `409`，记录保留。任务标签页的「一键删除」对标签页里的全部任务（不受筛选影响）逐条复用同一删除路径，`merging` 或 `publishing` 中的 Task 由 Host 拒绝并保留，成功行就地移除、失败行保留并显示错误（`src/board.js:23-120`、`src/worker-stop.js`、`src/worker-control.js:22-42`、`src/task-store.js:106-145`、`client.js:1014-1048`、`client.js:1411-1421`）。
 
-面板的「分支 / worktree」标签页对带 Worktree 的行提供一步删除：「删除 worktree 和分支」在同一个按项目根串行的上下文里先移除干净的工作树，再删除分支（仍被其他工作树检出的分支由 git 拒绝并报告持有者），并清空 `worktree`、记录 `branchDeletedAt`，任务标签页把非失败任务显示为已完成；没有任务记录的孤儿对象同样可删。也可以先「删除 worktree」只移除检出并保留分支，确认后对应行仍留在标签页里，之后用「删除分支」单独删分支。任务处于运行中时这些动作都禁用并拒绝，脏工作树（沿用既有措辞，绝不 `--force`；`./tmp` 下未跟踪临时文件不算脏，移除前清掉）、仍被任何工作树检出的分支以及不是本插件创建的对象也会被拒绝；工作树已删但分支删除失败时明确报错并说明残留的分支。标签页的「一键删除」对当前所选项目里的全部对象逐条复用这些删除路径（有 Worktree 的走一步删除，其余只删分支），运行中任务的行由 Host 拒绝并保留，成功行就地移除、失败行保留并显示错误（`src/branches-panel.js:15-72`、`src/git-actions.js:669-796`、`src/merge.js:217-288`、`client.js:898-979`、`client.js:1745-1809`）。
+面板的「分支 / worktree」标签页对带 Worktree 的行提供一步删除：「删除 worktree 和分支」在同一个按项目根串行的上下文里先移除干净的工作树，再删除分支（仍被其他工作树检出的分支由 git 拒绝并报告持有者），并清空 `worktree`、记录 `branchDeletedAt`，任务标签页把非失败任务显示为已完成；没有任务记录的孤儿对象同样可删。也可以先「删除 worktree」只移除检出并保留分支，确认后对应行仍留在标签页里，之后用「删除分支」单独删分支。任务处于运行中时这些动作都禁用并拒绝，脏工作树（沿用既有措辞，绝不 `--force`；`./tmp` 下未跟踪临时文件不算脏，移除前清掉）、仍被任何工作树检出的分支以及不是本插件创建的对象也会被拒绝；工作树已删但分支删除失败时明确报错并说明残留的分支。标签页的「一键删除」对当前所选项目里的全部对象逐条复用这些删除路径（有 Worktree 的走一步删除，其余只删分支），运行中任务的行由 Host 拒绝并保留，成功行就地移除、失败行保留并显示错误（`src/branches-panel.js:15-72`、`src/git-actions.js:671-798`、`src/merge.js:217-288`、`client.js:898-979`、`client.js:1745-1809`）。
 
-面板的「删除分支」不要求 Task 已合并。它只在一个 Task 仍有 worker 分支时出现；运行中的 Task 不能删除分支。删除先移除该 Task 登记且干净的工作树，再删除分支，记录 `branchDeletedAt` 并清空 `worktree`；工作树有未提交改动、移除失败或分支仍被其他工作树检出时拒绝（`./tmp` 下未跟踪临时文件不算脏，移除前清掉）。删除后非失败的 Task 显示为已完成，失败 Task 保持失败（`src/merge.js:163-212`、`src/git-actions.js:343-349`）。Router 的 `remove_worker_branches` 复用同一组删除函数和限制：Task ID 按记录找到分支，直接给分支名时只接受本插件创建的 `sl-*` 分支或 `.agents/worktrees/` 下的 Worktree（`src/remove-tool.js:27-94`）。
+面板的「删除分支」不要求 Task 已合并。它只在一个 Task 仍有 worker 分支时出现；运行中的 Task 不能删除分支。删除先移除该 Task 登记且干净的工作树，再删除分支，记录 `branchDeletedAt` 并清空 `worktree`；工作树有未提交改动、移除失败或分支仍被其他工作树检出时拒绝（`./tmp` 下未跟踪临时文件不算脏，移除前清掉）。删除后非失败的 Task 显示为已完成，失败 Task 保持失败（`src/merge.js:163-212`、`src/git-actions.js:345-351`）。Router 的 `remove_worker_branches` 复用同一组删除函数和限制：Task ID 按记录找到分支，直接给分支名时只接受本插件创建的 `sl-*` 分支或 `.agents/worktrees/` 下的 Worktree（`src/remove-tool.js:27-94`）。
 
 不需要 Worker 的输入不是 Task：`dispatch_worker` 收到 `mode=answer` 时直接返回未委派，不建 Worktree、不建 Task、不写 Task 记录，也不接受 `project`，回合直接回答；独立的 `remove_worker_branches` 同样不建 Task 或 Worker，但会删除指定的 worker 分支和干净 Worktree；查询、诊断、查证、编译、构建或命令执行等不改项目文件的方面作为一个新方面时走 `mode=report`，各自创建 report Task 并启动独立 worker（`src/dispatch.js:282-285`、`src/remove-tool.js:27-94`）。
 
@@ -176,7 +176,7 @@ Task 记录保存在 `~/.dsh/superagent-lite/`，Worktree 保存在项目的 `.a
 
 ### GitHub 交付失败
 
-发送 PR 失败时，Task 标为 `delivery-blocked`，错误写入 `failure`；已创建的 PR 保留链接。发送 PR 动作中精确匹配的 PR 被关闭时也落为 `delivery-blocked`，已合并时落为 `merged`（读取面板只显示这些事实，不写记录）。发送 PR 与合并共用同一套状态、审查和 HEAD 前置校验，唯一额外条件是 `gh` 登录和 GitHub remote（`src/delivery.js:7-19`、`src/git-actions.js:542-547`）。
+发送 PR 失败时，Task 标为 `delivery-blocked`，错误写入 `failure`；已创建的 PR 保留链接。发送 PR 动作中精确匹配的 PR 被关闭时也落为 `delivery-blocked`，已合并时落为 `merged`（读取面板只显示这些事实，不写记录）。发送 PR 与合并共用同一套状态、审查和 HEAD 前置校验，唯一额外条件是 `gh` 登录和 GitHub remote（`src/delivery.js:7-19`、`src/git-actions.js:544-549`）。
 
 GitHub 写入不自动重试。PR 尚未创建时的发送失败可以从 `delivery-blocked` 重试；一旦 `prUrl` 已存在，再次发送会复用同一 HEAD 的 PR（`src/github.js:70-89`）。
 

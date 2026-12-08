@@ -445,6 +445,29 @@ test('a delivered report is answer without entering the review or merge path', a
   assert.equal((await store.readTask(report.id)).status, 'review-required')
 })
 
+test('a report task reopened by a follow-up stays running in the panel view', async () => {
+  const facts = await setupRepo()
+  const report = { message: '结论与证据', at: '2026-11-24T00:00:00.000Z' }
+  const reopened = ['running', 'resuming', 'queued'].map((status, index) => recordFor(facts, {
+    id: `${'f'.repeat(15)}${index}`,
+    mode: 'report',
+    status,
+    report,
+    review: undefined,
+    worktree: undefined,
+  }))
+  const stale = recordFor(facts, {
+    id: 'e'.repeat(16), mode: 'report', status: 'review-required', report, review: undefined, worktree: undefined,
+  })
+  const records = [...reopened, stale]
+  const store = taskStore(records)
+  const views = await managerFor(store).list(records, signal)
+  for (const task of reopened) assert.equal(views.get(task.id).status, 'running', task.status)
+  assert.equal(views.get(stale.id).status, 'answer')
+  assert.equal(views.get(stale.id).failure, undefined)
+  assert.deepEqual(store.updates, [])
+})
+
 test('a closed pull request is failed and a merged pull request is completed', async () => {
   const facts = await setupRepo()
   const closed = recordFor(facts, { id: 'e'.repeat(16), prUrl, status: 'awaiting-ci' })

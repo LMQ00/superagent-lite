@@ -126,7 +126,6 @@ export async function apply(ctx) {
     if (!entry || !messages?.some(message => message?.source?.kind === 'agent-message')) return next()
     try {
       const current = await readTask(entry.taskId)
-      if (current?.status === 'cancelled') return next()
       if (current?.status === 'completed') {
         if (current.mode !== 'report') return next()
         await updateTask(entry.taskId, latest =>
@@ -134,6 +133,8 @@ export async function apply(ctx) {
       } else if (current?.status === 'starting' || current?.status === 'resuming') {
         await updateTask(entry.taskId, latest =>
           latest.status === current.status ? { status: 'running' } : {})
+      } else {
+        return next()
       }
       entry.state.frozen = false
     } catch (error) {

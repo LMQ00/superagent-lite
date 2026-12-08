@@ -147,17 +147,19 @@ test('board keeps the failure text and the six panel statuses from the reconcile
 
 test('board keeps listing tasks when the Git branch view is unavailable', async () => {
   const handler = createBoardHandler(
-    { admit: () => ({ peer: { principal: { kind: 'owner' } } }) }, {},
+    { admit: () => ({ peer: { principal: { kind: 'owner' } } }) }, { get: () => undefined },
     () => [
       { id: 'a', status: 'awaiting-merge' },
       { id: 'b', status: 'completed', mode: 'report' },
       { id: 'c', status: 'review-required', review: { head: 'a'.repeat(40), approved: true } },
       { id: 'd', status: 'review-required', mode: 'report', report: { message: '结论' } },
+      { id: 'e', status: 'running', mode: 'report', report: { message: '结论' } },
+      { id: 'f', status: 'resuming', mode: 'report', report: { message: '结论' } },
     ],
     { async list() { throw new Error('git unavailable') } },
   )
   const tasks = JSON.parse((await request(handler)).body).tasks
-  assert.deepEqual(tasks.map(row => row.status), ['unmerged', 'answer', 'unmerged', 'answer'])
+  assert.deepEqual(tasks.map(row => row.status), ['unmerged', 'answer', 'unmerged', 'answer', 'running', 'running'])
   assert.equal(tasks[0].git, undefined)
 })
 
