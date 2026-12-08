@@ -30,7 +30,7 @@ async function taskForWorker(taskId, workerId, mode = 'change', { worktree = tru
   return projectRoot
 }
 
-async function workerWiring(workerId, projectRoot, structured, { fail = false, beforeCreate, workingDirectory } = {}) {
+async function workerWiring(workerId, projectRoot, structured, { fail = false, beforeCreate, workingDirectory, onActivate } = {}) {
   const { apply } = await import('../index.js')
   const listeners = new Map()
   const activations = []
@@ -67,6 +67,7 @@ async function workerWiring(workerId, projectRoot, structured, { fail = false, b
     subagents: {
       async startActivation(spec) {
         activations.push(spec)
+        await onActivate?.()
         if (fail) throw new Error('extractor unavailable')
         return { childId: 'extractor', result: Promise.resolve({ stopReason: 'completed', structured }) }
       },
@@ -159,6 +160,10 @@ test('the final report triggers the memory role, saves memory and writes skills'
   }, { agent: wiring.agent, signal: new AbortController().signal })
   assert.doesNotMatch(repeated, /memory field/)
   assert.equal(wiring.activations.length, 1)
+  // A report without an approved review is not delivered: the record stays
+  // running until the worker ends.
+  const { readTask } = await import('../src/task-store.js')
+  assert.equal((await readTask('a'.repeat(16))).status, 'running')
 
   const { createMemoryStore } = await import('../src/memory.js')
   const store = createMemoryStore()
@@ -171,6 +176,27 @@ test('the final report triggers the memory role, saves memory and writes skills'
   assert.deepEqual(await store.readSkill('project', projectRoot), {
     description: 'Run the project tests.', content: 'Run npm test before reporting.', author: 'memory',
   })
+})
+
+test('a reviewed report moves the task to awaiting-merge before the memory step runs', async () => {
+  const workerId = 'worker-reviewed'
+  const id = 'ba'.repeat(8)
+  const projectRoot = await taskForWorker(id, workerId)
+  const { readTask, updateTask } = await import('../src/task-store.js')
+  await updateTask(id, { review: { head: 'a'.repeat(40), reviewerSessionId: 'reviewer', approved: true } })
+  let statusDuringMemory
+  const wiring = await workerWiring(workerId, projectRoot, memoryFields(), {
+    onActivate: async () => { statusDuringMemory = (await readTask(id)).status },
+  })
+  const result = await wiring.message().execute({
+    message: 'Done. Review approved; tests pass.',
+  }, { agent: wiring.agent, signal: new AbortController().signal })
+  assert.match(result, /Message delivered to the router/)
+  assert.equal(statusDuringMemory, 'awaiting-merge')
+  assert.equal(wiring.activations.length, 1)
+  const record = await readTask(id)
+  assert.equal(record.status, 'awaiting-merge')
+  assert.equal(record.finishedAt, undefined)
 })
 
 test('the memory request reads the worker branch written after agent creation', async () => {

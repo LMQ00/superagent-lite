@@ -57,7 +57,7 @@ Host 的消息内容支持图片块 `{ type: 'image', attachment }` 和文件块
 | --- | --- | --- | --- |
 | router → worker 首次派发、续派发或追加合并 | 无 `images` 参数；用户输入附件由代码自动提取 | 附件引用写入 Task 的 `attachmentPaths`、`files`、`images`，随首条消息、续派发消息和追加合并消息发送（`src/input-attachments.js:108-205`、`src/dispatch.js:320-325`、`src/continue.js:392-403`、`src/launch-queue.js:158-172`） | worker 模型声明图片输入；路径文本不需要 |
 
-| worker → router 报告 | `message_router.images` | 追加到报告文本之后（`src/message-router.js:23-24`） | router 模型声明图片输入 |
+| worker → router 报告 | `message_router.images` | 追加到报告文本之后（`src/message-router.js:26-27`） | router 模型声明图片输入 |
 | worker → router report 结论 | `report_task.images` | 追加到报告文本之后（`src/report-tool.js:47-48`） | router 模型声明图片输入 |
 | worker → review | `review_worker_commit.images` | 追加到审查提示词文本之后（`src/review.js:207-226`） | reviewer 模型声明图片输入 |
 
@@ -110,7 +110,7 @@ Router persona 固定可见回复（`cordis.patch.yml:43-50`）：
 3. 工具机制写在工具描述里，不在 persona 里重复。
 4. 把用户请求原样交给 worker，并补充一个没有上下文的 worker 理解它所需的必要信息（请求指代什么、本任务属于输入中的哪个方面、已经确定的决策），合成一段整体提示词；不改正、不概括、不改写原文，也不加用户没提到的功能、计划或验收标准。
 5. `COMPLETED` 只用于已审查且相关检查通过的实现，且不能在有依赖任务运行时报告。
-6. 代码是执行者：派发守卫要求决定，Worktree 工具限制 Git 项目的编辑位置（非 Git 项目直接使用项目根），审查工具检查 commit 或工作区内容（`src/turn-guard.js:89-119`、`index.js:240-260`、`src/review.js:118-205`）。
+6. 代码是执行者：派发守卫要求决定，Worktree 工具限制 Git 项目的编辑位置（非 Git 项目直接使用项目根），审查工具检查 commit 或工作区内容（`src/turn-guard.js:89-119`、`index.js:249-269`、`src/review.js:118-205`）。
 
 ## 装配顺序
 
@@ -130,7 +130,7 @@ Host 拼装系统提示，再在模型调用前附上运行时上下文。插件
 
 从强到弱：
 
-1. **代码门槛。** 参数校验、工具守卫、冻结点、只读 helper、状态检查和 Git 预检决定能发生什么，无论文字怎么写（`src/validation.js:1-20`、`index.js:240-260`、`src/helper-guard.js:87-135`、`src/git-actions.js:149-166`）。
+1. **代码门槛。** 参数校验、工具守卫、冻结点、只读 helper、状态检查和 Git 预检决定能发生什么，无论文字怎么写（`src/validation.js:1-20`、`index.js:249-269`、`src/helper-guard.js:87-135`、`src/git-actions.js:149-166`）。
 
 2. **Host 权限。** 挂载的工具集、沙箱策略、批准策略和子代理深度约束每个 Session。
 3. **预设 persona。** Router 的决定与回复规则，Worker 的身份。

@@ -382,7 +382,6 @@ export function createGitManager(ctx, dependencies = {}) {
       ...(healed ? { failure: undefined } : {}),
     }
     const worker = ctx.agents?.get?.(task.workerSessionId)
-    const workerRunning = worker?.status === 'running'
     const githubRemotes = project.remotes.filter(remote => remote.repository)
     const canMerge = reviewed && !merged && !closed && hasCommits &&
       project.checkout?.clean === true && typeof project.checkout?.branch === 'string'
@@ -404,11 +403,11 @@ export function createGitManager(ctx, dependencies = {}) {
       : !hasCommits ? 'This worker branch has no commits'
         : reviewed ? 'This commit is already reviewed'
           : !worker ? 'The worker Session is not running; open it to review the commit there' : undefined
-    const running = RUNNING_STATUSES.includes(settled.status) || workerRunning
+    const running = RUNNING_STATUSES.includes(settled.status)
     const canDelete = !running && !task.branchDeletedAt
     const deleteReason = running ? 'The task is still running; wait for it to finish before deleting the branch' : undefined
     return {
-      status: panelStatus(settled, { merged, reviewed, hasCommits, closed, branch: true, workerRunning }),
+      status: panelStatus(settled, { merged, reviewed, hasCommits, closed, branch: true }),
       failure: settled.failure,
       git: {
         branch,
@@ -694,8 +693,7 @@ export function createGitManager(ctx, dependencies = {}) {
       for (const branch of [...names].sort((left, right) => left.localeCompare(right))) {
         const worktree = worktrees.find(entry => entry.branch === branch)
         const record = scoped.find(candidate => candidate.worktree?.branch === branch)
-        const workerRunning = record !== undefined && ctx.agents?.get?.(record.workerSessionId)?.status === 'running'
-        const running = record !== undefined && (RUNNING_STATUSES.includes(record.status) || workerRunning)
+        const running = record !== undefined && RUNNING_STATUSES.includes(record.status)
         const task = record ? {
           id: record.id,
           title: typeof record.title === 'string' && record.title ? record.title : record.id,
@@ -704,7 +702,7 @@ export function createGitManager(ctx, dependencies = {}) {
             mode: record.mode,
             report: record.report,
             git: record.git === false ? false : undefined,
-          }, { reviewed: record.review?.approved === true, workerRunning }),
+          }, { reviewed: record.review?.approved === true }),
           running,
         } : undefined
         rows.push({

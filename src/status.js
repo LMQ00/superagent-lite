@@ -20,10 +20,6 @@ export function panelStatus(task, facts = {}) {
     if (FAILED.has(status)) return 'failed'
     return 'running'
   }
-  // A Worker Session that is still running owns the row: review and the memory
-  // step happen before the worker reports, so a delivery state recorded
-  // meanwhile is not delivered yet.
-  if (facts.workerRunning === true && status !== 'merged' && !FAILED.has(status)) return 'running'
   if (task.git === false) {
     // Without git there is no branch to merge or publish, so an approved
     // workspace review is the delivered state instead of "unmerged".

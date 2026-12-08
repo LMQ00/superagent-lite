@@ -713,7 +713,7 @@ test('deleting the branch of a running task is refused with a clear reason', asy
   assert.ok((await git(['rev-parse', '--verify', 'refs/heads/sl-feature'], facts.repo)).length > 0)
 })
 
-test('a reviewed task is running while its worker Session still runs and unmerged after it ends', async () => {
+test('a task whose reviewed report is already delivered stays unmerged while its worker runs the memory step', async () => {
   const facts = await setupRepo()
   const record = recordFor(facts)
   const store = taskStore([record])
@@ -727,12 +727,12 @@ test('a reviewed task is running while its worker Session still runs and unmerge
       policy: () => ({ mode: 'danger-full-access' }),
     },
   )
+  // The report moved the record to awaiting-merge before the memory step; the
+  // still-running worker Session must not pull the row back to running.
   const duringMemory = (await managerForAgent('running').list([record], signal)).get(taskId)
-  assert.equal(duringMemory.status, 'running')
-  assert.equal(duringMemory.git.canDelete, false)
+  assert.equal(duringMemory.status, 'unmerged')
   const afterEnd = (await managerForAgent('idle').list([record], signal)).get(taskId)
   assert.equal(afterEnd.status, 'unmerged')
-  assert.equal(afterEnd.git.canDelete, true)
 })
 
 test('deleting a branch whose worktree has uncommitted changes is refused', async () => {

@@ -161,7 +161,7 @@ test('board keeps listing tasks when the Git branch view is unavailable', async 
   assert.equal(tasks[0].git, undefined)
 })
 
-test('board keeps a reviewed task running while its worker Session still runs', async () => {
+test('board shows a reported reviewed task as unmerged while its worker runs the memory step', async () => {
   const handler = createBoardHandler(
     { admit: () => ({ peer: { principal: { kind: 'owner' } } }) },
     { get: id => id === 'w1' ? { status: 'running' } : undefined },
@@ -169,7 +169,7 @@ test('board keeps a reviewed task running while its worker Session still runs', 
     undefined,
   )
   const tasks = JSON.parse((await request(handler)).body).tasks
-  assert.equal(tasks[0].status, 'running')
+  assert.equal(tasks[0].status, 'unmerged')
 })
 
 test('board deletes a settled task for the owner and removes its session link', async () => {
