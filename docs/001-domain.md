@@ -48,7 +48,7 @@ flowchart LR
 | 概念 | 定义 | 守住的规则 |
 | --- | --- | --- |
 | 用户输入（Input） | 一条开启或继续回合的用户消息。 | 只有 `source.kind === 'user'` 的消息算输入；提醒使用 `superagent-lite-reminder` 来源，Worker 状态通知使用 `superagent-lite-worker-status` 来源，都不算新输入；AGENTS.md 是仓库约定，不是任务；Worker 报告和环境事件是背景（`src/turn-guard.js:56-79`、`src/worker-status.js`、`cordis.patch.yml:25-26`）。 |
-| Router Session | 运行 `superagent-lite` 预设的 DSH Session。 | 每个输入先拆成几个方面的需求，再逐方面做决定：新方面各自派 worker（同一轮可以并行派发多个独立任务），和正在工作的 worker 重合或属于补充的方面用 `continue_worker` 续派，停止已有 worker 用 `stop_worker`，只询问 worker 或任务状态时用 `worker_status` 查询本会话派发的任务（包括派到其他项目的任务），只询问项目 worker 分支/worktree 时用 `branch_status`，用户明确要求删除时调用 `remove_worker_branches`；不编辑项目文件；用户明确授权合并或回退时派发 merge worker（已有运行中的就追加给它），而不是自己合并或续派原任务（`router.js`、`cordis.patch.yml:21-51`、`src/worker-status.js`、`src/branch-status.js`）。 |
+| Router Session | 运行 `superagent-lite` 预设的 DSH Session。 | 每个输入先拆成几个方面的需求，再逐方面做决定：新方面各自派 worker（同一轮可以并行派发多个独立任务），和正在工作的 worker 重合或属于补充的方面用 `continue_worker` 续派，停止已有 worker 用 `stop_worker`，只询问 worker 或任务状态时用 `worker_status` 查询本会话派发的任务（包括派到其他项目的任务），只询问项目 worker 分支/worktree 时用 `branch_status`，用户明确要求删除时调用 `remove_worker_branches`；不编辑项目文件；用户明确授权合并或回退时派发 merge worker（已有运行中的就追加给它），而不是自己合并或续派原任务；交给 worker 的整体提示词原样保留用户请求，并补充无上下文 worker 理解它所需的信息（`router.js`、`cordis.patch.yml:21-51`、`src/router-prompt.js`、`src/dispatch.js`、`src/worker-status.js`、`src/branch-status.js`）。 |
 | 路由决定（Routing decision） | 当前回合内每个方面一次成功的 `dispatch_worker`、`continue_worker`、`stop_worker`、`worker_status`、`branch_status` 或 `remove_worker_branches` 结果。 | 每个新方面各自一个决定，一个输入至少要有一个成功决定，同一轮可以有多个决定；失败的工具结果不算；最多 2 次提醒重开完成回合（`src/turn-guard.js:56-135`）。 |
 | Task | 一次被委派的工作及其 JSON 记录。 | 只有 `dispatch_worker` 能创建；Router 可用 `stop_worker` 停止本会话的活动 Task，安装 owner 也可从面板停止或删除记录，删除不回收 worker 分支或 Worktree；运行中或排队中的 Task 删除前先停止并等待 worker 离开运行态；ID 是 16 位小写十六进制；固定一个 Router Session、一个 Project 和一个 Worker Session，同一个 Router Session 可以管理多个项目的 Task（`src/dispatch.js:324-343`、`src/task-store.js:63-81`、`src/task-store.js:101-140`）。 |
 | Project | Task 工作的项目根：Git 仓库或普通目录。 | 派发时由 `project` 参数给出绝对路径，它就是面板项目筛选使用的项目根，可以指定 Router 当前目录之外的项目；Git 仓库派发时必须有分支被检出、工作区干净，Task 保存项目根、基础分支和基础 commit；非 Git 目录保存项目根并标记 `git: false`，不要求分支或 commit。目录后来变成 Git 仓库时，继续/恢复或排队启动的任务会重新读取 Git 事实并切换为 Git 模式（`src/dispatch.js:214-232`、`src/git-mode.js`）。 |
@@ -83,7 +83,7 @@ Task 是唯一聚合根。它持有：
 
 | 字段 | 内容 |
 | --- | --- |
-| `id`、`title`、`task`、`mode` | 标识、显示标题、保存的需求文本、`change`、`report` 或 `merge`（`answer` 不建 Task；删除 worker 分支由独立工具处理，也不建 Task） |
+| `id`、`title`、`task`、`mode` | 标识、显示标题、发给 worker 的整体提示词（原样保留的原始请求 + 无上下文 worker 所需的补充信息）、`change`、`report` 或 `merge`（`answer` 不建 Task；删除 worker 分支由独立工具处理，也不建 Task） |
 | `worktreeName` | change 与 merge 任务的英文短名，组成 Worktree 和 worker 分支名；只由路由派发时写入 |
 | `parentSessionId` | 发起派发的 Router Session |
 | `projectRoot`、`baseCommit`、`baseBranch` | 项目根（即派发参数 `project` 的绝对路径，也是面板项目筛选项）、worker 起点 commit、基础分支；非 Git 项目保存 `git: false`，不写后两项 |

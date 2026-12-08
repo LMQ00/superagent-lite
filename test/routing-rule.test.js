@@ -48,14 +48,17 @@ test('dispatch_worker sends overlapping work to its own worker instead of foldin
   assert.match(dispatch.description, /worktrees keep the edits separate/)
 })
 
-test('dispatch_worker corrects the request into fluent, logical sentences without adding to it', () => {
-  assert.match(dispatch.description, /correct grammar, wording, and illogical phrasing into fluent, logical sentences/)
-  assert.match(dispatch.description, /keep the intent and information intact/)
-  assert.match(dispatch.description, /do not distort or embellish it/)
-  assert.match(dispatch.description, /do not add features, requirements, a plan, or acceptance criteria the user did not mention/)
-  assert.match(dispatch.parameters.properties.task.description, /in fluent, logical sentences/)
-  assert.match(dispatch.parameters.properties.task.description, /without changing the intent/)
-  assert.match(dispatch.parameters.properties.task.description, /do not add features, requirements, or a plan the user did not mention/)
+test('dispatch_worker keeps the original request verbatim and adds the context a worker needs', () => {
+  assert.match(dispatch.description, /Copy the user's original request into the task verbatim/)
+  assert.match(dispatch.description, /do not correct, rewrite, summarize, or omit anything/)
+  assert.match(dispatch.description, /add only the context a worker without this conversation needs to understand it/)
+  assert.match(dispatch.description, /what the request refers to, which part of the input this task owns, and decisions already made/)
+  assert.match(dispatch.description, /combine both into one self-contained task prompt/)
+  assert.match(dispatch.description, /Do not add features, requirements, a plan, or acceptance criteria the user did not state/)
+  assert.doesNotMatch(dispatch.description, /correct grammar, wording, and illogical phrasing into fluent, logical sentences/)
+  assert.match(dispatch.parameters.properties.task.description, /one self-contained prompt for the worker/)
+  assert.match(dispatch.parameters.properties.task.description, /copied verbatim/)
+  assert.match(dispatch.parameters.properties.task.description, /Do not add features, requirements, or a plan the user did not state/)
 })
 
 test('dispatch_worker makes answer, report, change, and merge first-class modes', () => {
