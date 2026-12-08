@@ -370,6 +370,9 @@ test('a non-git review inspects the project files and records a workspace verdic
   assert.equal(activations[0].cwd, projectRoot)
   const text = activations[0].prompt[0].text
   assert.match(text, /This project is not a git repository, so there is no commit and no diff/)
+  assert.match(text, /^You are an independent reviewer for one worker change\./)
+  assert.match(text, /## What to review/)
+  assert.match(text, /## Verdict/)
   assert.match(text, /current content of the project folder/)
   assert.match(text, /Verify with actual results whenever the requirements can be checked directly/)
   assert.match(text, /render a page or UI and inspect a screenshot/)

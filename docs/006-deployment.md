@@ -4,7 +4,7 @@
 
 ## 运行什么
 
-Bundle 运行在一个 DeepSeek Harness Web 进程内，增加两个预设、一个 worktree 服务、路由工具、Worker 工具、Task 存储、记忆存储和面板。它不启动独立守护进程，也不开放自己的端口（`cordis.patch.yml:1-137`、`index.js:1-31`）。
+Bundle 运行在一个 DeepSeek Harness Web 进程内，增加两个预设、一个 worktree 服务、路由工具、Worker 工具、Task 存储、记忆存储和面板。它不启动独立守护进程，也不开放自己的端口（`cordis.patch.yml:1-159`、`index.js:1-31`）。
 
 
 | 组件 | 作用 |
@@ -189,7 +189,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 3. 打开目标仓库为工作目录，确认已检出分支且 `git status` 干净。
 4. 需要发送 PR 时，配置一个 GitHub remote，运行 `gh auth status --hostname github.com`，并至少配置一个必需检查。
 5. 需要合并或发送 PR 时，把 Router Session 设为 full access。
-6. 先问一个只需对话就能回答的问题：Router 应直接回答，不启动 Worker；再问一个需要查证的问题：Router 应把它作为独立方面派 report worker 查证并交回结论，而不是塞进别的任务。
+6. 先问一个只需对话就能回答的问题：Router 应直接回答，不启动 Worker；再问一个需要查证的问题：Router 应把它作为独立任务派 report worker 查证并交回结论，而不是塞进别的任务。
 7. 再要求一个小的文件改动：面板应把审查通过的 Task 显示为「未合并」，并出现「合并」和「提交 PR」；如果审查未通过，先显示「未审查」。
 8. 完成一个 change 任务：memory 角色会更新全局/项目记忆和 skill，并可能按作用域写入全局或项目知识库；下一个 Worker、Reviewer 以及任何其他角色的会话都能用应用级 `knowledge_query` / `knowledge_get` 读取所属项目的项目知识和全局知识。
 

@@ -108,7 +108,9 @@ test('a completed turn without a decision is reopened once the agent is idle', (
   assert.match(followups[0].content[0].text, /branch_status/)
   assert.match(followups[0].content[0].text, /remove_worker_branches/)
   assert.doesNotMatch(followups[0].content[0].text, /mode=remove/)
-  assert.match(followups[0].content[0].text, /每个任务各调用一次 dispatch_worker/)
+  assert.match(followups[0].content[0].text, /one call per task/)
+  assert.ok(followups[0].content[0].text.length <= 300, 'the reminder stays short')
+  assert.doesNotMatch(followups[0].content[0].text, /[\u4e00-\u9fff]/, 'the reminder matches the English prompts')
   assert.equal(followups[0].source.kind, 'superagent-lite-reminder')
 })
 

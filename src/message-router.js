@@ -4,7 +4,7 @@ import { imageBlocks, imagesParameter } from './message-images.js'
 export function createMessageRouterTool(ctx, agent, taskId, onReported) {
   return {
     name: 'message_router',
-    description: 'Send the router one final conclusion when the work ends, or a concrete BLOCKED report that needs a person. Do not send routine progress. Include the outcome, checks actually run, reviewed commit when one exists, remaining risk, and any unapplied follow-up. Report COMPLETED only for a reviewed implementation with relevant checks passed; do not report COMPLETED while a job whose result you need runs. Pass local PNG/JPEG/WebP/GIF paths in images to attach them to the report; the router model must accept image input, and a path cannot be a URL or a GUI upload.',
+    description: 'Send the router one final conclusion when the work ends, or a concrete BLOCKED report that needs a person. Do not send routine progress.\n\nInclude the outcome, checks actually run, reviewed commit when one exists, remaining risk, and any unapplied follow-up. Keep the engineering evidence complete even when the user-facing result is one sentence. Report COMPLETED only for a reviewed implementation with relevant checks passed; a branch, a commit, or a recorded merge or pull-request request is not a result by itself. Do not report COMPLETED while a job whose result you need runs.\n\nTo attach a local screenshot or diagram, pass its PNG/JPEG/WebP/GIF path in images; the router model must accept image input, and a path cannot be a URL or a GUI upload.',
     parameters: {
       type: 'object',
       additionalProperties: false,

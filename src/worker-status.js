@@ -68,7 +68,7 @@ export function workerStatusReport(tasks, cancelled = []) {
 export function createWorkerStatusTool() {
   return {
     name: 'worker_status',
-    description: 'Report the current workers and tasks dispatched by this Router Session across the projects it manages. It groups queued, running, delivered, cancelled, and failed tasks by project, with each task\'s ID, title, project, mode, worker Session, and lifecycle status; pass taskId to inspect one task. Use it for a worker or task status question instead of dispatching, and call branch_status separately for the worker branches and worktrees of a project. A task stopped from the panel and a queued worker that starts also arrive as background worker-status notices.',
+    description: 'Report the workers and tasks dispatched by this Router Session across the projects it manages. It groups queued, running, delivered, cancelled, and failed tasks by project, with each task\'s ID, title, project, mode, worker Session, and lifecycle status; pass taskId to inspect one task.\n\nUse it for a worker or task status question instead of dispatching, and call branch_status separately for the worker branches and worktrees of a project. A task stopped from the panel and a queued worker that starts also arrive as background worker-status notices.',
     parameters: {
       type: 'object',
       additionalProperties: false,

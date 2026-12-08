@@ -56,10 +56,11 @@ test('stop_worker is a management tool paired with continue_worker', async () =>
   const followUp = createContinueTool({})
   assert.equal(stop.name, 'stop_worker')
   assert.deepEqual(stop.parameters.required, ['taskId'])
-  assert.match(stop.description, /management tool for an existing task, paired with continue_worker/)
+  assert.match(stop.description, /It is the management tool paired with continue_worker/)
   assert.match(stop.description, /directly ends the worker's current execution/)
   assert.match(stop.description, /panel counts the task as failed/)
-  assert.match(followUp.description, /management tool for an already dispatched worker, paired with stop_worker/)
+  assert.match(followUp.description, /Send a follow-up on the same task to its worker/)
+  assert.match(followUp.description, /It is this task's routing decision/)
 })
 
 test('stopping a running task interrupts its worker, frees the slot, and counts as failed on the panel', async () => {

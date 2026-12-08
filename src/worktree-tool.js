@@ -5,7 +5,7 @@ import { setLandingWorktree } from './landing.js'
 export function createWorktreeTool(ctx, agent, taskId, releaseGuard) {
   return {
     name: 'create_worktree',
-    description: 'Create and enter the isolated checkout assigned to this worker before editing project files.',
+    description: 'Create and enter the isolated checkout assigned to this worker before editing project files. Call it once, before any edit. It creates no commit and does not change the base branch; a report-only task never calls it.',
     parameters: { type: 'object', additionalProperties: false, properties: {} },
     output: {
       schema: {
