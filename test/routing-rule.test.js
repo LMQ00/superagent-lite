@@ -4,11 +4,15 @@ import test from 'node:test'
 import { createContinueTool } from '../src/continue.js'
 import { createDispatchTool } from '../src/dispatch.js'
 import { createWorkerStatusTool } from '../src/worker-status.js'
+import { createBranchStatusTool } from '../src/branch-status.js'
+import { createRemoveTool } from '../src/remove-tool.js'
 import { createStopTool } from '../src/worker-stop.js'
 
 const dispatch = createDispatchTool({})
 const followUp = createContinueTool({})
 const status = createWorkerStatusTool()
+const branch = createBranchStatusTool({})
+const remove = createRemoveTool({})
 const stop = createStopTool({})
 
 test('both routing tools keep a different business goal out of continue_worker', () => {
@@ -54,8 +58,8 @@ test('dispatch_worker corrects the request into fluent, logical sentences withou
   assert.match(dispatch.parameters.properties.task.description, /do not add features, requirements, or a plan the user did not mention/)
 })
 
-test('dispatch_worker makes answer, report, change, merge, and remove first-class modes', () => {
-  assert.deepEqual(dispatch.parameters.properties.mode.enum, ['change', 'report', 'answer', 'merge', 'remove'])
+test('dispatch_worker makes answer, report, change, and merge first-class modes', () => {
+  assert.deepEqual(dispatch.parameters.properties.mode.enum, ['change', 'report', 'answer', 'merge'])
   assert.deepEqual(dispatch.parameters.required, ['mode'])
   assert.match(dispatch.description, /mode=change only when the request needs project files changed or code delivered/)
   assert.match(dispatch.description, /mode=report for every other task that needs a worker without changing project files/)
@@ -68,11 +72,13 @@ test('dispatch_worker makes answer, report, change, merge, and remove first-clas
   assert.match(dispatch.description, /mode=merge when the user explicitly authorizes merging delivered worker branches/)
   assert.match(dispatch.description, /when a merge worker is already running for this project, dispatch appends the request to it instead of starting a second merge worker/)
   assert.match(dispatch.description, /Merge requests are new work/)
-  assert.match(dispatch.description, /mode=remove only when the user explicitly asks to delete worker branches or worktrees/)
-  assert.match(dispatch.description, /refuses the base branch, a running task, a branch this plugin did not create, and a worktree with uncommitted changes/)
-  assert.match(dispatch.parameters.properties.mode.description, /remove: delete worker branches and their worktrees immediately, without a worker or task/)
+  assert.match(dispatch.description, /Task status questions belong to worker_status/)
+  assert.match(dispatch.description, /branch and worktree questions to branch_status/)
+  assert.match(dispatch.description, /deleting worker branches or worktrees to remove_worker_branches/)
+  assert.doesNotMatch(dispatch.description, /mode=remove/)
+  assert.doesNotMatch(dispatch.parameters.properties.mode.description, /remove:/)
   assert.match(dispatch.parameters.properties.branches.description, /For mode=merge: optional/)
-  assert.match(dispatch.parameters.properties.branches.description, /For mode=remove: required targets/)
+  assert.doesNotMatch(dispatch.parameters.properties.branches.description, /mode=remove/)
   assert.equal(dispatch.parameters.properties.delegate, undefined)
   assert.equal(dispatch.parameters.properties.reason, undefined)
 })
@@ -98,7 +104,7 @@ test('dispatch_worker parses the request into aspects and splits them into separ
   assert.match(dispatch.description, /use mode=answer only for an input that asks something the conversation or your knowledge already answers/)
 })
 
-test('the router persona names all five modes, splits tasks, and defaults merges to a new worker', async () => {
+test('the router persona names all four modes, splits tasks, and defaults merges to a new worker', async () => {
   const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
   assert.match(persona, /Make one routing call per aspect of the input: dispatch_worker for each new aspect of the request—two aspects mean two workers—or for a direct answer when the whole input needs no worker/)
   assert.match(persona, /Set dispatch_worker mode by need: answer/)
@@ -113,8 +119,8 @@ test('the router persona names all five modes, splits tasks, and defaults merges
   assert.match(persona, /When a merge worker is already running for this project, dispatch_worker appends the request to it instead of starting a second one/)
   assert.match(persona, /Never continue the task that owns a branch in order to merge it/)
   assert.match(persona, /continue_worker land=true authorizes only pushing or a pull request, not merging/)
-  assert.match(persona, /remove when the user explicitly asks to delete worker branches or worktrees/)
-  assert.match(persona, /A remove request is its own routing call/)
+  assert.match(persona, /A remove request is its own routing call: call remove_worker_branches/)
+  assert.doesNotMatch(persona, /mode=remove/)
   assert.match(persona, /Parse the user's words into the distinct aspects of the request: each new aspect gets its own dispatch_worker call and its own worker, so two aspects mean two workers/)
   assert.match(persona, /if an aspect overlaps with the task a working worker already owns, or just adds to or corrects it, send that aspect with continue_worker and start no second worker/)
   assert.match(persona, /Any task that needs work or verification without changing project files—a query, an investigation, a compile, or a command run—is its own report task and must not be folded into another worker's task/)
@@ -126,27 +132,50 @@ test('worker_status names every router-visible task state and one optional task'
   assert.equal(status.name, 'worker_status')
   assert.match(status.description, /queued, running, delivered, cancelled, and failed/)
   assert.match(status.description, /groups .* by project/)
-  assert.match(status.description, /worker branches and worktrees/)
-  assert.match(status.description, /branch tip/)
-  assert.match(status.description, /worktree path/)
-  assert.match(status.description, /merged into the base branch/)
-  assert.match(status.description, /worktree is clean/)
+  assert.match(status.description, /call branch_status separately for the worker branches and worktrees/)
+  assert.doesNotMatch(status.description, /branch tip/)
   assert.match(status.description, /pass taskId to inspect one task/)
-  assert.match(status.description, /status question instead of dispatching/)
+  assert.match(status.description, /worker or task status question instead of dispatching/)
   assert.match(status.description, /background worker-status notices/)
   assert.deepEqual(Object.keys(status.parameters.properties), ['taskId'])
   assert.equal(status.parameters.required, undefined)
   assert.match(status.parameters.properties.taskId.description, /16-character task ID/)
 })
 
+test('branch_status reports worker branches and worktrees with the matching task ID', () => {
+  assert.equal(branch.name, 'branch_status')
+  assert.match(branch.description, /worker branches and worktrees of the projects/)
+  assert.match(branch.description, /matching task ID/)
+  assert.match(branch.description, /branch tip/)
+  assert.match(branch.description, /worktree path or none/)
+  assert.match(branch.description, /merged into the base branch/)
+  assert.match(branch.description, /worktree is clean/)
+  assert.match(branch.description, /call worker_status instead when the input asks about worker or task state/)
+  assert.deepEqual(branch.parameters.properties, {})
+})
+
+test('remove_worker_branches is a standalone tool with its own safety boundary', () => {
+  assert.equal(remove.name, 'remove_worker_branches')
+  assert.match(remove.description, /Delete worker branches and their worktrees immediately, without starting a worker or task/)
+  assert.match(remove.description, /refuses the base branch, a running task, and a worktree with uncommitted changes/)
+  assert.match(remove.description, /only when the user explicitly asks to delete worker branches or worktrees/)
+  assert.deepEqual(remove.parameters.required, ['branches'])
+  assert.deepEqual(Object.keys(remove.parameters.properties), ['branches', 'project'])
+  assert.match(remove.parameters.properties.project.description, /Defaults to the Router directory/)
+})
+
 test('the router persona routes status questions to worker_status and treats notices as background', async () => {
   const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
   assert.match(persona, /worker_status answers an input that only asks about worker or task state/)
+  assert.match(persona, /branch_status answers an input that only asks which worker branches and worktrees a project has/)
+  assert.match(persona, /remove_worker_branches deletes worker branches and their worktrees when the user explicitly asks/)
   assert.match(persona, /Call worker_status when the input asks whether a task is queued, running, delivered, or cancelled/)
-  assert.match(persona, /or asks which worker branches and worktrees a project has/)
+  assert.match(persona, /call branch_status when the input asks which worker branches and worktrees a project has/)
   assert.match(persona, /reports this router's tasks grouped by project/)
+  assert.match(persona, /the matching task ID/)
   assert.match(persona, /whether the branch is merged into the base branch/)
   assert.match(persona, /whether the worktree is clean/)
+  assert.match(persona, /neither dispatches/)
   assert.match(persona, /A task stopped from the panel or a queued worker that starts arrives as a background worker-status notice, not a new request/)
 })
 

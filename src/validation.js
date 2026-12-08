@@ -1,6 +1,6 @@
 import { isAbsolute, resolve } from 'node:path'
 
-const MODES = ['change', 'report', 'answer', 'merge', 'remove']
+const MODES = ['change', 'report', 'answer', 'merge']
 // A merge task is the singleton git-operation mode: one worker merges some
 // branches and reverts the merge of others, and the plugin performs the
 // reviewed result after the worker ends.
@@ -57,20 +57,11 @@ function validateTargets(value, mode, required = true) {
 
 export function validateDispatchArguments(args) {
   const mode = args?.mode
-  if (!MODES.includes(mode)) throw new TypeError('mode must be change, report, answer, merge, or remove')
+  if (!MODES.includes(mode)) throw new TypeError('mode must be change, report, answer, or merge')
   if (mode === 'answer') {
-    if (args.project !== undefined) throw new TypeError('project is only accepted for change, report, merge, or remove tasks')
+    if (args.project !== undefined) throw new TypeError('project is only accepted for change, report, or merge tasks')
     if (args.operation !== undefined) throw new TypeError('operation is only accepted for merge tasks')
     return { delegate: false, mode }
-  }
-  if (mode === 'remove') {
-    if (args.land !== undefined) throw new TypeError('land is only accepted for change, report, or merge tasks')
-    if (args.worktreeName !== undefined) throw new TypeError('worktreeName is only accepted for change and merge tasks')
-    if (args.operation !== undefined) throw new TypeError('operation is only accepted for merge tasks')
-    return {
-      delegate: false, mode, branches: validateTargets(args.branches, 'remove'),
-      ...(args.project === undefined ? {} : { project: validateProject(args.project) }),
-    }
   }
   const project = validateProject(args.project)
   if (typeof args.title !== 'string') throw new TypeError('title is required')
@@ -95,10 +86,17 @@ export function validateDispatchArguments(args) {
     }
   }
   if (args.operation !== undefined) throw new TypeError('operation is only accepted for merge tasks')
-  if (args.branches !== undefined) throw new TypeError('branches are only accepted for merge and remove tasks')
+  if (args.branches !== undefined) throw new TypeError('branches are only accepted for merge tasks')
   return {
     delegate: true, title, project, task, mode, land,
     ...(worktreeName ? { worktreeName } : {}),
+  }
+}
+
+export function validateRemoveArguments(args) {
+  return {
+    branches: validateTargets(args?.branches, 'remove'),
+    ...(args?.project === undefined ? {} : { project: validateProject(args.project) }),
   }
 }
 

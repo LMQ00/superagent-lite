@@ -64,6 +64,18 @@ test('a worker status query satisfies the decision for one input', () => {
   assert.equal(followups.length, 0)
 })
 
+test('branch status and branch removal are routing decisions too', () => {
+  for (const name of ['branch_status', 'remove_worker_branches']) {
+    const { guard, session, followups } = fixture()
+    guard.onEvent(session, input)
+    guard.onEvent(session, call(1, name))
+    guard.onEvent(session, result(1, name))
+    guard.onEvent(session, end(1))
+    guard.onIdle(session.id)
+    assert.equal(followups.length, 0, name)
+  }
+})
+
 test('stopping an existing task\'s worker is a routing decision too', () => {
   const { guard, session, followups } = fixture()
   guard.onEvent(session, input)
@@ -93,6 +105,9 @@ test('a completed turn without a decision is reopened once the agent is idle', (
   assert.match(followups[0].content[0].text, /dispatch_worker/)
   assert.match(followups[0].content[0].text, /continue_worker/)
   assert.match(followups[0].content[0].text, /stop_worker/)
+  assert.match(followups[0].content[0].text, /branch_status/)
+  assert.match(followups[0].content[0].text, /remove_worker_branches/)
+  assert.doesNotMatch(followups[0].content[0].text, /mode=remove/)
   assert.match(followups[0].content[0].text, /每个任务各调用一次 dispatch_worker/)
   assert.equal(followups[0].source.kind, 'superagent-lite-reminder')
 })
