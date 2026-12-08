@@ -89,7 +89,7 @@ test('installed DSH schemas, dispatched worktree and reviewed commit', {
         assert.match(spec.prompt[0].text, /Inspect it yourself/)
         assert.match(spec.prompt[0].text, /write\/edit tools may only write files under \.\/tmp/)
         assert.match(spec.prompt[0].text, /Uncommitted local changes and assumptions about the repository are not part of the change/)
-        assert.match(spec.prompt[0].text, /Follow-ups are context only: they can explain additional changes/)
+        assert.match(spec.prompt[0].text, /Judge the change against the original requirements; follow-ups are context only/)
         assert.match(spec.prompt[0].text, /"followUps":\["Add a changelog entry"\]/)
         assert.match(spec.prompt[0].text, /"requirements":"Update notes"/)
         assert.match(spec.prompt[0].text, /Approve only when the change is correct/)

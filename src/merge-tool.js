@@ -20,7 +20,7 @@ function revertTargets(task) {
 export function createMergeTool(ctx, agent, taskId) {
   return {
     name: 'merge_branch',
-    description: 'Merge one branch from this merge task\'s target list into the assigned worktree branch. Call it once per target after create_worktree and before request_merge and review_worker_commit; resolve and commit any conflict it reports. This is local consolidation work, never landing: it does not push, open a pull request, or change the base branch.',
+    description: 'Merge one branch from this merge task\'s target list into the assigned worktree branch. Call it once per target after create_worktree and before request_merge and review_worker_commit; resolve and commit any conflict it reports.\n\nThis is local consolidation work, never landing: it does not push, open a pull request, or change the base branch.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -83,7 +83,7 @@ export function createMergeTool(ctx, agent, taskId) {
 export function createMergeIntentTool(ctx, agent, taskId) {
   return {
     name: 'request_merge',
-    description: 'Record that the plugin must merge this merge task\'s reviewed branch into the base branch after review. Call it once after merge_branch has merged every merge target and revert_branch has reverted every revert target, and before review_worker_commit. It takes no branch: the delivery always lands the current branch, and the tool only records the intent; it never merges, pushes, or opens a pull request.',
+    description: 'Record that the plugin must merge this merge task\'s reviewed branch into the base branch after review. Call it once after merge_branch has merged every merge target and revert_branch has reverted every revert target, and before review_worker_commit.\n\nIt takes no branch: the delivery always lands the current branch, and the tool only records the intent; it never merges, pushes, or opens a pull request.',
     parameters: { type: 'object', additionalProperties: false, properties: {} },
     output: { schema: { type: 'string' }, render: (_args, text) => [{ type: 'text', text }] },
     async execute(_args, exec) {
@@ -118,7 +118,7 @@ export function createMergeIntentTool(ctx, agent, taskId) {
 export function createRevertTool(ctx, agent, taskId) {
   return {
     name: 'revert_branch',
-    description: 'Revert one branch recorded as a revert target of this merge task. Call it once per target after create_worktree and before request_merge and review_worker_commit; it undoes that branch\'s merge commit on the assigned worktree branch. Resolve and commit any conflict it reports. This is local work, never landing: it does not push, open a pull request, or change the base branch.',
+    description: 'Revert one branch recorded as a revert target of this merge task. Call it once per target after create_worktree and before request_merge and review_worker_commit; it undoes that branch\'s merge commit on the assigned worktree branch. Resolve and commit any conflict it reports.\n\nThis is local work, never landing: it does not push, open a pull request, or change the base branch.',
     parameters: {
       type: 'object',
       additionalProperties: false,

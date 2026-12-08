@@ -106,7 +106,7 @@ export function removalSummary(value) {
 export function createRemoveTool(ctx) {
   return {
     name: 'remove_worker_branches',
-    description: 'Delete worker branches and their worktrees immediately, without starting a worker or task. Pass the branch names or 16-character task IDs in branches. It deletes only branches this plugin created and refuses the base branch, a running task, and a worktree with uncommitted changes; untracked files under ./tmp do not count as changes. project is optional and defaults to the Router directory. Use it only when the user explicitly asks to delete worker branches or worktrees.',
+    description: 'Delete worker branches and their worktrees immediately, without starting a worker or task. Pass the branch names or 16-character task IDs in branches.\n\nIt deletes only branches this plugin created and refuses the base branch, a running task, and a worktree with uncommitted changes; untracked files under ./tmp do not count as changes. project is optional and defaults to the Router directory. Use it only when the user explicitly asks to delete worker branches or worktrees.',
     parameters: {
       type: 'object',
       additionalProperties: false,

@@ -26,7 +26,7 @@ export function normalizePullRequestRepository(value) {
 export function createPullRequestTool(ctx, agent, taskId) {
   return {
     name: 'request_pull_request',
-    description: 'Record the pull request this merge task must open after review. Call it once with the repository named in the requirements. It only records the repository: the plugin pushes each recorded target branch separately and opens one pull request per branch after checking that branch\'s approved review, because one pull request covers one branch. Never merge the target branches into one branch for a pull request.',
+    description: 'Record the pull request this merge task must open after review. Call it once with the repository named in the requirements.\n\nIt only records the repository: the plugin pushes each recorded target branch separately and opens one pull request per branch after checking that branch\'s approved review, because one pull request covers one branch. Never merge the target branches into one branch for a pull request.',
     parameters: {
       type: 'object',
       additionalProperties: false,

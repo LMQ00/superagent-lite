@@ -94,7 +94,7 @@ async function projectBranchesFor(ctx, records, signal) {
 export function createBranchStatusTool(ctx) {
   return {
     name: 'branch_status',
-    description: 'Report the worker branches and worktrees of the projects this Router Session dispatched tasks to, read-only. For each Git project it lists every worker branch with the matching task ID, the branch tip, the worktree path or none, whether the branch is merged into the base branch, and whether the worktree is clean; a branch without a task record shows task none. Use it for a branch or worktree question instead of dispatching, and call worker_status instead when the input asks about worker or task state.',
+    description: 'Report the worker branches and worktrees of the projects this Router Session dispatched tasks to, read-only. For each Git project it lists every worker branch with the matching task ID, the branch tip, the worktree path or none, whether the branch is merged into the base branch, and whether the worktree is clean; a branch without a task record shows task none.\n\nUse it for a branch or worktree question instead of dispatching, and call worker_status instead when the input asks about worker or task state.',
     parameters: {
       type: 'object',
       additionalProperties: false,
