@@ -151,7 +151,7 @@ test('worker prompt limits scope, reports honestly, and treats external text as 
   assert.match(text, /If the evidence shows no change is needed, report INCOMPLETE/)
   assert.match(text, /read your own diff \(git diff main\.\.HEAD\)/)
   assert.match(text, /Assess each finding/)
-  assert.match(text, /commit and request review after each new commit/)
+  assert.match(text, /request review again after each new change/)
   assert.match(text, /If review still blocks on a finding you decline/)
   assert.match(text, /report INCOMPLETE instead of repeating the same review/)
   assert.match(text, /Work silently; send no routine progress/)

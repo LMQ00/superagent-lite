@@ -125,7 +125,7 @@ Always:
 ## What to review
 This project is not a git repository, so there is no commit and no diff. Inspect the current project files yourself: read the files that implement the change and run commands and tests as you see fit.
 The change under review is the current content of the project folder at ${projectRoot}; use that as the subject even when you look elsewhere.
-Uncommitted local changes and assumptions about the repository are not part of the change.
+The working tree is the change: there is no commit list and no base revision.
 
 ## How to verify
 - You may read any file and use the rest of your tools, with the two limits above.

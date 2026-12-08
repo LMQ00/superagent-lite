@@ -27,7 +27,7 @@ const DATA_RULES = [
 ]
 
 const REVIEW_RULES = [
-  '- Assess each finding. Fix real defects; commit and request review after each new commit until it approves or a concrete limitation blocks you.',
+  '- Assess each finding. Fix real defects; request review again after each new change until it approves or a concrete limitation blocks you.',
   '- Verify a finding against the code or a test before changing it, and fix it only if it is a real defect. When you decline one, name the requirement or constraint it conflicts with, not just your preference.',
   '- If review still blocks on a finding you decline, say why and report INCOMPLETE instead of repeating the same review.',
 ]
@@ -159,8 +159,8 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
       '- Run the relevant tests after the operations are complete and fix failures your merge or revert introduces; report pre-existing or unrelated failures honestly.',
       '',
       'After:',
-      '- For a merge request, commit the merged worktree, then call review_worker_commit; a separate reviewer that may only edit files under ./tmp and cannot change branches reviews that commit.',
-      '- For a revert request, commit the reverted worktree, then call review_worker_commit; the reviewer checks that the recorded branches are undone.',
+      '- For a merge request, commit the merged worktree, then call review_worker_commit; a separate reviewer that may only edit files under ./tmp and cannot change branches reviews that commit. Commit each change before requesting review again.',
+      '- For a revert request, commit the reverted worktree, then call review_worker_commit; the reviewer checks that the recorded branches are undone. Commit each change before requesting review again.',
       REVIEW_ATTACH_LINE,
       ...REVIEW_RULES,
       '- For a pull request request, there is no commit or review of this task to request; the recorded branches already carry their own approved reviews, so end with message_router after recording the repository.',
@@ -211,7 +211,7 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
     `- Before calling review_worker_commit, read your own diff (git diff ${baseBranch}..HEAD) and fix what you would flag.`,
     '',
     'After:',
-    '- Commit on the assigned branch, then call review_worker_commit; a separate reviewer that may only edit files under ./tmp and cannot change branches reviews that commit.',
+    '- Commit on the assigned branch, then call review_worker_commit; a separate reviewer that may only edit files under ./tmp and cannot change branches reviews that commit. Commit each change before requesting review again.',
     REVIEW_ATTACH_LINE,
     ...REVIEW_RULES,
     `- ${landingRule(land, baseBranch)}`,
