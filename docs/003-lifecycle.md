@@ -14,7 +14,7 @@ Task 记录只保存一个生命周期状态；面板不直接显示它，而是
 | `completed` / 已完成 | Worker 回合以 `completed` 结束，且分支在基础 commit 之后没有提交，没有可审查的内容 |
 | `unreviewed` / 未审查 | worker 分支有提交，且当前 HEAD 没有通过的审查 |
 | `failed` / 失败 | 其他失败存储值（`failed`、`delivery-blocked`） |
-| `answer` / 仅回答 | Task 是 report 模式且存储为 `completed`，或记录了 `report`（`report_task` 已交付）；report 任务不进入审查和合并判断，其余情况显示运行中或失败 |
+| `answer` / 仅回答 | Task 是 report 模式且存储为 `completed`，或记录了 `report`（`report_task` 已交付）；report 任务被 follow-up 重新打开（`running`/`resuming`/`starting`/`queued`）时显示运行中，不进入审查和合并判断，其余情况显示运行中或失败 |
 
 存储状态为 `review-required`、`delivery-blocked`、`failed` 或 `ready`，而当前 HEAD 已有通过的审查时，面板把 Task 显示为 `awaiting-merge`；存储为 `review-required` 且 HEAD 已合并时显示为 `merged`。这些只是推导值，读路径不写记录；合并或发送 PR 动作开始前先用 `refreshDeliverable` 把可交付状态落盘，避免动作因存储状态过期而拒绝。面板按钮与动作读同一套可交付/可修复分类：不在这两个集合里的状态直接禁用按钮并给出原因，不会可点后才 409。worktree 已不在时用任务记录的 reviewed HEAD 核对基础分支（`src/git-actions.js:377-383`、`src/git-actions.js:656-671`）。
 
@@ -33,7 +33,7 @@ change 任务在 worker 向 Router 报告时就把 review 结果落定：报告�
 | `merge-queued` | 存储状态是 `merge-queued` | `unmerged` |
 | `awaiting-merge` | 存储状态是 `awaiting-merge`（change 任务在报告时写入，merge 任务在回合结束时写入） | `unmerged` |
 | `review-required` | 存储状态是 `review-required`，或覆盖的 commit 没有通过的审查 | `unreviewed`；分支没有提交时是 `completed` |
-| `completed` | 存储状态是 `completed`；report 任务交付了 `report` | report 任务是 `answer`，其余是 `completed` |
+| `completed` | 存储状态是 `completed`；report 任务交付了 `report` | report 任务是 `answer`（被 follow-up 重新打开时是 `running`），其余是 `completed` |
 | `failed` | 存储状态是 `failed`，且 HEAD 未通过审查 | `failed` |
 | `resuming` | 存储状态是 `resuming`，且有活着的 Worker agent | `running` |
 | `running` | 存储状态是 `running`，且有活着的 Worker agent | `running` |
@@ -67,7 +67,7 @@ Host 创建 Worker agent 后，`agent/created` 通过 Session 映射找到 Task�
 
 Worker 调用 `create_worktree` 后，worktree 服务从记录的 base commit 创建隔离检出，目录和分支名为 `sl-<worktreeName>-<Task ID 前 12 位>`；Task 保存 `path`、`branch`、`baseCommit`、`repositoryRoot`、`sourceBranch`，状态改为 `running`，工作目录切到 Worktree（`src/worktree-tool.js:42-57`）。已有 Worktree 时只重新进入（`src/worktree-tool.js:28-39`）。非 Git 项目的 Task 记录 `git: false`，没有 Worktree，工具守卫从一开始就允许在项目根工作，`create_worktree` 不可用（`src/dispatch.js`、`index.js`）。merge 任务的 `task.mergeBranches` 与 `task.revertBranches` 由派发时解析（合并省略 `branches` 时取项目里所有未合并的 worker 分支，回退必须点名已合入 base 的分支），运行中收到的新合并、回退或 PR 请求会追加到对应列表；合并请求用 `merge_branch` 把记录的目标分支合入自己的 worktree 分支，回退请求用 `revert_branch` 撤销目标分支的 merge commit，审查后用 `request_merge` 记录意图，不直接改 base branch；PR 请求用 `request_pull_request` 记录仓库且不合并目标分支（`src/dispatch.js:194-232`、`src/merge-tool.js:19-178`、`src/pull-request.js:26-78`）。
 
-Worker 的 subagent 结束时冻结工具调用能力：冻结后所有工具被拒，包括消息工具（`index.js:360-363`）。冻结只限制这个 Worker agent 的工具调用，不把 Task 或它的 Worktree/会话标成不可恢复；`continue_worker` 会重新挂载会话并恢复执行（`src/continue.js:140-197`、`src/continue.js:443-451`）。Router 的 `stop_worker` 和面板停止走同一条路径：Task 先写成 `cancelled`，再用 `ctx.subagents.interrupt` 中断当前回合，保留 Session 记录以便打开查看；删除任务时会等待 worker 离开运行态后才移除记录（`src/worker-stop.js`、`src/worker-control.js`）。
+Worker 的 subagent 结束时冻结工具调用能力：冻结后所有工具调用被拒，包括消息工具（`index.js:394-397`）。冻结由工具守卫执行：工具按模式和任务注册，`when` 不检查冻结（Host 在每个 step 先解析工具集，再跑 `agent/pre-step`），因此被 follow-up 解冻的 Worker 在同一步就能看到并调用需要的工具（`index.js:276-296`、`index.js:297-338`）。冻结只限制这个 Worker agent 的工具调用，不把 Task 或它的 Worktree/会话标成不可恢复；`continue_worker` 会重新挂载会话并恢复执行（`src/continue.js:143-200`、`src/continue.js:449-457`）。report 任务在 `report_task` 交付报告时也会立即冻结同一个 worker；同一任务追加 follow-up 时 `continue_worker` 在送达后解冻它，follow-up 进入下一个 step 时再核对一次（`report_task` 可能在追加之后才执行）并把已交付的 `completed` 任务重新打开为 `running`，Worker 完成补充后再次调用 `report_task`（`src/continue.js:412-414`、`src/worker-reopen.js`、`index.js:120-145`）。Router 的 `stop_worker` 和面板停止走同一条路径：Task 先写成 `cancelled`，再用 `ctx.subagents.interrupt` 中断当前回合，保留 Session 记录以便打开查看；删除任务时会等待 worker 离开运行态后才移除记录（`src/worker-stop.js`、`src/worker-control.js`）。
 ### Reviewer
 
 `review_worker_commit` 启动独立子代理，标签 `Independent code review`，工作目录为 Worktree；非 Git 项目为项目根，delivery 为 `caller`，深度 2；启动前在审查根目录补建缺失的 `./tmp`（`src/review.js:154-181`）。审查请求自动带上 Task 的 `attachmentPaths` 文本和 `files` / `images` 附件块；worker 仍可以在审查请求里额外附带本地截图，图片块追加在这些附件之后；接收方模型必须声明图片输入。
@@ -146,7 +146,7 @@ change 和 merge 任务的 Worker 回合按以下顺序落定（`index.js:359-42
 - 精确匹配的 PR 在 GitHub 上被合并，面板读取时只在显示层显示为 `merged`，不写回存储状态；发送 PR 动作遇到这种 PR 时仍会落盘为 `merged`（`src/git-actions.js:204-239`、`src/git-actions.js:542-551`）。
 - 面板读取时发现 worker HEAD 不是基础 commit，且已包含在基础分支中，只在显示层按已完成展示；worktree 已不在时改用记录的 reviewed HEAD 核对。存储状态属于 `review-required`、`awaiting-merge`、`awaiting-ci`、`merge-queued`、`publishing`、`merging`、`delivery-blocked` 时也不会因读取而回写 `merged`；`continue_worker` 会在恢复前核对已合入事实并拒绝，归档清理按推导出的已完成状态释放存档。没有自有提交的分支不算合并（`src/git-actions.js:370-383`、`src/continue.js:155-192`、`src/archive-cleanup.js:8-18`）。
 
-report 任务在 `report_task` 执行时到 `completed`；回合结束仍未调用 `report_task` 时到 `failed`，失败原因是 `Report-only task ended without report_task`（`src/report-tool.js:49-56`、`index.js:371`）。面板读取带 `report` 记录的任务时只在显示层按「仅回答」收尾（存储状态不写回，过期的交付状态显示为 `completed`），不进入分支、审查或合并推导；仍在运行且没交付报告的 report 任务显示运行中，失败则保持失败。
+report 任务在 `report_task` 执行时到 `completed` 并冻结 worker；回合结束仍未调用 `report_task` 时到 `failed`，失败原因是 `Report-only task ended without report_task`（`src/report-tool.js:49-56`、`index.js:405`）。已交付的 report 任务被追加 follow-up 时会从 `completed` 重新打开：运行中的 worker 由 `continue_worker` 当场解冻，follow-up 进入下一个 step 时任务回到 `running`；已结束的 worker 先回到 `resuming`，再由同一 step 的开头改为 `running`，Worker 完成后再次调用 `report_task` 交付更新后的报告。面板读取带 `report` 记录的任务时，已结束的按「仅回答」收尾（存储状态不写回，过期的交付状态显示为 `completed`），被 follow-up 重新打开的 `running`/`resuming` 显示运行中；两种情况都不进入分支、审查或合并推导，仍在运行且没交付报告的 report 任务显示运行中，失败则保持失败（`src/git-actions.js:333-344`、`src/status.js:15-22`）。
 
 Router 可以用 `stop_worker` 停止运行中、排队中或已经报告但 worker 仍在跑 memory 收尾的 Task，安装 owner 也可以从面板停止或删除 Task。停止把 Task 写成 `cancelled` 并中断 worker，名额立即释放，记录保留；删除会先停止并等待 worker 离开运行态，再移除记录和 worker 会话映射，不回收 worker 分支或 Worktree；`merging` 或 `publishing` 中的 Task 不能删除。等待超过 10 秒时删除返回 `409`，记录保留。任务标签页的「一键删除」对标签页里的全部任务（不受筛选影响）逐条复用同一删除路径，`merging` 或 `publishing` 中的 Task 由 Host 拒绝并保留，成功行就地移除、失败行保留并显示错误（`src/board.js:23-124`、`src/worker-stop.js`、`src/worker-control.js:22-42`、`src/task-store.js:106-147`、`client.js:1014-1048`、`client.js:1411-1421`）。
 
@@ -163,7 +163,7 @@ Router 可以用 `stop_worker` 停止运行中、排队中或已经报告但 wor
 
 回合没有以 `completed` 结束，或 change/merge 任务没有 Worktree，Task 落为 `failed`，记录 `stopReason` 和 `finishedAt`；Worker 冻结（`index.js:370-391`）。这与用户停止不同：`cancelled` 只由 Router 的 `stop_worker` 或面板停止写入，worker 被主动中断且名额立即释放，面板把它按失败显示；`failed` 表示回合失败，`delivery-blocked`/`merge-conflict` 表示交付被自动阻塞，三者不会互相覆盖。
 
-已有 Worktree 的 Git 项目 `failed` Task 可以用 `continue_worker` 恢复；BLOCKED 在创建 Worktree 前就结束的 Git change/merge Task（`failed`、没有 Worktree）也可以恢复，续派发消息会要求 Worker 先创建 Worktree。非 Git 项目的 `failed` 或 `review-required` Task 没有 Worktree，但项目根仍在，同样可以恢复；report 任务用只读检查、只允许在 `./tmp` 下写临时文件、联网检索和 `report_task` 的恢复消息。非 Git 项目在派发后才变成 Git 仓库（`git init` 并提交）时，恢复会先重新读取项目根的 Git 事实，把 Task 切换为 Git 模式并写入当前基础分支和基础 commit，Worker 改为先创建 Worktree；排队中的任务在启动前也会这样切换。Task 处于 `resuming` 时再次追加指令会继续恢复中的会话，不会被当作不可恢复。`queued` 或 `starting` 的 Task 还没有 Worker 回合，`continue_worker` 先把要求记录为待启动 follow-up，Worker 启动后按顺序在 dispatch 消息之后送达，不需要稍后重试。已经合并、已删除 worker 分支、记录的 Worktree 已不存在，或处于 `awaiting-ci`、`publishing`、`merging`、`delivery-blocked` 等交付状态的 Task 仍拒绝恢复，只能重新派发（`src/continue.js:140-197`、`src/continue.js:412-451`、`src/git-mode.js`）。
+已有 Worktree 的 Git 项目 `failed` Task 可以用 `continue_worker` 恢复；BLOCKED 在创建 Worktree 前就结束的 Git change/merge Task（`failed`、没有 Worktree）也可以恢复，续派发消息会要求 Worker 先创建 Worktree。非 Git 项目的 `failed` 或 `review-required` Task 没有 Worktree，但项目根仍在，同样可以恢复；report 任务用只读检查、只允许在 `./tmp` 下写临时文件、联网检索和 `report_task` 的恢复消息，已经交付过报告的 report 任务同样可以恢复，恢复后再次 `report_task` 交付更新。非 Git 项目在派发后才变成 Git 仓库（`git init` 并提交）时，恢复会先重新读取项目根的 Git 事实，把 Task 切换为 Git 模式并写入当前基础分支和基础 commit，Worker 改为先创建 Worktree；排队中的任务在启动前也会这样切换。Task 处于 `resuming` 时再次追加指令会继续恢复中的会话，不会被当作不可恢复。`queued` 或 `starting` 的 Task 还没有 Worker 回合，`continue_worker` 先把要求记录为待启动 follow-up，Worker 启动后按顺序在 dispatch 消息之后送达，不需要稍后重试。已经合并、已删除 worker 分支、记录的 Worktree 已不存在，或处于 `awaiting-ci`、`publishing`、`merging`、`delivery-blocked` 等交付状态的 Task 仍拒绝恢复，只能重新派发（`src/continue.js:143-200`、`src/continue.js:418-457`、`src/git-mode.js`）。
 
 ### 审查未通过
 
@@ -188,7 +188,7 @@ GitHub 写入不自动重试。PR 尚未创建时的发送失败可以从 `deliv
 
 ### follow-up 发送失败
 
-发送失败会删除刚记录的要求。只有本次把已结束的 Task 重新打开时标为 `failed`；目标是运行中的 Task 时保持 `running`，恢复中的 Task 保持 `resuming`；排队或启动中的 Task 记录待启动 follow-up 并在 Worker 启动后按顺序送达，记录或投递失败时保持原状态并回滚这次新增的授权（`src/continue.js:330-354`、`src/continue.js:412-467`）。
+发送失败会删除刚记录的要求。只有本次把已结束的 Task 重新打开时标为 `failed`，原本已交付报告的 report 任务保持 `completed`；目标是运行中的 Task 时保持 `running`，恢复中的 Task 保持 `resuming`；排队或启动中的 Task 记录待启动 follow-up 并在 Worker 启动后按顺序送达，记录或投递失败时保持原状态并回滚这次新增的授权（`src/continue.js:333-357`、`src/continue.js:418-477`）。
 
 ### 未完成的工作
 

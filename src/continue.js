@@ -10,6 +10,7 @@ import { validateLandFlag } from './validation.js'
 import { attachmentPathLines, collectUserAttachments } from './input-attachments.js'
 import { fileBlocksFromReferences, imageBlocksFromReferences } from './message-images.js'
 import { buildFollowUpUpdate } from './worker-prompt.js'
+import { reopenWorker } from './worker-reopen.js'
 
 // `resuming` may be retried: a follow-up there joins the resume already in
 // flight instead of treating the intermediate state as unresumable.
@@ -137,6 +138,9 @@ async function requirementsMayBeLost(ctx, sessionId, worker, signal) {
  * the follow-up message tells it to create the worktree once it resumes.
  */
 function resumeRefusal(task) {
+  // A report task ends by delivering its report instead of publishing work, so
+  // a follow-up on that report reopens `completed` for another delivery.
+  if (task.mode === 'report' && task.status === 'completed') return undefined
   if (!RESUMABLE_STATUSES.has(task.status)) {
     return task.status === 'merged' || task.status === 'completed'
       ? `Task ${task.id} is already ${task.status}; dispatch new work instead of resuming it`
@@ -406,6 +410,9 @@ export function createContinueTool(ctx) {
           if (granted) await rollbackTaskLanding(ctx, taskId)
           throw error
         }
+        // report_task may have frozen this worker when it delivered its report;
+        // this follow-up reopens it, and its next step reopens the task.
+        reopenWorker(record.workerSessionId)
         return `Follow-up delivered to running worker ${record.workerSessionId} for ${taskId}${followUpId ? '' : '; it could not be recorded for review'}.`
       }
       if (NOT_STARTED_STATUSES.has(record.status)) {
@@ -459,11 +466,15 @@ export function createContinueTool(ctx) {
       } catch (error) {
         if (followUpId) await dropFollowUp(ctx, taskId, followUpId)
         if (reopened) {
-          await updateTask(taskId, current => ['resuming', 'running'].includes(current.status) ? { status: 'failed' } : {})
+          // A delivered report task keeps its delivered state when the resume
+          // could not even be delivered.
+          const fallback = record.mode === 'report' && record.status === 'completed' ? 'completed' : 'failed'
+          await updateTask(taskId, current => ['resuming', 'running'].includes(current.status) ? { status: fallback } : {})
         }
         if (granted) await rollbackTaskLanding(ctx, taskId)
         throw error
       }
+      reopenWorker(record.workerSessionId)
       return `Follow-up delivered to worker ${record.workerSessionId} for ${taskId}; the worker decides whether it belongs${followUpId ? '' : '; the follow-up could not be recorded for review'}.`
     },
   }

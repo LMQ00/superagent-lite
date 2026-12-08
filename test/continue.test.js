@@ -642,6 +642,72 @@ test('continue_worker refuses delivery states that are no longer unpublished wor
   }
 })
 
+test('continue_worker reopens a delivered report task for a running worker', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const { readTask, updateTask } = await import('../src/task-store.js')
+  const { registerWorkerReopen, forgetWorkerReopen } = await import('../src/worker-reopen.js')
+  const id = '9000000000000001'
+  await taskFixture(id)
+  await updateTask(id, {
+    mode: 'report', status: 'completed', report: { message: 'First report', at: new Date().toISOString() },
+    finishedAt: new Date().toISOString(), stopReason: 'completed',
+  })
+  const reopened = []
+  const reopen = () => reopened.push('worker')
+  registerWorkerReopen('worker', reopen)
+  try {
+    const sends = []
+    const tool = createContinueTool(context(sends, 'running'))
+    const text = await tool.execute({ taskId: id, task: 'Add a section' }, { agent: { id: 'router' }, signal: new AbortController().signal })
+    assert.match(text, /running worker/)
+    assert.match(sends[0].text, /Requirements update for the same task/)
+    assert.match(sends[0].text, /This is a report-only task: do not create a worktree or commit/)
+    assert.match(sends[0].text, /call report_task once with the updated conclusion and evidence/)
+    assert.deepEqual(reopened, ['worker'])
+    // The next step reopens the task itself; the running append only lifts the
+    // freeze and reports the follow-up.
+    assert.equal((await readTask(id)).status, 'completed')
+    assert.deepEqual(await followUpTexts(id), ['Add a section'])
+  } finally {
+    forgetWorkerReopen('worker', reopen)
+  }
+})
+
+test('continue_worker resumes a delivered report task with report-only rules', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const { readTask, updateTask } = await import('../src/task-store.js')
+  const id = '9000000000000002'
+  await taskFixture(id)
+  await updateTask(id, {
+    mode: 'report', status: 'completed', report: { message: 'First report', at: new Date().toISOString() },
+    finishedAt: new Date().toISOString(), stopReason: 'completed',
+  })
+  const sends = []
+  const tool = createContinueTool(context(sends))
+  const text = await tool.execute({ taskId: id, task: 'Add a section' }, { agent: { id: 'router' }, signal: new AbortController().signal })
+  assert.match(text, /Follow-up delivered/)
+  assert.match(sends[0].text, /report-only/)
+  assert.match(sends[0].text, /only scratch files under \.\/tmp may be written/)
+  assert.match(sends[0].text, /call report_task once with the conclusion and evidence/)
+  assert.doesNotMatch(sends[0].text, /call create_worktree once/)
+  assert.equal((await readTask(id)).status, 'resuming')
+  assert.deepEqual(await followUpTexts(id), ['Add a section'])
+})
+
+test('continue_worker still refuses a completed change task', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const { readTask, updateTask } = await import('../src/task-store.js')
+  const id = '9000000000000003'
+  await taskFixture(id)
+  await updateTask(id, { status: 'completed' })
+  const tool = createContinueTool(context([]))
+  await assert.rejects(
+    tool.execute({ taskId: id, task: 'More work' }, { agent: { id: 'router' }, signal: new AbortController().signal }),
+    /is already completed; dispatch new work instead of resuming it/,
+  )
+  assert.equal((await readTask(id)).status, 'completed')
+})
+
 test('continue_worker steers an active worker even when the task record is settled', async () => {
   const { createContinueTool } = await import('../src/continue.js')
   const { readTask, updateTask } = await import('../src/task-store.js')

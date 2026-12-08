@@ -32,7 +32,7 @@ async function taskForWorker(taskId, workerId, mode = 'change', { worktree = tru
 
 async function workerWiring(workerId, projectRoot, structured, { fail = false, beforeCreate, workingDirectory, onActivate } = {}) {
   const { apply } = await import('../index.js')
-  const listeners = new Map()
+  const { listeners, on } = listenerStore()
   const activations = []
   const registered = []
   const warnings = []
@@ -54,7 +54,7 @@ async function workerWiring(workerId, projectRoot, structured, { fail = false, b
     logger: { warn: message => warnings.push(message) },
     inject() {},
     effect() { return () => {} },
-    on(name, handler) { listeners.set(name, handler) },
+    on,
     agents: { get() {}, list: () => [] },
     agentPresets: { composedPreset: () => 'superagent-lite-worker' },
     tools: { register(tool, options) { globalTools.push({ tool, options }); return () => {} } },
@@ -103,6 +103,26 @@ async function workerWiring(workerId, projectRoot, structured, { fail = false, b
     agent, activations, registered, warnings, contexts, listeners, events, skillProviders, globalTools,
     message: () => registered.find(tool => tool.name === 'message_router'),
     guard: args => guard(args),
+  }
+}
+
+// The plugin registers two `agent/pre-step` listeners (the catalog guard and
+// the worker reopen hook); keep the waterfall for that event and a single
+// handler for the other events, which the tests emit directly.
+function listenerStore() {
+  const listeners = new Map()
+  return {
+    listeners,
+    on(name, handler, options) {
+      const existing = listeners.get(name)
+      if (name !== 'agent/pre-step' || typeof existing !== 'function') {
+        listeners.set(name, handler)
+        return
+      }
+      listeners.set(name, options?.prepend
+        ? (payload, next) => handler(payload, () => existing(payload, next))
+        : (payload, next) => existing(payload, () => handler(payload, next)))
+    },
   }
 }
 
@@ -448,12 +468,12 @@ test('a memory helper adds the write tool while every role already has the knowl
   const { apply } = await import('../index.js')
   const { expectHelper } = await import('../src/helper-guard.js')
   await taskForWorker('e'.repeat(16), 'worker-e')
-  const listeners = new Map()
+  const { listeners, on } = listenerStore()
   const ctx = {
     logger: { warn() {} },
     inject() {},
     effect() { return () => {} },
-    on(name, handler) { listeners.set(name, handler) },
+    on,
     agents: { get() {}, list: () => [] },
     agentPresets: { composedPreset() {} },
     tools: { register() { return () => {} } },
@@ -501,13 +521,13 @@ test('a memory helper adds the write tool while every role already has the knowl
 test('knowledge read tools are registered on the app context for every role and preset', async () => {
   const { apply } = await import('../index.js')
   const projectRoot = join(home, 'app-context-project')
-  const listeners = new Map()
+  const { listeners, on } = listenerStore()
   const globalTools = []
   const ctx = {
     logger: { warn() {} },
     inject() {},
     effect() { return () => {} },
-    on(name, handler) { listeners.set(name, handler) },
+    on,
     agents: { get() {}, list: () => [] },
     agentPresets: { composedPreset() {} },
     workingDirectory: { get: () => projectRoot },

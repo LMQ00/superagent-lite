@@ -230,7 +230,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | `Landing requires a git repository; this project is not under git` | 非 Git 项目不能推送、开 PR 或合并；去掉 `land` 后按 change 流程交付 |
 | `This project is not a git repository; work directly in the project folder` | 非 Git 任务调用了 `create_worktree`；直接在工作区修改并调用 `review_worker_commit` |
 | `Create the assigned project worktree before using any other tool.` | Git 项目的 Worker 在 `create_worktree` 前用了别的工具；只读的 `knowledge_query` / `knowledge_get` 除外，让它先创建或进入 Worktree |
-| `This worker is frozen.` | Worker 的 subagent 已结束；用 `continue_worker` 恢复 Task，或重新派发 |
+| `This worker is frozen.` | Worker 的 subagent 已结束，或 report 任务已用 `report_task` 交付；用 `continue_worker` 恢复 Task（会解冻同一个 worker），或重新派发 |
 | `This worker has no matching project task` | 当前 Session 不是该 Task 的 Worker；重新派发，不要复用 Session |
 | `Dispatch <id> is already being established; inspect the task board before retrying` | 同一派发对应的 Task 处于 `starting` 或 `failed`；查看「项目任务」后用新输入派发；`queued` 的同名 Task 会直接返回 |
 | `Task id is already owned by another Session or project` | 同一派发 ID 已属于另一个 Router Session 或另一个项目；换一个输入或改回原项目处理 |

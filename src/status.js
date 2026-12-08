@@ -14,14 +14,17 @@ const FAILED = new Set(['failed', 'delivery-blocked', 'merge-conflict', 'interru
 export function panelStatus(task, facts = {}) {
   const status = task?.status
   if (typeof status !== 'string') return 'failed'
-  // A delivered report is the task's completed state even when the stored
-  // status is stale: report_task never enters review or merge.
-  if (task.report) return 'answer'
   if (task.mode === 'report') {
-    if (status === 'completed') return 'answer'
+    // A follow-up reopens a delivered report task, so a live status wins over
+    // the recorded report; a settled stale status still shows the delivery.
+    if (RUNNING.has(status)) return 'running'
+    if (task.report || status === 'completed') return 'answer'
     if (FAILED.has(status)) return 'failed'
     return 'running'
   }
+  // A delivered report is the task's completed state even when the stored
+  // status is stale: report_task never enters review or merge.
+  if (task.report) return 'answer'
   if (task.git === false) {
     // Without git there is no branch to merge or publish, so an approved
     // workspace review is the delivered state instead of "unmerged".

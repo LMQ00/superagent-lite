@@ -331,10 +331,12 @@ export function createGitManager(ctx, dependencies = {}) {
     // A merged Task is terminal; re-reading GitHub every 30 seconds only adds a
     // `gh` spawn to each panel load and cannot change the row.
     if (task.prUrl && task.status !== 'merged') pr = await pullRequestFacts(task, signal)
-    // A report-only task has no review or merge path. Once report_task delivered
-    // its conclusion it is complete even if the stored status is stale.
+    // A report-only task has no review or merge path. A follow-up reopens a
+    // delivered report task, so a live status stays running; a settled stale
+    // status still shows the delivery.
     if (task.mode === 'report' || task.report) {
-      const delivered = Boolean(task.report) || (task.mode === 'report' && DELIVERY_PHASE_STATUSES.includes(task.status))
+      const live = RUNNING_STATUSES.includes(task.status)
+      const delivered = !live && (Boolean(task.report) || (task.mode === 'report' && DELIVERY_PHASE_STATUSES.includes(task.status)))
       return {
         status: panelStatus({ ...task, status: delivered ? 'completed' : task.status }),
         failure: delivered ? undefined : task.failure,

@@ -31,6 +31,9 @@ export function buildFollowUpUpdate({ text, record, land, switchedToGit = false,
   if (switchedToGit) {
     rules.push('This project is now a git repository: call create_worktree once and apply the update in the assigned worktree and branch; commit the update there and request review before finishing.')
   }
+  if (record.mode === 'report') {
+    rules.push('This is a report-only task: do not create a worktree or commit, and when the update is answered, call report_task once with the updated conclusion and evidence.')
+  }
   rules.push(
     record.git === false ? nonGitLandingRule() : landingRule(land, record.baseBranch, record.mode),
     landingAuthorizationRule(),
