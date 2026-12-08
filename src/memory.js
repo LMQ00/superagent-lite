@@ -6,7 +6,7 @@ import {
 import { clearHelperExpectation, expectHelper } from './helper-guard.js'
 import { routerDirectory } from './project-scope.js'
 import { startActivation } from './subagent-start.js'
-import { taskForSession } from './task-store.js'
+import { listTasks, taskForSession } from './task-store.js'
 import { enforceArchiveQuota } from './archive-cleanup.js'
 
 const store = createMemoryStore()
@@ -559,7 +559,7 @@ export function createKnowledgeWriteTool(ctx) {
   }
 }
 
-export async function archiveWorkerTurn(session, end, archive = store.archive) {
+export async function archiveWorkerTurn(session, end, archive = store.archive, tasks = listTasks) {
   if (end.type !== 'turn/end') return
   let start = end.seq - 1
   for (; start >= session.firstLiveSeq; --start) {
@@ -573,7 +573,7 @@ export async function archiveWorkerTurn(session, end, archive = store.archive) {
     turn: end.data.turn, startSeq: start, endSeq: end.seq, references, events,
   })
   if (typeof archive.clean === 'function' && typeof archive.usage === 'function') {
-    await enforceArchiveQuota(archive)
+    await enforceArchiveQuota(archive, { tasks })
   }
 }
 

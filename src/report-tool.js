@@ -28,7 +28,16 @@ export function createReportTool(ctx, agent, taskId, admit, onReported) {
       if (!text || text.length > 20000) throw new Error('Report must contain 1-20000 characters')
       if (task.git !== false) {
         const head = await runCommand(ctx, ['rev-parse', '--verify', 'HEAD^{commit}'], task.projectRoot, exec.signal)
-        if (head !== task.baseCommit) throw new Error('Report-only tasks must not commit or move HEAD')
+        // Another task may land on the base branch while this one inspects, so
+        // HEAD may advance; only a rewritten or unrelated history is refused.
+        if (head !== task.baseCommit) {
+          try {
+            await runCommand(ctx, ['merge-base', '--is-ancestor', task.baseCommit, head], task.projectRoot, exec.signal)
+          } catch (error) {
+            if (error.exitCode === 1) throw new Error('Report-only tasks must not rewrite HEAD or switch to unrelated history')
+            throw error
+          }
+        }
         const dirty = await runCommand(ctx, ['status', '--porcelain', '--untracked-files=all'], task.projectRoot, exec.signal)
         if (dirty.split('\n').some(line => line && line !== '?? .agents/worktrees/.gitignore' && !isUntrackedTmpChange(line))) {
           throw new Error('Report-only tasks must leave the project checkout unchanged')
