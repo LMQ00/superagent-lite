@@ -461,6 +461,7 @@ test('a closed pull request is failed and a merged pull request is completed', a
   const closedStore = taskStore([closed])
   const closedView = (await managerFor(closedStore, { gh: ghClosed }).list([closed], signal)).get(closed.id)
   assert.equal(closedView.status, 'failed')
+  assert.equal(closedView.failure, 'The pull request was closed')
   assert.deepEqual(closedStore.updates, [])
   assert.equal((await closedStore.readTask(closed.id)).status, 'awaiting-ci')
   const mergedGh = async () => JSON.stringify({

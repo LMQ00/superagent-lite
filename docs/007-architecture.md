@@ -205,13 +205,13 @@ merge worker 的 `request_pull_request` 工具和 PR 投递。工具只接受用
 | → `running`，Worktree 保存后 | `src/worktree-tool.js` |
 | → `resuming` | `src/continue.js` |
 | → `review-required` | `index.js` |
-| → `awaiting-merge` | `index.js`；`src/git-actions.js` 在读取时修正 |
+| → `awaiting-merge` | `index.js`；`src/git-actions.js` 在合并或发送 PR 动作前由 `refreshDeliverable` 修正（读取只显示，不写记录） |
 | → `merging` | `src/merge.js` |
 | → `merged`，本地合并 | `src/merge.js`（由 `src/delivery-runner.js` 在 merge 意图审查通过后调用） |
 | → `merged`，精确 PR 已合并 | `src/git-actions.js` |
-| → `merged`，worker HEAD 已包含在基础分支 | `src/git-actions.js`，读取时；HEAD 不是基础 commit，且存储状态属于交付状态 |
+| → `merged`，worker HEAD 已包含在基础分支 | `src/git-actions.js`，合并或发送 PR 动作前刷新时；HEAD 不是基础 commit，且存储状态属于交付状态。读取只在显示层按已完成展示 |
 | → `publishing` | `src/git-actions.js` |
-| → `awaiting-ci` | `src/github.js`；`src/git-actions.js` 在读取时修正 |
+| → `awaiting-ci` | `src/github.js`；读取只在显示层推导 PR 事实，发送 PR 动作再按 `src/git-actions.js` 的记录写入 |
 | → `delivery-blocked`，审查后 HEAD 检查失败 | `index.js` |
 | → `delivery-blocked`，发送失败 | `src/git-actions.js` |
 | → `delivery-blocked`，本地合并失败 | `src/merge.js` |

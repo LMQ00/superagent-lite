@@ -378,6 +378,7 @@ export function createGitManager(ctx, dependencies = {}) {
       ...task,
       status: merged && DELIVERY_STATUSES.includes(task.status) ? 'merged' : healed ? 'awaiting-merge' : task.status,
       ...(merged && mergedInPr ? { prState: 'MERGED' } : {}),
+      ...(closed ? { failure: 'The pull request was closed' } : {}),
       ...(healed ? { failure: undefined } : {}),
     }
     const worker = ctx.agents?.get?.(task.workerSessionId)
