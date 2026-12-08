@@ -1,5 +1,6 @@
 import { listTasks, readTask, updateTask } from './task-store.js'
 import { runCommand, runProcess } from './process.js'
+import { deliveryStatusReason, isDeliverableStatus, isReviewedHead } from './delivery.js'
 import { githubRepository, pullRequestUrl } from './github.js'
 
 const REPOSITORY = /^([A-Za-z0-9-]+)\/([A-Za-z0-9_.-]+)$/
@@ -105,11 +106,11 @@ async function targetBranches(task, records, git) {
     const head = await git(['rev-parse', '--verify', `refs/heads/${branch}^{commit}`])
     const owner = records.find(record => record.projectRoot === task.projectRoot &&
       record.worktree?.branch === branch &&
-      record.review?.approved === true &&
-      record.review.head === head)
+      isReviewedHead(record, head))
     if (!owner) {
       throw new Error(`The target branch ${branch} has no approved review; open a pull request only after its review passes`)
     }
+    if (!isDeliverableStatus(owner.status, true)) throw new Error(deliveryStatusReason(owner.status))
     const merged = head === baseTip ||
       await git(['merge-base', '--is-ancestor', head, baseTip]).then(() => true, () => false)
     if (merged) throw new Error(`The target branch ${branch} is already merged into ${task.baseBranch}`)

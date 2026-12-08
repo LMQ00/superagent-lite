@@ -1,3 +1,5 @@
+import { approvedReviewHead } from './delivery.js'
+
 // The panel status answers what a person can do with a Task. It is derived from
 // the stored Task plus the Git and Review facts, never written back as a stored
 // lifecycle status: "unmerged" and "unreviewed" are display states, while
@@ -52,9 +54,9 @@ export function reviewKey(projectRoot, head) {
 export function reviewIndex(records) {
   const index = new Map()
   for (const record of records ?? []) {
-    const review = record?.review
-    if (review?.approved === true && typeof review.head === 'string' && typeof record.projectRoot === 'string') {
-      index.set(reviewKey(record.projectRoot, review.head), review)
+    const head = approvedReviewHead(record?.review)
+    if (head !== undefined && typeof record.projectRoot === 'string') {
+      index.set(reviewKey(record.projectRoot, head), record.review)
     }
   }
   return index

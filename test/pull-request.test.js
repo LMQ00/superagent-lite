@@ -12,6 +12,7 @@ function target(id, branch, head, title = 'Delivered work') {
     id,
     title,
     projectRoot: '/repo',
+    status: 'awaiting-merge',
     worktree: { branch },
     review: { approved: true, head },
   }
@@ -137,6 +138,23 @@ test('a target branch without an approved review is refused', async () => {
     /sl-second has no approved review/,
   )
   assert.equal(run.created.length, 0)
+})
+
+test('a target branch outside the delivery statuses is refused even with its approved head', async () => {
+  for (const status of ['cancelled', 'running', 'completed']) {
+    const run = fixture({
+      records: [
+        target('1000000000000001', 'sl-first', firstHead, 'Delivered work'),
+        target('1000000000000002', 'sl-second', secondHead, 'Delivered work'),
+      ],
+    })
+    run.records[0] = { ...run.records[0], status }
+    await assert.rejects(
+      publishPullRequests(run.ctx, task(), undefined, { git: run.git, gh: run.gh, records: run.records, updateTask: run.record }),
+      new RegExp(`The task is ${status}`),
+    )
+    assert.equal(run.created.length, 0)
+  }
 })
 
 test('a target branch already merged into the base branch is refused', async () => {

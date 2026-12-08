@@ -99,6 +99,22 @@ test('authorized pushes to another branch, another commit, or another checkout a
   assert.match(checkLandingCommand(`git push origin :${facts.branch}`, state, facts.worktree), /may not delete/)
 })
 
+test('an abbreviated SHA cannot name a branch that points at another commit', async () => {
+  const facts = await fixture('short-hash')
+  const state = stateFor({ ...facts, land: true })
+  const short = facts.head.slice(0, 7)
+  // Git resolves a ref named like the abbreviated SHA before the object prefix,
+  // so this branch would push an unreviewed commit to the assigned branch.
+  git(facts.repo, ['branch', short, facts.base])
+  assert.match(
+    checkLandingCommand(`git push origin ${short}:refs/heads/${facts.branch}`, state, facts.worktree),
+    /reviewed commit/,
+  )
+  assert.equal(checkLandingCommand(`git push origin ${facts.head}:refs/heads/${facts.branch}`, state, facts.worktree), undefined)
+  assert.equal(checkLandingCommand(`git push origin HEAD:refs/heads/${facts.branch}`, state, facts.worktree), undefined)
+  assert.equal(checkLandingCommand(`git push origin ${facts.branch}`, state, facts.worktree), undefined)
+})
+
 test('a merge task cannot land from another checkout or commit either', async () => {
   const facts = await fixture('merge-scope')
   const state = stateFor({ ...facts, land: true, mode: 'merge' })

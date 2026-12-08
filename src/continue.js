@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readTask, updateTask } from './task-store.js'
+import { reviewedHead } from './delivery.js'
 import { runCommand, runProcess } from './process.js'
 import { pullRequestUrl } from './github.js'
 import { grantLanding, landingAuthorizationRule, landingRule, nonGitLandingRule, revokeLanding } from './landing.js'
@@ -159,7 +160,7 @@ function resumeRefusal(task) {
  */
 async function mergedRefusal(ctx, task, signal) {
   if (task.mode === 'report' || task.git === false) return undefined
-  const head = task.review?.approved === true && typeof task.review.head === 'string' ? task.review.head : undefined
+  const head = reviewedHead(task)
   const base = task.worktree?.baseCommit ?? task.baseCommit
   if (!head || head === base) return undefined
   const root = task.projectRoot
