@@ -14,6 +14,7 @@ import { createGitManager } from './src/git-actions.js'
 import { createDispatchGuard } from './src/turn-guard.js'
 import { createMessageRouterTool } from './src/message-router.js'
 import { createReportTool } from './src/report-tool.js'
+import { forgetWorkerReopen, registerWorkerReopen } from './src/worker-reopen.js'
 import { isTmpWrite } from './src/tmp-write.js'
 import { createSettingsPanelHandler } from './src/settings-panel.js'
 import { completionProjectedTasks } from './src/archive-cleanup.js'
@@ -115,6 +116,31 @@ export async function apply(ctx) {
     void tracked.finally(() => jobs.delete(tracked))
   }
   const lifetime = new AbortController()
+
+  // report_task ends a report task by delivering its report and freezes the
+  // worker so it cannot keep working past the delivery. A follow-up on the
+  // same task reaches the worker as the next step, so that step must lift the
+  // freeze and reopen the delivered report task before its tools resolve.
+  ctx.on('agent/pre-step', async ({ agent: candidate, messages }, next) => {
+    const entry = workers.get(candidate.id)
+    if (!entry || !messages?.some(message => message?.source?.kind === 'agent-message')) return next()
+    try {
+      const current = await readTask(entry.taskId)
+      if (current?.status === 'cancelled') return next()
+      if (current?.status === 'completed') {
+        if (current.mode !== 'report') return next()
+        await updateTask(entry.taskId, latest =>
+          latest.mode === 'report' && latest.status === 'completed' ? { status: 'running' } : {})
+      } else if (current?.status === 'starting' || current?.status === 'resuming') {
+        await updateTask(entry.taskId, latest =>
+          latest.status === current.status ? { status: 'running' } : {})
+      }
+      entry.state.frozen = false
+    } catch (error) {
+      ctx.logger?.warn(`superagent-lite worker reopen: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    return next()
+  })
 
   // A plugin reload disposes the previous instance's registrations but leaves
   // its agents alive, so activation must be replayable: `apply` activates every
@@ -306,9 +332,14 @@ export async function apply(ctx) {
     const report = agent.ctx.tools.register(createReportTool(ctx, agent, task.id, () => !state.frozen, () => { state.frozen = true }), {
       when: () => reportOnly && !state.frozen,
     })
+    const reopen = () => { state.frozen = false }
+    registerWorkerReopen(agent.id, reopen)
     workers.set(agent.id, {
       taskId: task.id, state, session: agent.session,
-      dispose: () => { memory?.(); projectSkill?.(); report(); message(); review(); requestPullRequest(); requestMerge(); merge(); revert(); checkout(); guard() },
+      dispose: () => {
+        forgetWorkerReopen(agent.id, reopen)
+        memory?.(); projectSkill?.(); report(); message(); review(); requestPullRequest(); requestMerge(); merge(); revert(); checkout(); guard()
+      },
     })
     markers.set(agent.id, 'message_router')
   }

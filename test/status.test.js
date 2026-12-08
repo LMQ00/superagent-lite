@@ -44,6 +44,14 @@ test('a delivered report is answer even when its stored status still needs revie
   assert.equal(panelStatus(task({ status: 'review-required', report }), {}), 'answer')
 })
 
+test('a report task reopened by a follow-up is running until it reports again', () => {
+  const report = { message: '第一次报告', at: '2026-11-24T00:00:00.000Z' }
+  for (const status of ['queued', 'starting', 'running', 'resuming']) {
+    assert.equal(panelStatus(task({ mode: 'report', status, report }), {}), 'running', status)
+  }
+  assert.equal(panelStatus(task({ mode: 'report', status: 'completed', report }), {}), 'answer')
+})
+
 test('a non-git task is completed by its workspace review instead of waiting for a merge', () => {
   const workspace = { mode: 'change', git: false }
   assert.equal(panelStatus({ ...workspace, status: 'running' }, {}), 'running')
