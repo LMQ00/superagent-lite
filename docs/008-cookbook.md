@@ -8,7 +8,7 @@
 | --- | --- |
 | Task | 工具只读当前 Task 记录，不写状态 |
 | Worker Session | 工具在 `index.js` 为该 Task 注册，并用闭包里的 `agent` 校验调用者 |
-| Worktree | 可用性沿用 `activeWorker`：Worker 必须先进入 Worktree，且未冻结 |
+| Worktree | 工具只对当前 Worker 注册（`candidate === agent`）；Worktree 和 Task 状态由 execute 校验，冻结由工具守卫统一拒绝 |
 | Review / Reviewer | Reviewer 继承 Worker 工具集，但 helper 守卫只放行审查白名单；`read_task` 不在白名单内 |
 | Panel | 不新增端点，面板不感知这个工具 |
 | 工具命名 | `read_task`，小写下划线，与现有工具命名一致 |
@@ -69,17 +69,17 @@ export function createReadTaskTool(agent, taskId, read = taskForSession) {
 import { createReadTaskTool } from './src/read-task.js'
 ```
 
-在 `activeWorker` 定义之后、消息工具注册之前加入：
+在消息工具注册之前加入：
 
 ```js
 const readTask = agent.ctx.tools.register(createReadTaskTool(agent, task.id), {
-  when: ({ agent: candidate }) => activeWorker(candidate),
+  when: ({ agent: candidate }) => candidate === agent,
 })
 ```
 
-把 `readTask` 加进 `workers.set` 的 dispose 列表，与现有工具一起释放（`index.js:337-343`）。
+把 `readTask` 加进 `workers.set` 的 dispose 列表，与现有工具一起释放（`index.js:341-347`）。
 
-- **`when` 用 `activeWorker`。** 它要求调用者就是该 Worker 且未冻结（`index.js:314`），不再检查 Worktree；参考现有的 `review_worker_commit` / `message_router`，工具可以提前可见，由 execute 校验 Worktree 和状态。冻结后不可用；report 任务追加 follow-up 时由 `src/worker-reopen.js` 解冻，`report_task` 自己的 `when` 也随之恢复。
+- **`when` 只校验调用者。** 用 `candidate === agent`，不检查 Worktree，也不判断冻结；参考现有的 `review_worker_commit` / `message_router`，工具可以提前可见，由 execute 校验 Worktree 和状态。冻结由工具守卫统一拒绝（`index.js:276-296`），因为 Host 在每个 step 先解析工具集再跑 `agent/pre-step`：追加 follow-up 并被解冻的 Worker 必须在同一步就能看到自己需要的工具（例如 report 任务的 `report_task`）。
 - **注册位置在 `activate` 内。** `agent/created`、重载后的存活 agent 扫描和 `session/event` 兜底都走同一条路径，该路径已经完成 Task 归属核对；不要把工具注册到 `router.js`。
 - **不要另建全局工具。** 工具只能看到闭包绑定的那个 Task，避免 `read_task` 变成跨 Task 读取入口。
 
@@ -182,7 +182,7 @@ review_worker_commit({ images: ['artifacts/before.png', 'artifacts/after.png'] }
 ## 5. 检查清单
 
 1. `src/read-task.js` 只读 Task，不写记录。
-2. `index.js` 在 `activate` 内注册（`agent/created` 与重载后的重放共用），`when` 使用 `activeWorker`。
+2. `index.js` 在 `activate` 内注册（`agent/created` 与重载后的重放共用），`when` 只校验调用者是本 Worker。
 3. `readTask` 已加入 dispose 列表。
 4. 没有新增包导出、bundle 配置或 helper 白名单。
 5. 测试覆盖身份、状态、缺失 Task 和字段范围。

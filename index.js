@@ -294,25 +294,28 @@ export async function apply(ctx) {
       }
       return
     })
+    // The Host resolves a step's tools before `agent/pre-step`, so a worker
+    // reopened by a follow-up must still be admitted in that step. The guard
+    // denies every call while frozen, which keeps a settled worker inert
+    // without hiding the tools a reopened one needs.
     const checkout = agent.ctx.tools.register(createWorktreeTool(ctx, agent, task.id, path => { state.path = path }), {
-      when: () => !state.frozen && !reportOnly && !nonGit(),
+      when: () => !reportOnly && !nonGit(),
     })
     const merge = agent.ctx.tools.register(createMergeTool(ctx, agent, task.id), {
-      when: ({ agent: candidate }) => candidate === agent && !state.frozen && mergeMode,
+      when: ({ agent: candidate }) => candidate === agent && mergeMode,
     })
     const revert = agent.ctx.tools.register(createRevertTool(ctx, agent, task.id), {
-      when: ({ agent: candidate }) => candidate === agent && !state.frozen && mergeMode,
+      when: ({ agent: candidate }) => candidate === agent && mergeMode,
     })
     const requestMerge = agent.ctx.tools.register(createMergeIntentTool(ctx, agent, task.id), {
-      when: ({ agent: candidate }) => candidate === agent && !state.frozen && mergeMode,
+      when: ({ agent: candidate }) => candidate === agent && mergeMode,
     })
     const requestPullRequest = agent.ctx.tools.register(createPullRequestTool(ctx, agent, task.id), {
-      when: ({ agent: candidate }) => candidate === agent && !state.frozen && mergeMode,
+      when: ({ agent: candidate }) => candidate === agent && mergeMode,
     })
     const review = agent.ctx.tools.register(createReviewTool(ctx, agent, task.id), {
-      when: () => !state.frozen && !reportOnly,
+      when: () => !reportOnly,
     })
-    const activeWorker = candidate => candidate === agent && !state.frozen
     let memoryAttempted = false
     const message = agent.ctx.tools.register(createMessageRouterTool(ctx, agent, task.id, async (_text, exec) => {
       if (memoryAttempted || task.mode !== 'change' || !inCheckout()) return undefined
@@ -329,9 +332,9 @@ export async function apply(ctx) {
         ctx.logger.warn(`superagent-lite memory extraction: ${error instanceof Error ? error.message : String(error)}`)
         return undefined
       }
-    }), { when: ({ agent: candidate }) => activeWorker(candidate) })
+    }), { when: ({ agent: candidate }) => candidate === agent })
     const report = agent.ctx.tools.register(createReportTool(ctx, agent, task.id, () => !state.frozen, () => { state.frozen = true }), {
-      when: () => reportOnly && !state.frozen,
+      when: () => reportOnly,
     })
     const reopen = () => { state.frozen = false }
     registerWorkerReopen(agent.id, reopen)

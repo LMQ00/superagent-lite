@@ -200,9 +200,16 @@ test('a follow-up queued before report_task reopens the frozen report worker', a
   )
   assert.equal((await readTask(taskId)).status, 'completed')
   assert.match(guard({ name: 'read' }), /frozen/)
+  // The Host resolves this step's tools before `agent/pre-step`: the frozen
+  // worker is still admitted so the follow-up step can report once thawed,
+  // while the guard keeps every call denied until then.
+  assert.equal(registered.get('report_task').options.when(), true)
+  assert.equal(registered.get('message_router').options.when({ agent: worker }), true)
+  assert.match(guard({ name: 'report_task' }), /frozen/)
+  assert.match(guard({ name: 'message_router' }), /frozen/)
 
   // The queued follow-up opens the next step: the delivered report task is
-  // reopened and the worker is thawed before that step's tools resolve.
+  // reopened and the worker is thawed before that step's tools execute.
   await env.listeners.get('agent/pre-step')(
     { agent: worker, messages: [{ source: { kind: 'agent-message' } }] },
     async () => ({ kind: 'enter', messages: [] }),
@@ -210,6 +217,7 @@ test('a follow-up queued before report_task reopens the frozen report worker', a
   assert.equal((await readTask(taskId)).status, 'running')
   assert.equal(guard({ name: 'read' }), undefined)
   assert.equal(guard({ name: 'bash' }), undefined)
+  assert.equal(guard({ name: 'report_task' }), undefined)
   assert.equal(registered.get('report_task').options.when(), true)
 
   await registered.get('report_task').tool.execute(
@@ -239,6 +247,10 @@ test('continue_worker reopens a delivered report task whose worker already stopp
   await waitFor()
   assert.equal((await readTask(taskId)).status, 'completed')
   assert.match(guard({ name: 'read' }), /frozen/)
+  // The resumed step is resolved before the pre-step that promotes it, so the
+  // report tool must be admitted even while the worker is still frozen.
+  assert.equal(registered.get('report_task').options.when(), true)
+  assert.match(guard({ name: 'report_task' }), /frozen/)
 
   const { createContinueTool } = await import('../src/continue.js')
   const result = await createContinueTool(env.ctx).execute(
@@ -254,6 +266,7 @@ test('continue_worker reopens a delivered report task whose worker already stopp
     async () => ({ kind: 'enter', messages: [] }),
   )
   assert.equal((await readTask(taskId)).status, 'running')
+  assert.equal(guard({ name: 'report_task' }), undefined)
   assert.equal(registered.get('report_task').options.when(), true)
   await registered.get('report_task').tool.execute(
     { report: 'Updated report.' },
