@@ -568,3 +568,66 @@ test('knowledge read tools are registered on the app context for every role and 
   }
   await listeners.get('agent/created')({ agent: foreign })
 })
+
+test('a memory consolidator helper is read-only and gets no knowledge write tool', async () => {
+  const { apply } = await import('../index.js')
+  const { expectHelper } = await import('../src/helper-guard.js')
+  const { listeners, on } = listenerStore()
+  const ctx = {
+    logger: { warn() {} },
+    inject() {},
+    effect() { return () => {} },
+    on,
+    agents: { get() {}, list: () => [] },
+    agentPresets: { composedPreset() {} },
+    tools: { register() { return () => {} } },
+  }
+  await apply(ctx)
+  const registered = []
+  const checks = []
+  const projectRoot = join(home, 'consolidator-project')
+  const agent = {
+    id: 'consolidator-helper',
+    session: {
+      id: 'consolidator-helper', header: { origin: 'subagent', parentSession: 'router' }, append() {},
+    },
+    ctx: {
+      get: name => name === 'shell' ? { sandboxMode: 'workspace-write' }
+        : name === 'sandboxPolicy' ? { resolve: () => ({ mode: 'read-only' }) }
+        : undefined,
+      tools: {
+        get(name) { return name === 'knowledge_query' ? {} : undefined },
+        guard(check) { checks.push(check); return () => {} },
+        register(tool) { registered.push(tool); return () => {} },
+      },
+      on() {},
+    },
+  }
+  expectHelper('router', undefined, 'consolidator', { projectRoot })
+  await listeners.get('agent/created')({ agent })
+  assert.deepEqual(registered.map(tool => tool.name), [])
+  assert.equal(checks.length, 1)
+  assert.equal(checks[0]({ name: 'knowledge_query' }), undefined)
+  assert.equal(checks[0]({ name: 'knowledge_get' }), undefined)
+  assert.equal(checks[0]({ name: 'read' }), undefined)
+  assert.equal(checks[0]({ name: 'knowledge_write' }), undefined)
+  assert.match(checks[0]({ name: 'write' }), /Read-only helpers cannot use/)
+})
+
+test('a helper project binding resolves the project knowledge base without a worker Task', async () => {
+  const { createKnowledgeQueryTool, createMemoryStore } = await import('../src/memory.js')
+  const { expectHelper, claimHelper } = await import('../src/helper-guard.js')
+  const projectRoot = join(home, 'helper-knowledge-project')
+  const store = createMemoryStore()
+  await store.addKnowledge('This helper fact belongs to the bound project.', {
+    scope: 'project', projectRoot,
+  })
+  expectHelper('router-helper', undefined, 'consolidator', { projectRoot })
+  claimHelper('router-helper', 'consolidator-knowledge-helper')
+  const tool = createKnowledgeQueryTool({ workingDirectory: { get: () => undefined } })
+  const result = await tool.execute({ query: 'bound project' }, {
+    agent: { id: 'consolidator-knowledge-helper', session: { id: 'consolidator-knowledge-helper', header: {} } },
+    signal: new AbortController().signal,
+  })
+  assert.match(result, /#project:1 This helper fact belongs to the bound project\./)
+})

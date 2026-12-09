@@ -903,6 +903,7 @@ export function createMemoryStore(directory = join(homedir(), '.dsh', 'superagen
     writeSkills,
     deleteSkill,
     writeSessionRecord,
+    sessionRecordPath: sessionId => sessionRecordPath(root, sessionId),
     archive: Object.freeze({
       write: writeArchive, read: readArchive, usage: archiveUsage, clean: cleanArchive,
     }),

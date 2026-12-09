@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-const ROUTER_PRESET = 'superagent-lite'
+export const ROUTER_PRESET = 'superagent-lite'
 const DECISION_TOOLS = new Set([
   'dispatch_worker', 'continue_worker', 'stop_worker', 'worker_status', 'branch_status', 'remove_worker_branches',
 ])

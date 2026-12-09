@@ -1,0 +1,499 @@
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import test, { after } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const tmp = fileURLToPath(new URL('../tmp/', import.meta.url))
+await mkdir(tmp, { recursive: true })
+const home = await mkdtemp(join(tmp, 'memory-consolidator-'))
+const originalHome = process.env.HOME
+const originalAgentsHome = process.env.DSH_AGENTS_HOME
+process.env.HOME = home
+process.env.DSH_AGENTS_HOME = join(home, 'agents')
+
+after(async () => {
+  if (originalHome === undefined) delete process.env.HOME
+  else process.env.HOME = originalHome
+  if (originalAgentsHome === undefined) delete process.env.DSH_AGENTS_HOME
+  else process.env.DSH_AGENTS_HOME = originalAgentsHome
+  await rm(home, { recursive: true, force: true })
+})
+
+const {
+  DEFAULT_MEMORY_CONSOLIDATION_INTERVAL_DAYS, MEMORY_CONSOLIDATION_INTERVALS, createMemoryConsolidator,
+  defaultMemoryConsolidationState, findMemoryConsolidationRouter, isMemoryConsolidationDue,
+  memoryConsolidationCandidates, memoryConsolidationOutputSchema, memoryConsolidationPrompt,
+  memoryConsolidatorRole, normalizeMemoryConsolidationSettings, readMemoryConsolidationProject,
+  readMemoryConsolidationSettings, runMemoryConsolidation, saveMemoryConsolidationSettings,
+} = await import('../src/memory-consolidator.js')
+const { createMemoryStore } = await import('../src/memory-store.js')
+const { createMemoryConsolidatorHandler } = await import('../src/memory-consolidator-panel.js')
+const { readMemoryConsolidationState } = await import('../src/memory-consolidator.js')
+
+const PROJECT = join(home, 'project')
+const NOW = Date.parse('2026-12-09T00:00:00.000Z')
+const store = createMemoryStore()
+
+function structured(overrides = {}) {
+  return {
+    userProfile: '',
+    responsibilities: '',
+    positioning: '',
+    sharedSkills: [],
+    projectSkills: [],
+    deleteFields: [],
+    deleteSkills: [],
+    knowledge: [],
+    skipped: [],
+    workflowCandidates: 'none',
+    ...overrides,
+  }
+}
+
+function consolidationContext(overrides = {}) {
+  const activations = []
+  const ctx = {
+    logger: { warn() {} },
+    subagents: {
+      async startActivation(spec) {
+        activations.push(spec)
+        return {
+          childId: 'consolidator',
+          result: Promise.resolve({ stopReason: 'completed', structured: structured(overrides) }),
+        }
+      },
+    },
+  }
+  return { ctx, activations }
+}
+
+function routerAgent(id = 'router') {
+  return {
+    id,
+    session: { id, header: { origin: 'root' } },
+    ctx: {},
+  }
+}
+
+function consolidatorContext(structuredValue, { tasks = [], parent = routerAgent() } = {}) {
+  const activations = []
+  const ctx = {
+    logger: { warn() {} },
+    agents: {
+      get: id => id === parent.id ? parent : undefined,
+      list: () => [parent],
+    },
+    agentPresets: { composedPreset: () => 'superagent-lite' },
+    workingDirectory: { get: () => PROJECT },
+    subagents: {
+      async startActivation(spec) {
+        activations.push(spec)
+        return {
+          childId: 'consolidator',
+          result: Promise.resolve({ stopReason: 'completed', structured: structuredValue }),
+        }
+      },
+    },
+  }
+  return { ctx, activations, parent, tasks }
+}
+
+async function seedProject() {
+  await mkdir(PROJECT, { recursive: true })
+  await store.writeGlobal({ userProfile: 'Old profile.' })
+  await store.writeProject(PROJECT, { responsibilities: 'Old responsibility.', positioning: 'Old positioning.' })
+  await store.writeSkill('global', PROJECT, {
+    name: 'superagent-shared-memory', description: 'Shared inspection.', content: 'Inspect first.',
+  })
+  await store.writeSkill('project', PROJECT, {
+    name: 'old-project-skill', description: 'Old workflow.', content: 'Old steps.',
+  })
+  await store.addKnowledge('Old global fact.')
+  await store.addKnowledge('Old project fact.', { scope: 'project', projectRoot: PROJECT })
+  await store.writeSessionRecord('worker-consolidate', [
+    '# Worker session record', '', 'Session: worker-consolidate', '',
+    '[user] Always run npm test before reporting.',
+    '[assistant] Noted; the suite passed.',
+    '',
+  ].join('\n'))
+  return [{
+    id: 'a'.repeat(16),
+    title: 'Change the notes',
+    projectRoot: PROJECT,
+    mode: 'change',
+    status: 'awaiting-merge',
+    workerSessionId: 'worker-consolidate',
+    parentSessionId: 'router',
+    updatedAt: '2026-12-08T00:00:00.000Z',
+    createdAt: '2026-12-08T00:00:00.000Z',
+  }]
+}
+
+test('consolidation settings are opt-in, validated and stored per project', async () => {
+  assert.deepEqual(defaultMemoryConsolidationState(), {
+    version: 1,
+    settings: { autoIntervalDays: DEFAULT_MEMORY_CONSOLIDATION_INTERVAL_DAYS },
+    projects: {},
+  })
+  assert.deepEqual(normalizeMemoryConsolidationSettings({}), { autoIntervalDays: null })
+  assert.deepEqual(normalizeMemoryConsolidationSettings({ autoIntervalDays: 7 }), { autoIntervalDays: 7 })
+  for (const days of MEMORY_CONSOLIDATION_INTERVALS) {
+    assert.deepEqual(normalizeMemoryConsolidationSettings({ autoIntervalDays: days }), { autoIntervalDays: days })
+  }
+  assert.throws(() => normalizeMemoryConsolidationSettings({ autoIntervalDays: 2 }), /autoIntervalDays/)
+  assert.throws(() => normalizeMemoryConsolidationSettings({ autoIntervalDays: '7' }), /autoIntervalDays/)
+  assert.throws(() => normalizeMemoryConsolidationSettings({ auto: true }), /only autoIntervalDays/)
+  assert.deepEqual(await readMemoryConsolidationSettings(), { autoIntervalDays: null })
+  assert.deepEqual(await saveMemoryConsolidationSettings({ autoIntervalDays: 3 }), { autoIntervalDays: 3 })
+  assert.deepEqual(await readMemoryConsolidationSettings(), { autoIntervalDays: 3 })
+  const path = join(home, '.dsh', 'superagent-lite', 'memory-consolidation.json')
+  await writeFile(path, JSON.stringify({ version: 1, settings: { autoIntervalDays: 14 }, projects: {
+    key: { projectRoot: PROJECT, lastRunAt: '2026-12-07T00:00:00.000Z', lastResult: { summary: {} } },
+  } }))
+  assert.deepEqual(await readMemoryConsolidationSettings(), { autoIntervalDays: 14 })
+  const record = await readMemoryConsolidationProject(PROJECT)
+  assert.equal(record.projectRoot, PROJECT)
+  assert.equal(record.lastRunAt, '2026-12-07T00:00:00.000Z')
+  await writeFile(path, '{not json')
+  assert.deepEqual(await readMemoryConsolidationSettings(), { autoIntervalDays: null })
+  assert.equal(isMemoryConsolidationDue(undefined, null, NOW), false)
+  assert.equal(isMemoryConsolidationDue(undefined, 7, NOW), true)
+  assert.equal(isMemoryConsolidationDue({ lastAttemptAt: '2026-12-06T00:00:00.000Z' }, 7, NOW), false)
+  assert.equal(isMemoryConsolidationDue({ lastAttemptAt: '2026-12-01T00:00:00.000Z' }, 7, NOW), true)
+  assert.equal(isMemoryConsolidationDue({ lastRunAt: '2026-12-01T00:00:00.000Z' }, 3, NOW), true)
+})
+
+test('the consolidator prompt carries the fixed phases, budgets and filtered evidence', () => {
+  assert.equal(memoryConsolidatorRole.id, 'memory-consolidator')
+  assert.equal(memoryConsolidatorRole.label, 'Consolidate memory')
+  assert.deepEqual(memoryConsolidationOutputSchema.required, [
+    'userProfile', 'responsibilities', 'positioning', 'sharedSkills', 'projectSkills',
+    'deleteFields', 'deleteSkills', 'knowledge', 'skipped', 'workflowCandidates',
+  ])
+  const prompt = memoryConsolidationPrompt({
+    projectRoot: PROJECT,
+    trigger: 'manual',
+    since: '2026-11-09T00:00:00.000Z',
+    candidates: [{
+      id: 'a'.repeat(16), title: 'Change the notes', mode: 'change', status: 'awaiting-merge',
+      updatedAt: '2026-12-08T00:00:00.000Z',
+      recordPath: join(home, '.dsh', 'superagent-lite', 'task', 'archive', 'sessions', 'abc.md'),
+      taskRecordPath: join(home, '.dsh', 'superagent-lite', 'tasks', `${'a'.repeat(16)}.json`),
+    }],
+    global: { userProfile: 'Prefers terse replies.' },
+    project: { responsibilities: 'Keep notes accurate.', positioning: 'A notes project.' },
+    skills: {
+      global: [{ name: 'superagent-shared-memory', author: 'memory' }],
+      project: [{ name: 'old-project-skill', author: 'memory' }, { name: 'manual-skill', author: 'none' }],
+    },
+    knowledge: {
+      global: [{ id: '1', text: 'A global fact.', updatedAt: '2026-12-01T00:00:00.000Z' }],
+      project: [{ id: '1', text: 'A project fact.', updatedAt: '2026-12-02T00:00:00.000Z' }],
+    },
+    health: { memoryFields: 3, globalKnowledge: 1, projectKnowledge: 1, globalSkills: 1, projectSkills: 2 },
+    projectSkillCount: 2,
+  })
+  assert.match(prompt, /You are the memory consolidator/)
+  for (const phase of [
+    'Phase 0 — Locate the data', 'Phase 1 — Read the existing memory', 'Phase 2 — Collect candidates',
+    'Phase 3 — Verify against the original records', 'Phase 4 — Merge, correct and delete',
+    'Phase 5 — Compress and validate', 'Phase 6 — Keep reusable workflows as skills',
+  ]) {
+    assert.match(prompt, new RegExp(`^## ${phase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'))
+  }
+  for (const section of ['## Output', '## Inputs']) {
+    assert.match(prompt, new RegExp(`^${section}$`, 'm'))
+  }
+  assert.match(prompt, /The plugin already collected the existing memory, skill names, knowledge index and candidate tasks/)
+  assert.match(prompt, /Do not scan unrelated archives/)
+  assert.match(prompt, /session record .*sessions\/abc\.md/)
+  assert.match(prompt, /task record .*tasks\/a{16}\.json/)
+  assert.doesNotMatch(prompt, /Always run npm test before reporting\./)
+  assert.match(prompt, /Current global memory: \{"userProfile":"Prefers terse replies\."\}/)
+  assert.match(prompt, /Current project memory: .*Keep notes accurate\./)
+  assert.match(prompt, /#global:1 \(updated 2026-12-01\): A global fact\./)
+  assert.match(prompt, /#project:1 \(updated 2026-12-02\): A project fact\./)
+  assert.match(prompt, /- superagent-shared-memory \(author: memory\)/)
+  assert.match(prompt, /- old-project-skill \(author: memory\)/)
+  assert.match(prompt, /- manual-skill \(author: none\)/)
+  assert.match(prompt, /2 of at most 10 project skills/)
+  assert.match(prompt, /at most 4000 characters/)
+  assert.match(prompt, /at most 200 entries/)
+  assert.match(prompt, /at most 2000 characters/)
+  assert.match(prompt, /at most 500 characters/)
+  assert.match(prompt, /This role owns both memory and workflow capture; there is no separate distill role/)
+  assert.match(prompt, /deleteFields/)
+  assert.match(prompt, /deleteSkills/)
+  assert.match(prompt, /knowledge_query and knowledge_get/)
+  assert.match(prompt, /call the skill tool with its exact name/)
+  assert.doesNotMatch(prompt, /distill role that/)
+})
+
+test('candidate collection only takes finished tasks in the window that have readable records', async () => {
+  await mkdir(PROJECT, { recursive: true })
+  await store.writeSessionRecord('worker-recent', '# recent record\n')
+  const tasks = [
+    { id: '1'.repeat(16), title: 'Recent', projectRoot: PROJECT, status: 'completed', mode: 'change',
+      workerSessionId: 'worker-recent', updatedAt: '2026-12-08T00:00:00.000Z' },
+    { id: '2'.repeat(16), title: 'Running', projectRoot: PROJECT, status: 'running', mode: 'change',
+      workerSessionId: 'worker-running', updatedAt: '2026-12-08T00:00:00.000Z' },
+    { id: '3'.repeat(16), title: 'Old', projectRoot: PROJECT, status: 'completed', mode: 'change',
+      workerSessionId: 'worker-old', updatedAt: '2026-10-01T00:00:00.000Z' },
+    { id: '4'.repeat(16), title: 'Other project', projectRoot: join(home, 'other'), status: 'completed',
+      mode: 'change', workerSessionId: 'worker-other', updatedAt: '2026-12-08T00:00:00.000Z' },
+    { id: '5'.repeat(16), title: 'No record', projectRoot: PROJECT, status: 'failed', mode: 'change',
+      workerSessionId: 'worker-missing', updatedAt: '2026-12-07T00:00:00.000Z' },
+  ]
+  const { candidates, since } = await memoryConsolidationCandidates({
+    projectRoot: PROJECT, tasks, store, since: NOW - 10 * 86_400_000, now: NOW,
+  })
+  assert.equal(since, '2026-11-29T00:00:00.000Z')
+  assert.deepEqual(candidates.map(candidate => candidate.title), ['Recent', 'No record'])
+  assert.match(candidates[0].recordPath, /sessions\/[a-f0-9]{64}\.md$/)
+  assert.equal(candidates[1].recordPath, undefined)
+  const fallback = await memoryConsolidationCandidates({ projectRoot: PROJECT, tasks, store, now: NOW })
+  assert.match(fallback.since, /^2026-11-09T00:00:00\.000Z$/)
+  assert.equal(fallback.candidates.length, 2)
+})
+
+test('runMemoryConsolidation merges fields, writes skills, deletes stale content and reports the fixed summary', async () => {
+  const tasks = await seedProject()
+  const value = structured({
+    userProfile: 'Prefers concise reports.',
+    responsibilities: 'Keep the notes accurate.',
+    sharedSkills: [{
+      name: 'superagent-shared-memory',
+      description: 'Inspect before changing.',
+      content: 'Read the repository first.',
+    }],
+    projectSkills: [{
+      name: 'superagent-project-memory',
+      description: 'Run the project tests.',
+      content: 'Run npm test before reporting.',
+    }],
+    deleteFields: ['positioning'],
+    deleteSkills: [{ scope: 'project', name: 'old-project-skill' }],
+    knowledge: [
+      { action: 'delete', scope: 'project', id: '1' },
+      { action: 'update', scope: 'global', id: '1', text: 'Corrected global fact.' },
+      { action: 'add', scope: 'global', text: 'New global fact.' },
+      { action: 'add', scope: 'project', text: 'New project fact.' },
+    ],
+    skipped: ['Skipped one-off status.'],
+    workflowCandidates: 'superagent-project-memory',
+  })
+  const { ctx, activations } = consolidationContext(value)
+  const parent = routerAgent()
+  const result = await runMemoryConsolidation(ctx, {
+    projectRoot: PROJECT, parent, trigger: 'manual', tasks, now: NOW,
+  })
+  assert.equal(activations.length, 1)
+  const spec = activations[0]
+  assert.equal(spec.provider, 'spawn')
+  assert.equal(spec.parent, parent)
+  assert.equal(spec.cwd, PROJECT)
+  assert.equal(spec.delivery, 'caller')
+  assert.equal(spec.maxDepth, 2)
+  assert.equal(spec.label, 'Consolidate memory')
+  assert.deepEqual(spec.promptSource, { kind: 'agent-message', form: 'relay', senderSessionId: parent.id })
+  assert.equal(spec.outputSchema, memoryConsolidationOutputSchema)
+  assert.match(spec.prompt[0].text, /session record .*sessions\/[a-f0-9]{64}\.md/)
+  assert.doesNotMatch(spec.prompt[0].text, /Always run npm test before reporting\./)
+
+  const memory = await store.readMemory(PROJECT)
+  assert.equal(memory.global.userProfile, 'Prefers concise reports.')
+  assert.equal(memory.project.responsibilities, 'Keep the notes accurate.')
+  assert.equal(memory.project.positioning, '')
+  assert.deepEqual(await store.readSkill('global', PROJECT), {
+    description: 'Inspect before changing.', content: 'Read the repository first.', author: 'memory',
+  })
+  assert.deepEqual(await store.readSkill('project', PROJECT), {
+    description: 'Run the project tests.', content: 'Run npm test before reporting.', author: 'memory',
+  })
+  assert.deepEqual(await store.readSkill('project', PROJECT, 'old-project-skill'), undefined)
+  const knowledge = await store.readKnowledgeBases(PROJECT)
+  assert.deepEqual(knowledge.global.map(entry => entry.text), ['New global fact.', 'Corrected global fact.'])
+  assert.deepEqual(knowledge.project.map(entry => entry.text), ['New project fact.'])
+  assert.deepEqual(result.changed.memory.sort(), ['responsibilities', 'userProfile'])
+  assert.deepEqual(result.changed.cleared, ['positioning'])
+  assert.deepEqual(result.changed.skills, [
+    { scope: 'project', name: 'superagent-project-memory' },
+    { scope: 'global', name: 'superagent-shared-memory' },
+  ])
+  assert.deepEqual(result.changed.deletedSkills, [{ scope: 'project', name: 'old-project-skill' }])
+  assert.deepEqual(result.changed.knowledge, { added: 2, updated: 1, deleted: 1, skipped: 0 })
+  assert.equal(result.summary.consolidated, 1)
+  assert.equal(result.summary.updated, 7)
+  assert.equal(result.summary.deleted, 3)
+  assert.equal(result.summary.skipped, 1)
+  assert.equal(result.summary.workflowCandidates, 'superagent-project-memory')
+  assert.equal(result.summary.health.memoryFields, 2)
+  assert.equal(result.summary.health.projectKnowledge, 1)
+  assert.equal(result.summary.health.projectSkills, 1)
+})
+
+test('a consolidation with nothing to inspect returns a no-op without starting a model', async () => {
+  const empty = join(home, 'empty-project')
+  await mkdir(empty, { recursive: true })
+  await store.writeGlobal({ userProfile: '' })
+  for (const entry of (await store.readKnowledgeBases()).global) {
+    await store.deleteKnowledge(entry.id)
+  }
+  await store.deleteSkill('global', undefined, 'superagent-shared-memory')
+  const { ctx, activations } = consolidationContext(structured())
+  const result = await runMemoryConsolidation(ctx, {
+    projectRoot: empty, parent: routerAgent(), trigger: 'auto', tasks: [], now: NOW,
+  })
+  assert.equal(activations.length, 0)
+  assert.equal(result.noop, true)
+  assert.equal(result.trigger, 'auto')
+  assert.equal(result.summary.consolidated, 0)
+  assert.equal(result.at, new Date(NOW).toISOString())
+})
+
+test('a consolidator start resolves a live Router, records each run and leaves manual-only state idle', async () => {
+  const tasks = await seedProject()
+  const value = structured({ userProfile: 'Updated profile.' })
+  const { ctx, parent } = consolidatorContext(value, { tasks })
+  const consolidator = createMemoryConsolidator(ctx, { now: () => NOW })
+  const started = await consolidator.start(PROJECT, { trigger: 'manual', tasks })
+  assert.deepEqual(started, { started: true, running: true })
+  await consolidator.idle()
+  const record = await readMemoryConsolidationProject(PROJECT)
+  assert.equal(record.lastAttemptAt, new Date(NOW).toISOString())
+  assert.ok(record.lastRunAt)
+  assert.equal(record.lastTrigger, 'manual')
+  assert.equal(record.lastError, undefined)
+  assert.equal(record.lastResult.summary.consolidated, 1)
+  assert.equal((await consolidator.status(PROJECT)).running, false)
+  assert.equal(findMemoryConsolidationRouter(ctx, PROJECT, tasks), parent)
+  assert.equal(findMemoryConsolidationRouter(ctx, join(home, 'other'), tasks), undefined)
+
+  await saveMemoryConsolidationSettings({ autoIntervalDays: null })
+  assert.deepEqual(await consolidator.tick({ at: NOW + 10 * 86_400_000, tasks }), [])
+  await saveMemoryConsolidationSettings({ autoIntervalDays: 1 })
+  const due = await consolidator.tick({ at: NOW + 2 * 86_400_000, tasks })
+  assert.deepEqual(due, [PROJECT])
+  await consolidator.idle()
+  assert.equal((await readMemoryConsolidationProject(PROJECT)).lastTrigger, 'auto')
+
+  const missing = createMemoryConsolidator({ logger: { warn() {} }, agents: { get() {}, list: () => [] } }, { now: () => NOW })
+  await assert.rejects(missing.start(PROJECT, { trigger: 'manual', tasks }), /No live Router Session/)
+  consolidator.dispose()
+  missing.dispose()
+})
+
+test('the consolidation panel requires owner access, validates actions and starts one run', async () => {
+  const calls = []
+  const status = {
+    projectRoot: PROJECT, running: false, lastRunAt: '2026-12-08T00:00:00.000Z',
+    lastResult: { summary: { consolidated: 1 } },
+  }
+  const consolidator = {
+    settings: async () => ({ autoIntervalDays: 7 }),
+    status: async root => ({ ...status, projectRoot: root }),
+    start: async (root, options) => { calls.push({ root, options }); return { started: true, running: true } },
+    saveSettings: async value => { calls.push({ save: value }); return value },
+  }
+  const handler = createMemoryConsolidatorHandler(
+    { admit: () => ({ peer: { principal: { kind: 'owner' } } }) }, consolidator,
+  )
+  const request = async (method, url = '/superagent-lite/memory-consolidator', body, headers = {}) => {
+    const result = {}
+    const req = {
+      method, url, headers,
+      async *[Symbol.asyncIterator]() {
+        if (body !== undefined) yield Buffer.from(JSON.stringify(body))
+      },
+    }
+    const res = {
+      writeHead(value, values) { Object.assign(result, { status: value, headers: values }); return this },
+      end(value) { result.body = value },
+    }
+    await handler(req, res)
+    return result
+  }
+  const initial = await request('GET')
+  assert.equal(initial.status, 200)
+  assert.deepEqual(JSON.parse(initial.body).settings, { autoIntervalDays: 7 })
+  assert.deepEqual(JSON.parse(initial.body).limits.autoIntervalDays, MEMORY_CONSOLIDATION_INTERVALS)
+  assert.equal(JSON.parse(initial.body).limits.budgets.projectSkills, 10)
+  const scoped = await request('GET', `/superagent-lite/memory-consolidator?projectRoot=${encodeURIComponent(PROJECT)}`)
+  assert.equal(JSON.parse(scoped.body).project.lastRunAt, status.lastRunAt)
+  assert.equal((await request('GET', '/superagent-lite/memory-consolidator?projectRoot=relative')).status, 400)
+
+  const saved = await request('POST', undefined, { autoIntervalDays: 3 }, { 'content-type': 'application/json' })
+  assert.equal(saved.status, 200)
+  assert.deepEqual(JSON.parse(saved.body).settings, { autoIntervalDays: 3 })
+  assert.deepEqual(calls.at(-1), { save: { autoIntervalDays: 3 } })
+  assert.equal((await request('POST', undefined, { autoIntervalDays: 2 }, { 'content-type': 'application/json' })).status, 400)
+  assert.equal((await request('POST', undefined, { action: 'unknown' }, { 'content-type': 'application/json' })).status, 400)
+  const run = await request('POST', undefined, { action: 'run', projectRoot: PROJECT }, { 'content-type': 'application/json' })
+  assert.equal(run.status, 202)
+  assert.deepEqual(JSON.parse(run.body).started, true)
+  assert.deepEqual(calls.at(-1), { root: PROJECT, options: { trigger: 'manual' } })
+  assert.equal((await request('PUT')).status, 405)
+  assert.equal((await request('POST', undefined, { autoIntervalDays: 3 }, { 'content-type': 'text/plain' })).status, 415)
+
+  for (const admission of [{ rejection: 401 }, { peer: { principal: { kind: 'guest' } } }]) {
+    const denied = createMemoryConsolidatorHandler({ admit: () => admission }, consolidator)
+    const result = {}
+    await denied({ method: 'GET', headers: {} }, {
+      writeHead(status, headers) { Object.assign(result, { status, headers }); return this },
+      end() {},
+    })
+    assert.equal(result.status, admission.rejection ?? 403)
+  }
+})
+
+test('the consolidator output schema is accepted by the installed Host when present', async () => {
+  if (!process.env.DSH_INSTALL_DIR) return
+  const { pathToFileURL } = await import('node:url')
+  const schemaPath = join(process.env.DSH_INSTALL_DIR, 'node_modules', '@deepseek-ai', 'dsh-subagent', 'lib', 'index.js')
+  let module
+  try {
+    module = await import(pathToFileURL(schemaPath))
+  } catch {
+    return
+  }
+  const validate = module.validateStructuredOutput ?? module.validateSchema
+  if (typeof validate !== 'function') return
+  const sample = structured({ userProfile: 'A profile.' })
+  assert.doesNotThrow(() => validate(memoryConsolidationOutputSchema, sample))
+})
+
+test('the state document keeps only known project fields', async () => {
+  const path = join(home, '.dsh', 'superagent-lite', 'memory-consolidation.json')
+  await writeFile(path, JSON.stringify({
+    version: 1,
+    settings: { autoIntervalDays: 1 },
+    projects: {
+      a: { projectRoot: PROJECT, lastRunAt: '2026-12-08T00:00:00.000Z', ignored: 'x' },
+      b: { projectRoot: 'relative' },
+      c: null,
+    },
+  }))
+  const state = await readMemoryConsolidationState()
+  assert.equal(Object.keys(state.projects).length, 1)
+  assert.equal(Object.values(state.projects)[0].ignored, undefined)
+  await writeFile(path, JSON.stringify({ version: 2, settings: {}, projects: {} }))
+  assert.equal((await readMemoryConsolidationState()).version, 1)
+})
+
+test('an invalid skill deletion is rejected before the consolidation writes any field', async () => {
+  const root = join(home, 'reject-project')
+  await mkdir(join(root, '.dsh', 'skills', 'manual-skill'), { recursive: true })
+  await writeFile(join(root, '.dsh', 'skills', 'manual-skill', 'SKILL.md'),
+    '---\nname: manual-skill\ndescription: "Manual skill."\n---\n\nManual body.\n')
+  await store.writeProject(root, { responsibilities: 'Keep this responsibility.' })
+  const { ctx, activations } = consolidationContext(structured({
+    responsibilities: 'Changed responsibility.',
+    deleteSkills: [{ scope: 'project', name: 'manual-skill' }],
+  }))
+  await assert.rejects(runMemoryConsolidation(ctx, {
+    projectRoot: root, parent: routerAgent(), trigger: 'manual', tasks: [], now: NOW,
+  }), /not managed by memory/)
+  assert.equal(activations.length, 1)
+  assert.equal((await store.readProject(root)).responsibilities, 'Keep this responsibility.')
+})
