@@ -18,7 +18,7 @@
 | 记忆提示词与工具 | memory 角色提示词按「定位 → Always（数据边界、宁缺毋滥、不存凭据、skill/知识分工）→ Output → Fields and limits → Skills → Knowledge → Inputs」分组，`Saving nothing is normal` 只在知识段出现一次，`11th` 由上限常量推导；全局/项目知识库查询/读取/写入工具，以及 Router/Worker/Reviewer 的记忆注入 | `src/memory.js:11-599`、`src/memory.js:220-268` |
 | 记忆整理提示词 | 独立只读整理者的提示词按「定位 → Always（数据边界、只写记忆存储、合并不追加、不存凭据、skill/知识分工）→ Phase 0–6（定位数据、读现有记忆、收集候选、回原始记录验证、合并/纠正/删除、压缩校验、把重复流程写成 skill）→ Output → Inputs」分组；输出 schema 增加 `deleteFields`、`deleteSkills`、`knowledge`、`skipped`、`workflowCandidates`，插件校验后落盘并计算固定摘要；不另设 distill 角色 | `src/memory-consolidator.js`、`src/memory-consolidator-panel.js` |
 | 派发提醒 | 重开回合时插入的英文短提醒（约 300 字符）：本轮还没有路由决定，列出可用工具，要求每个任务先决定；不重复模式语义 | `src/turn-guard.js:9` |
-| 面板文字 | 任务状态、动作（停止、删除、合并、提交 PR、审查、删除分支、任务与分支的一键删除）、分支 / worktree 删除和弹窗的中英文字典 | `client.js:9-245` |
+| 面板文字 | 任务状态、动作（停止、删除、合并、提交 PR、审查、删除分支、任务与分支的一键删除）、分支 / worktree 删除和弹窗的中英文字典 | `client.js:9-255` |
 
 提示词文字都在仓库文件里，没有提示词编辑器；改文字等于改文件并重载 bundle。面板「设置」标签页保存 worker 模型、并发上限、存档上限和记忆整理触发设置，不编辑提示词；记忆由 memory 角色维护并由记忆整理者跨任务压实，「记忆系统」标签页展示并可删除单条记忆、memory 管理的 skill 和知识，没有新增或编辑入口。
 
