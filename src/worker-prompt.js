@@ -38,7 +38,8 @@ const SCOPE_RULES = [
   '- Do not add unrequested features, refactors, or unrelated files. Add or update tests needed to verify the change.',
   '- There is no fixed file or round limit: do not stop because the diff is large or a check fails. Fix failures your change introduces, and report pre-existing or unrelated failures honestly.',
   '- Stop and report when the change would break existing callers or public interfaces that the requirements do not explicitly authorize, change module responsibilities, require coordinated redesign of several modules, or repeated feasible approaches make no progress. Name the interface and caller impact, or the concrete missing prerequisite, and say why a local fix is not enough.',
-  '- Try feasible alternatives and a bounded number of retries for transient failures; do not loop indefinitely or claim success for work that cannot be done.',
+  '- Retrieve missing context using available tools; try feasible alternatives and a bounded number of retries for transient failures.',
+  '- Do not loop indefinitely or claim success for work that cannot be done.',
   '- If the evidence shows no change is needed, report INCOMPLETE with that conclusion and evidence; do not invent a change to have something to commit.',
 ]
 

@@ -103,7 +103,7 @@ Router 的只读分支与 worktree 查询模块。`createBranchStatusTool` 提�
 
 ### `src/worker-prompt.js`
 
-生成 change、report 和 merge 三种任务消息。`REPORTING`、`DATA_RULES`、`SCOPE_RULES`、`REVIEW_RULES`、`KNOWLEDGE_RULE` 与附件句是共享常量，每条规则只拼一次：报告段要求沉默、只报一次、内部证据完整、分支/commit/PR 意图不算结果、有依赖作业时结束回合；范围段写明没有固定文件数或轮次上限、破坏调用方/改变模块职责/多模块协同重设计才停、修复自己引入的失败、有界重试、无改动不造假；`DATA_RULES` 把外部文本当数据且说明 AGENTS.md 不扩大授权；review 段要求先核实意见、只修真实缺陷、拒绝时说明冲突的约束。每条模式消息先给 `Project` / `Base branch` / `Task` / `Requirements`，再按模式给角色定位、`Before` / `During` / `After` / `Reporting`：merge 段先定位再列合并与回退目标；非 Git 项目把头部写成无基础分支并换成直接在工作区修改、不建 Worktree/不提交、调用工作区审查；change 段先查知识库、送审前自查 diff；Git change 段还写明用户需要 CI/CD 时推送 reviewed commit 的前提是 `land` 授权；report 段补数据规则并去掉落地规则。附件路径写在需求段之后，续派消息由 `buildFollowUpUpdate` 生成，report 任务的续派更新不再附带落地规则（`src/worker-prompt.js:86-222`、`src/worker-prompt.js:51-75`）。
+生成 change、report 和 merge 三种任务消息。`REPORTING`、`DATA_RULES`、`SCOPE_RULES`、`REVIEW_RULES`、`KNOWLEDGE_RULE` 与附件句是共享常量，每条规则只拼一次：报告段要求沉默、只报一次、内部证据完整、分支/commit/PR 意图不算结果、有依赖作业时结束回合；范围段写明没有固定文件数或轮次上限、破坏调用方/改变模块职责/多模块协同重设计才停、修复自己引入的失败、先用可用工具补取缺失上下文并对暂时性失败尝试可行替代方案与有界重试、无改动不造假；`DATA_RULES` 把外部文本当数据且说明 AGENTS.md 不扩大授权；review 段要求先核实意见、只修真实缺陷、拒绝时说明冲突的约束。每条模式消息先给 `Project` / `Base branch` / `Task` / `Requirements`，再按模式给角色定位、`Before` / `During` / `After` / `Reporting`：merge 段先定位再列合并与回退目标；非 Git 项目把头部写成无基础分支并换成直接在工作区修改、不建 Worktree/不提交、调用工作区审查；change 段先查知识库、送审前自查 diff；Git change 段还写明用户需要 CI/CD 时推送 reviewed commit 的前提是 `land` 授权；report 段补数据规则并去掉落地规则。附件路径写在需求段之后，续派消息由 `buildFollowUpUpdate` 生成，report 任务的续派更新不再附带落地规则（`src/worker-prompt.js:87-223`、`src/worker-prompt.js:52-76`）。
 
 ### `src/turn-guard.js`
 
@@ -115,7 +115,7 @@ Router 的只读分支与 worktree 查询模块。`createBranchStatusTool` 提�
 
 ### `src/landing.js`
 
-保存每个 Task 的落地状态：dispatch 写入 `land` 和 `mode`，create_worktree 写入分支，review 与面板写入 reviewed HEAD，continue 可追加推送/PR 授权。`index.js` 的 shell guard 用它检查 `git push`、`git merge`、`gh pr create` 和 `gh pr merge`；未授权、未审查或越界时返回拒绝原因。change worker 只能推送/开 PR，reviewed commit 只接受完整哈希（或 `HEAD`、指派分支），缩写 SHA 被拒；`mode=merge` 的 Task 的 shell 一律拒绝落地，它只用 `merge_branch` / `revert_branch` 做本地工作、用 `request_merge` / `request_pull_request` 记录意图（`src/landing.js:1-462`、`src/worker-prompt.js:127-171`）。
+保存每个 Task 的落地状态：dispatch 写入 `land` 和 `mode`，create_worktree 写入分支，review 与面板写入 reviewed HEAD，continue 可追加推送/PR 授权。`index.js` 的 shell guard 用它检查 `git push`、`git merge`、`gh pr create` 和 `gh pr merge`；未授权、未审查或越界时返回拒绝原因。change worker 只能推送/开 PR，reviewed commit 只接受完整哈希（或 `HEAD`、指派分支），缩写 SHA 被拒；`mode=merge` 的 Task 的 shell 一律拒绝落地，它只用 `merge_branch` / `revert_branch` 做本地工作、用 `request_merge` / `request_pull_request` 记录意图（`src/landing.js:1-462`、`src/worker-prompt.js:128-172`）。
 
 ### `src/review.js`
 

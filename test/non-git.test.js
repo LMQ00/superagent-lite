@@ -111,6 +111,7 @@ test('a non-git folder dispatches change work directly in place without a worktr
   assert.match(text, /Work directly in the project folder; there is no branch, worktree, or commit/)
   assert.match(text, /Do not call create_worktree/)
   assert.match(text, /Query the knowledge base with knowledge_query before changing anything/)
+  assert.match(text, /Retrieve missing context using available tools; try feasible alternatives and a bounded number of retries for transient failures/)
   assert.match(text, /review_worker_commit/)
   assert.match(text, /This project is not a git repository: there is no branch, commit, worktree, push, pull request, or merge/)
   assert.doesNotMatch(text, /CI\/CD/)
