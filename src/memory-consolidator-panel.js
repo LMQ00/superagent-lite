@@ -37,6 +37,7 @@ export function createMemoryConsolidatorHandler(connection, consolidator) {
         res.writeHead(200, JSON_HEADERS).end(JSON.stringify({
           settings: overview.settings,
           projects: overview.projects,
+          running: overview.running,
           log: overview.log,
           limits: {
             autoIntervalDays: MEMORY_CONSOLIDATION_INTERVALS,
@@ -101,7 +102,7 @@ export function createMemoryConsolidatorHandler(connection, consolidator) {
       const config = normalizeMemoryConsolidationConfig(body)
       const saved = await consolidator.saveConfig(config)
       res.writeHead(200, JSON_HEADERS).end(JSON.stringify({
-        settings: { mode: saved.mode },
+        settings: { mode: saved.mode, autoIntervalDays: saved.autoIntervalDays },
         projects: saved.projects,
       }))
     } catch (error) {
