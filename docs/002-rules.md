@@ -72,9 +72,9 @@
 | 停止任务 | Router 调用 `stop_worker`，或安装 owner 在运行中、排队中或报告后 worker 仍在收尾的 Task 行点击「停止」 | 在 Task 锁内把 `queued`、`starting`、`running`、`resuming`（或 worker 仍活着的 `awaiting-merge`）写成 `cancelled` 终态，中断 Worker Session 当前执行并立即释放并发名额；记录保留在面板并按失败显示，重复停止返回同一状态 | 否；需要用户明确要求或点击，已结束的 Task 拒绝；停止不会删除记录、分支或 Worktree |
 | 删除任务 | 安装 owner 在面板点击「删除任务」、「删除所选」或「一键删除」 | 先停止运行中、排队中或报告后仍在收尾的 Task 并等待 worker 离开运行态，再移除所选或当前所选项目（未选择项目时为全部项目）里的全部 Task 记录（不受状态筛选影响）和各自的 worker 会话映射，保留 worker 分支和 Worktree | 否；需要明确点击，正在合并或发布的 Task 由 Host 拒绝并保留 |
 | 一键删除分支 | 安装 owner 在「分支 / worktree」标签页点击「一键删除」 | 逐条删除当前所选项目里的全部本插件 Worktree 和 `sl-*` 分支：有 Worktree 的走一步删除，没有 Worktree 的只删分支；运行中任务的行由 Host 拒绝并保留 | 否；需要明确点击，不可删除或删除失败的行保留并报告错误 |
-| 修改设置 | owner 在面板「设置」保存 | 保存 worker 模型、并发上限、存档上限和记忆整理触发设置，只影响之后启动的 worker 和之后到期的整理 | 否；需要 owner 明确点击 |
+| 修改设置 | owner 在面板「设置」保存 | 保存 worker 模型、并发上限、存档上限和记忆整理触发设置（每个项目的自动间隔、黑名单/白名单归属与参与列表），只影响之后启动的 worker 和之后到期的整理 | 否；需要 owner 明确点击 |
 | 提取记忆 | change worker 的最终 `message_router` 报告送达后自动触发一次 | Host 把完整 Worker 会话写成可读归档并把路径、任务、角色、分支等元信息发给 memory；memory 自己按路径读取后写回全局/项目记忆和 skill；skill 只通过会话里的 catalog 获知 description，触发消息只列 skill 名称和作者（`author: memory` 或 `none`），不写路径、description 或正文，需要正文时按名调用 `skill` 工具；知识库通过 `knowledge_write` 写入；没有可复用内容就不写，不把写入条数当指标 | 否；每个 Worker Session 最多一次，失败不阻塞报告 |
-| 整理记忆 | owner 在面板「设置」点「立即整理」，或到达所选自动间隔后由插件计时器触发 | 独立只读整理者按项目读取现有记忆、skill 名称/作者、知识库索引和候选会话记录，回原始记录验证后合并/纠正/删除；只通过结构化输出修改记忆、skill 和知识，由插件经存储层落盘；不能写项目文件，不另设 distill 角色，重复流程由整理者自行判断写成 skill；输出固定摘要和健康度 | 否；自动整理默认关闭，手动需要 live Router 会话，自动需要项目和 Router 都可用 |
+| 整理记忆 | owner 在面板「设置」选择「手动整理项目」后点「立即整理」，或项目到达自己的自动间隔且按黑/白名单参与后由插件计时器触发 | 独立只读整理者按项目读取现有记忆、skill 名称/作者、知识库索引和候选会话记录，回原始记录验证后合并/纠正/删除；只通过结构化输出修改记忆、skill 和知识，由插件经存储层落盘；不能写项目文件，不另设 distill 角色，重复流程由整理者自行判断写成 skill；输出固定摘要和健康度 | 否；自动整理默认关闭，手动需要 live Router 会话，自动需要项目和 Router 都可用 |
 
 ## 准入
 
@@ -157,11 +157,11 @@ Router Session 运行 `superagent-lite` 预设。派发守卫只对该预设生�
 - 面板的「记忆系统」标签页经 owner-only `/superagent-lite/memory` 读取与删除全局记忆、所选项目的项目记忆、memory 管理的全局/项目 skill 和全局/项目知识库：GET 读取；DELETE 按 `kind`（memory/skill/knowledge）、`scope`、`field`/`name` 或知识 `id` 只删除用户确认的单条内容，skill 和知识都需要 `scope`，项目作用域需要绝对 `projectRoot`；没有新增或编辑接口，写入仍只由 memory 角色和记忆整理者完成。删除知识后 `knowledge_query` 不再返回该条目，删除 skill 后之后新派发的会话不再看到它（`src/memory-panel.js`、`src/memory-store.js`、`src/memory.js`）。记忆整理的触发设置走独立的 owner-only `/superagent-lite/memory-consolidator` 端点，见上一条。
 - 不保存密码、API key、token、凭据或个人数据；不保存一次性任务进度、状态、计数或短期细节；存储遵守「宁缺毋滥、长期主义」（`src/memory.js`）。
 - 原始归档每个 `turn/end` 存一轮，带 Session 序号和轮内 `reference` 编号；memory 触发时另写一份 `task/archive/sessions/<sha256(Session ID)>.md` 完整会话记录并把路径交给 memory；两者都只由 Host 写入，Git 与非 Git 项目走同一位置，其他模型工具没有专用读取入口。面板设置提供固定档位的存档占用上限（10M、100M、500M、1G、5G、10G、无限制，默认 1G）：保存时和每次回合写入后按最旧优先清理，运行中或未完成任务相关的归档保留，无限制不做自动清理；「一键清理」只清理已完成、已取消任务和无任务记录的归档（`src/memory.js`、`src/memory-store.js`、`src/archive-cleanup.js`、`src/settings-panel.js`）。
-- 记忆整理者的自动间隔只接受仅手动（`null`）或 1、3、7、14、30 天；默认仅手动。每个项目独立保存上次尝试时间，自动检查由插件每小时执行一次到期判断，不挂在某个 Router 回合上；一个项目刚整理过不会压住其他项目。自动整理不阻塞任何用户回合，失败只记录在项目状态里并等待下一个间隔。
+- 记忆整理者的自动间隔按项目保存，只接受仅手动（`null`）或 1、3、7、14、30 天；默认仅手动。参与自动整理的项目还要满足全局的黑名单/白名单模式：黑名单下没被勾选排除的项目参与，白名单下只有被勾选的项目参与。每个项目独立保存上次尝试时间，自动检查由插件每小时执行一次到期判断，不挂在某个 Router 回合上；一个项目刚整理过不会压住其他项目。自动整理不阻塞任何用户回合，失败只记录在项目状态和整理日志里并等待下一个间隔。
 - 手动整理只接受绝对项目根，需要该项目仍有 live Router 会话作为父代理；没有可用 Router 时返回 409 和明确错误。整理启动后立即返回 202，应答带当前项目状态；面板轮询项目状态直到完成。
 - 记忆整理不写项目文件：它继承 memory helper 的只读守卫，`write`/`edit`、会改文件的 shell 和 `knowledge_write` 都不可用；所有写入由插件在结构化结果校验通过后调用 `src/memory-store.js` 完成。输出校验失败的整次运行不写字段，但已完成的 skill/知识删除或写入可能已经落盘，失败会记录到项目状态。
 - 整理输出上限沿用记忆存储：每个记忆字段 4,000 字符、每个知识库 200 条、每条知识 2,000 字符、项目 skill 10 个、skill description 500 字符、skill content 4,000 字符。整理摘要由插件计算，不由模型自报：候选任务数、更新数、删除数、跳过数、工作流候选和健康度（字段数、全局/项目知识条数、全局/项目 skill 数及上限）。
-- 面板的 `/superagent-lite/memory-consolidator` 端点只允许 owner：GET 返回全局整理设置、间隔选项和预算，带 `projectRoot` 时另返回该项目状态（运行中、上次尝试/成功时间、上次摘要、上次错误）；POST 保存 `autoIntervalDays`，或发送 `{"action":"run","projectRoot":"<绝对路径>"}` 启动一次手动整理（202）。动作未知、项目根非法、间隔非法返回 400；运行中重复启动返回 `started=false`；没有 live Router 返回 409（`src/memory-consolidator-panel.js`、`src/memory-consolidator.js`、`index.js`）。
+- 面板的 `/superagent-lite/memory-consolidator` 端点只允许 owner：GET 返回全局模式设置、各项目的间隔与名单归属、最近整理日志、间隔/模式选项和预算，带 `projectRoot` 时另返回该项目状态（运行中、上次尝试/成功时间、上次摘要、上次错误）；POST 保存 `{mode, projects:[{projectRoot, autoIntervalDays, listed}]}`，或发送 `{"action":"run","projectRoot":"<绝对路径>"}` 启动一次手动整理（202）。动作未知、模式/项目根/间隔/名单非法返回 400；运行中重复启动返回 `started=false`；没有 live Router 返回 409（`src/memory-consolidator-panel.js`、`src/memory-consolidator.js`、`index.js`）。
 
 ### 审查限制
 
@@ -225,7 +225,7 @@ merge worker 不执行最终落地，只记录要做什么；审查通过且 wor
 
 - Task 已交付（`awaiting-merge` 或 `awaiting-ci`；change 任务在向 Router 报告时即进入）、有 worker 分支和 Worktree、`review.approved === true`、当前 HEAD 等于 `review.head`、文件策略为 full access。
 - 唯一额外条件是 GitHub：`gh auth status --hostname github.com` 必须成功，所选 remote 的 fetch 与 push URL 必须指向同一 GitHub 仓库；写权限由 push 本身验证（`src/git-actions.js:526-538`）。
-- 面板先读取 remote 列表，用户选择一个 GitHub remote；没登录 `gh` 时弹窗不能提交（`src/git-actions.js:262-282`、`src/git-actions.js:295-303`、`client.js:1381-1412`）。
+- 面板先读取 remote 列表，用户选择一个 GitHub remote；没登录 `gh` 时弹窗不能提交（`src/git-actions.js:262-282`、`src/git-actions.js:295-303`、`client.js:1445-1476`）。
 - 已有精确匹配且打开的 PR 时复用；已有精确匹配且已合并的 PR 时记为 `merged`；已关闭时拒绝（`src/git-actions.js:538-553`）。
 - 准备阶段用 `assertStillDeliverable` 复核状态与 Review 后把 Task 标为 `publishing`，把 reviewed HEAD 推送到所选 remote 的 push URL 和 `refs/heads/<worker branch>`，再创建 base 为 `task.baseBranch` 的 PR（`src/git-actions.js:555-559`、`src/github.js:64-99`）。
 - PR 打开后 Task 标为 `awaiting-ci`；发送命令失败时标为 `delivery-blocked`。GitHub 写入不自动重试（`src/git-actions.js:560-579`）。
@@ -240,7 +240,7 @@ merge worker 不执行最终落地，只记录要做什么；审查通过且 wor
 - 面板的「停止」和 Router 的 `stop_worker` 出现在运行中、排队中或报告后 worker 仍在跑 memory 收尾的 Task；面板向 `/superagent-lite/tasks` 发送 `POST`，body 为 `{"taskId":"<id>","action":"stop"}`，Router 直接调用 `stop_worker`。两条入口走同一停止路径：面板只接受 owner 和 16 位任务 ID，`stop_worker` 只接受本 Router Session 和 16 位任务 ID；在 Task 锁内复核状态仍为 `queued`、`starting`、`running` 或 `resuming`（或 `awaiting-merge` 且 worker 仍活着）后写成 `cancelled`，调用 `ctx.subagents.interrupt` 中断当前 Worker 回合，并立即 `pumpWorkers` 让排队任务启动；已经 `cancelled` 时重复停止返回 200 或幂等结果，其他已结束状态返回 `409` 或报错。停止保留记录、Session 映射、分支和 Worktree，面板把该记录按失败显示（`src/board.js:23-71`、`src/task-store.js:125-147`、`src/worker-stop.js`、`src/worker-control.js:5-20`）。
 - 面板的「删除任务」向 `/superagent-lite/tasks` 发送 `DELETE`，只接受 owner 和 16 位任务 ID。运行中、排队中或报告后仍在收尾的 Task 先走同一停止路径，并等待 Worker 离开运行态（10 秒超时后返回 `409`、不删除）；`merging` 或 `publishing` 中的 Task 直接拒绝；其余 Task 删除记录和 worker 会话映射，分支和 Worktree 保留（`src/board.js:72-124`、`src/worker-control.js:22-42`、`src/task-store.js:106-122`）。
 
-- 任务标签页的「一键删除」对当前所选项目（未选择项目时为全部项目）里的全部任务（不受状态筛选影响）逐条复用上面的 `DELETE` 路径；`merging`、`publishing` 中的 Task 也进入目标，由 Host 拒绝并保留。分支 / worktree 标签页的「一键删除」对当前所选项目里的全部对象逐条复用 `DELETE /superagent-lite/branches`：有 Worktree 的行用 `kind=worktree-and-branch`，没有 Worktree 的行用 `kind=branch`；运行中的行同样进入目标，由 Host 拒绝并保留。两个动作都先显示确认弹窗，成功行就地移除，失败行保留并显示聚合后的错误，不重新加载列表（`client.js:1039-1120`、`client.js:1155-1189`、`client.js:2120-2184`）。
+- 任务标签页的「一键删除」对当前所选项目（未选择项目时为全部项目）里的全部任务（不受状态筛选影响）逐条复用上面的 `DELETE` 路径；`merging`、`publishing` 中的 Task 也进入目标，由 Host 拒绝并保留。分支 / worktree 标签页的「一键删除」对当前所选项目里的全部对象逐条复用 `DELETE /superagent-lite/branches`：有 Worktree 的行用 `kind=worktree-and-branch`，没有 Worktree 的行用 `kind=branch`；运行中的行同样进入目标，由 Host 拒绝并保留。两个动作都先显示确认弹窗，成功行就地移除，失败行保留并显示聚合后的错误，不重新加载列表（`client.js:1094-1175`、`client.js:1210-1244`、`client.js:2255-2319`）。
 - 读取面板时只在显示层采纳同一 Project 的另一个 Task 为同一 commit 记录的通过审查，不把 reviewed HEAD 写回本 Task；下一次合并或发送 PR 动作会写回并设置 landing 范围（`src/git-actions.js:305-322`、`src/git-actions.js:358-371`、`src/git-actions.js:658-673`）。
 
 ### 并发与幂等

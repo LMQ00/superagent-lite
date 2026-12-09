@@ -13,14 +13,20 @@ import { WORKER_PRESET } from './skill-catalog.js'
 import { ROUTER_PRESET } from './turn-guard.js'
 
 export const MEMORY_CONSOLIDATION_INTERVALS = Object.freeze([null, 1, 3, 7, 14, 30])
+export const MEMORY_CONSOLIDATION_MODES = Object.freeze(['blacklist', 'whitelist'])
+export const DEFAULT_MEMORY_CONSOLIDATION_MODE = 'blacklist'
 export const DEFAULT_MEMORY_CONSOLIDATION_INTERVAL_DAYS = null
 export const MAX_CONSOLIDATION_CANDIDATES = 40
+export const MAX_CONSOLIDATION_LOG = 50
 export const FIRST_CONSOLIDATION_WINDOW_DAYS = 30
 export const MEMORY_CONSOLIDATION_CHECK_MS = 60 * 60_000
 export const MEMORY_CONSOLIDATION_TIMEOUT_MS = 15 * 60_000
 
 const DAY_MS = 86_400_000
-const STATE_VERSION = 1
+const STATE_VERSION = 2
+const LEGACY_STATE_VERSION = 1
+const TRIGGERS = new Set(['manual', 'auto'])
+const LOG_EVENTS = new Set(['started', 'completed', 'failed'])
 const KNOWLEDGE_ACTIONS = new Set(['add', 'update', 'delete'])
 const SCOPES = new Set(['global', 'project'])
 const ACTIVE_TASK_STATUSES = new Set(['queued', 'starting', 'running', 'resuming'])
@@ -61,50 +67,139 @@ function projectKey(projectRoot) {
 
 export const defaultMemoryConsolidationState = () => ({
   version: STATE_VERSION,
-  settings: { autoIntervalDays: DEFAULT_MEMORY_CONSOLIDATION_INTERVAL_DAYS },
+  settings: { mode: DEFAULT_MEMORY_CONSOLIDATION_MODE },
   projects: {},
+  log: [],
 })
 
-export function normalizeMemoryConsolidationSettings(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value) ||
-      Object.keys(value).some(key => key !== 'autoIntervalDays')) {
-    throw new TypeError('Memory consolidation settings must contain only autoIntervalDays')
-  }
-  const days = value.autoIntervalDays === undefined
-    ? DEFAULT_MEMORY_CONSOLIDATION_INTERVAL_DAYS : value.autoIntervalDays
+function intervalDaysOf(value) {
+  const days = value === undefined ? DEFAULT_MEMORY_CONSOLIDATION_INTERVAL_DAYS : value
   if (days !== null && !MEMORY_CONSOLIDATION_INTERVALS.includes(days)) {
     throw new TypeError('autoIntervalDays must be null, 1, 3, 7, 14 or 30')
   }
-  return { autoIntervalDays: days }
+  return days
 }
 
-function stateFrom(doc) {
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc) || doc.version !== STATE_VERSION) {
-    throw new TypeError('Invalid memory consolidation state')
+export function normalizeMemoryConsolidationSettings(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).some(key => key !== 'mode')) {
+    throw new TypeError('Memory consolidation settings must contain only mode')
   }
-  const settings = normalizeMemoryConsolidationSettings(doc.settings ?? {})
-  if (!doc.projects || typeof doc.projects !== 'object' || Array.isArray(doc.projects)) {
+  const mode = value.mode === undefined ? DEFAULT_MEMORY_CONSOLIDATION_MODE : value.mode
+  if (!MEMORY_CONSOLIDATION_MODES.includes(mode)) {
+    throw new TypeError('mode must be blacklist or whitelist')
+  }
+  return { mode }
+}
+
+export function normalizeMemoryConsolidationProjectSettings(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).some(key => key !== 'projectRoot' && key !== 'autoIntervalDays' && key !== 'listed')) {
+    throw new TypeError('Memory consolidation project settings must contain only projectRoot, autoIntervalDays and listed')
+  }
+  const projectRoot = projectRootOf(value.projectRoot)
+  const autoIntervalDays = intervalDaysOf(value.autoIntervalDays)
+  const listed = value.listed === undefined ? false : value.listed
+  if (typeof listed !== 'boolean') throw new TypeError('listed must be a boolean')
+  return { projectRoot, autoIntervalDays, listed }
+}
+
+export function normalizeMemoryConsolidationConfig(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).some(key => key !== 'mode' && key !== 'projects')) {
+    throw new TypeError('Memory consolidation configuration must contain only mode and projects')
+  }
+  const settings = normalizeMemoryConsolidationSettings({ mode: value.mode })
+  const entries = value.projects === undefined ? [] : value.projects
+  if (!Array.isArray(entries)) throw new TypeError('projects must be an array')
+  return { ...settings, projects: entries.map(normalizeMemoryConsolidationProjectSettings) }
+}
+
+function projectRecordFrom(record) {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return undefined
+  let root
+  try {
+    root = projectRootOf(record.projectRoot)
+  } catch {
+    return undefined
+  }
+  return {
+    projectRoot: root,
+    autoIntervalDays: MEMORY_CONSOLIDATION_INTERVALS.includes(record.autoIntervalDays)
+      ? record.autoIntervalDays : DEFAULT_MEMORY_CONSOLIDATION_INTERVAL_DAYS,
+    listed: record.listed === true,
+    ...(typeof record.lastAttemptAt === 'string' ? { lastAttemptAt: record.lastAttemptAt } : {}),
+    ...(typeof record.lastRunAt === 'string' ? { lastRunAt: record.lastRunAt } : {}),
+    ...(typeof record.lastTrigger === 'string' ? { lastTrigger: record.lastTrigger } : {}),
+    ...(record.lastResult && typeof record.lastResult === 'object' ? { lastResult: record.lastResult } : {}),
+    ...(typeof record.lastError === 'string' && record.lastError ? { lastError: record.lastError } : {}),
+  }
+}
+
+function logEntryFrom(entry) {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return undefined
+  let root
+  try {
+    root = projectRootOf(entry.projectRoot)
+  } catch {
+    return undefined
+  }
+  if (typeof entry.at !== 'string' || !TRIGGERS.has(entry.trigger) || !LOG_EVENTS.has(entry.event)) return undefined
+  return {
+    at: entry.at,
+    projectRoot: root,
+    trigger: entry.trigger,
+    event: entry.event,
+    ...(entry.summary && typeof entry.summary === 'object' && !Array.isArray(entry.summary)
+      ? { summary: entry.summary } : {}),
+    ...(typeof entry.error === 'string' && entry.error ? { error: entry.error } : {}),
+  }
+}
+
+function projectsFrom(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new TypeError('Invalid memory consolidation projects')
   }
   const projects = {}
-  for (const record of Object.values(doc.projects)) {
-    if (!record || typeof record !== 'object' || Array.isArray(record)) continue
-    let root
-    try {
-      root = projectRootOf(record.projectRoot)
-    } catch {
-      continue
-    }
-    projects[projectKey(root)] = {
-      projectRoot: root,
-      ...(typeof record.lastAttemptAt === 'string' ? { lastAttemptAt: record.lastAttemptAt } : {}),
-      ...(typeof record.lastRunAt === 'string' ? { lastRunAt: record.lastRunAt } : {}),
-      ...(typeof record.lastTrigger === 'string' ? { lastTrigger: record.lastTrigger } : {}),
-      ...(record.lastResult && typeof record.lastResult === 'object' ? { lastResult: record.lastResult } : {}),
-      ...(typeof record.lastError === 'string' && record.lastError ? { lastError: record.lastError } : {}),
-    }
+  for (const record of Object.values(value)) {
+    const parsed = projectRecordFrom(record)
+    if (parsed) projects[projectKey(parsed.projectRoot)] = parsed
   }
-  return { version: STATE_VERSION, settings, projects }
+  return projects
+}
+
+function stateFrom(doc) {
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+    throw new TypeError('Invalid memory consolidation state')
+  }
+  if (doc.version === LEGACY_STATE_VERSION) return migratedStateFrom(doc)
+  if (doc.version !== STATE_VERSION) {
+    throw new TypeError('Invalid memory consolidation state')
+  }
+  const settings = normalizeMemoryConsolidationSettings(doc.settings ?? {})
+  const projects = projectsFrom(doc.projects)
+  const log = Array.isArray(doc.log)
+    ? doc.log.map(logEntryFrom).filter(Boolean).slice(-MAX_CONSOLIDATION_LOG)
+    : []
+  return { version: STATE_VERSION, settings, projects, log }
+}
+
+// Version 1 stored one global interval. Keep every project's run history and
+// copy the old interval onto the projects it applied to, so the upgrade changes
+// the settings shape but not how often an already-configured project runs.
+function migratedStateFrom(doc) {
+  const intervalDays = intervalDaysOf(doc.settings?.autoIntervalDays)
+  const projects = projectsFrom(doc.projects)
+  for (const record of Object.values(projects)) {
+    record.autoIntervalDays = intervalDays
+    record.listed = false
+  }
+  return {
+    version: STATE_VERSION,
+    settings: { mode: DEFAULT_MEMORY_CONSOLIDATION_MODE },
+    projects,
+    log: [],
+  }
 }
 
 async function readState() {
@@ -159,7 +254,26 @@ export async function saveMemoryConsolidationSettings(value) {
   return settings
 }
 
-async function recordProject(projectRoot, changes) {
+export async function saveMemoryConsolidationConfig(value) {
+  const config = normalizeMemoryConsolidationConfig(value)
+  await updateState(state => {
+    const projects = { ...state.projects }
+    for (const entry of config.projects) {
+      const key = projectKey(entry.projectRoot)
+      const current = projects[key] ?? { projectRoot: entry.projectRoot }
+      projects[key] = {
+        ...current,
+        projectRoot: entry.projectRoot,
+        autoIntervalDays: entry.autoIntervalDays,
+        listed: entry.listed,
+      }
+    }
+    return { ...state, settings: { mode: config.mode }, projects }
+  })
+  return config
+}
+
+async function recordRun(projectRoot, changes, entry) {
   await updateState(state => {
     const key = projectKey(projectRoot)
     const current = state.projects[key] ?? { projectRoot }
@@ -167,7 +281,8 @@ async function recordProject(projectRoot, changes) {
     for (const [field, value] of Object.entries(changes)) {
       if (value === undefined) delete next[field]
     }
-    return { ...state, projects: { ...state.projects, [key]: next } }
+    const log = entry ? [...state.log, entry].slice(-MAX_CONSOLIDATION_LOG) : state.log
+    return { ...state, projects: { ...state.projects, [key]: next }, log }
   })
 }
 
@@ -182,6 +297,21 @@ export function isMemoryConsolidationDue(record, intervalDays, now = Date.now())
   const last = Date.parse(record?.lastAttemptAt ?? record?.lastRunAt ?? '')
   if (!Number.isFinite(last)) return true
   return now - last >= intervalDays * DAY_MS
+}
+
+// The list is an exclusion list in blacklist mode and an inclusion list in
+// whitelist mode. A project without a record is therefore eligible in blacklist
+// mode but never in whitelist mode.
+export function isMemoryConsolidationAutoEnabled(mode, record) {
+  return mode === 'whitelist' ? record?.listed === true : record?.listed !== true
+}
+
+function projectView(record) {
+  return {
+    projectRoot: record.projectRoot,
+    autoIntervalDays: record.autoIntervalDays ?? DEFAULT_MEMORY_CONSOLIDATION_INTERVAL_DAYS,
+    listed: record.listed === true,
+  }
 }
 
 function isRouter(ctx, agent) {
@@ -727,9 +857,10 @@ export function createMemoryConsolidator(ctx, {
       try {
         const prior = (await readState()).projects[key]
         const previous = Date.parse(prior?.lastAttemptAt ?? prior?.lastRunAt ?? '')
-        await recordProject(root, {
-          projectRoot: root, lastAttemptAt: new Date(at).toISOString(), lastTrigger: trigger,
-        })
+        const startedAt = new Date(at).toISOString()
+        await recordRun(root, {
+          projectRoot: root, lastAttemptAt: startedAt, lastTrigger: trigger,
+        }, { at: startedAt, projectRoot: root, trigger, event: 'started' })
         const result = await runMemoryConsolidation(ctx, {
           projectRoot: root, parent, trigger, tasks, store, now: at,
           ...(Number.isFinite(previous) ? { since: previous } : {}),
@@ -738,13 +869,31 @@ export function createMemoryConsolidator(ctx, {
             AbortSignal.timeout(timeoutMs),
           ]),
         })
-        await recordProject(root, {
+        const summary = result.summary ?? {}
+        await recordRun(root, {
           lastRunAt: result.at, lastResult: result, lastError: undefined,
+        }, {
+          at: result.at,
+          projectRoot: root,
+          trigger,
+          event: 'completed',
+          summary: {
+            consolidated: summary.consolidated ?? 0,
+            updated: summary.updated ?? 0,
+            deleted: summary.deleted ?? 0,
+            skipped: summary.skipped ?? 0,
+          },
         })
         return result
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        await recordProject(root, { lastError: message }).catch(() => {})
+        await recordRun(root, { lastError: message }, {
+          at: new Date(now()).toISOString(),
+          projectRoot: root,
+          trigger,
+          event: 'failed',
+          error: message,
+        }).catch(() => {})
         ctx.logger?.warn(`superagent-lite memory consolidation: ${message}`)
         throw error
       }
@@ -783,8 +932,6 @@ export function createMemoryConsolidator(ctx, {
   }
 
   async function tick({ at = now(), tasks } = {}) {
-    const settings = await readMemoryConsolidationSettings()
-    if (settings.autoIntervalDays === null) return []
     const allTasks = tasks ?? await listTasks()
     const state = await readState()
     const roots = new Set([
@@ -795,7 +942,11 @@ export function createMemoryConsolidator(ctx, {
     for (const root of roots) {
       const key = projectKey(root)
       if (runs.has(key)) continue
-      if (!isMemoryConsolidationDue(state.projects[key], settings.autoIntervalDays, at)) continue
+      const record = state.projects[key]
+      const intervalDays = record?.autoIntervalDays ?? null
+      if (intervalDays === null) continue
+      if (!isMemoryConsolidationAutoEnabled(state.settings.mode, record)) continue
+      if (!isMemoryConsolidationDue(record, intervalDays, at)) continue
       const parent = findMemoryConsolidationRouter(ctx, root, allTasks)
       if (!parent) continue
       const launched = startJob(root, { trigger: 'auto', parent, tasks: allTasks, at })
@@ -836,6 +987,20 @@ export function createMemoryConsolidator(ctx, {
     }
   }
 
+  async function overview() {
+    const state = await readState()
+    return {
+      settings: state.settings,
+      projects: Object.values(state.projects).map(projectView)
+        .sort((left, right) => left.projectRoot.localeCompare(right.projectRoot)),
+      log: [...state.log].reverse(),
+    }
+  }
+
+  async function saveConfig(value) {
+    return saveMemoryConsolidationConfig(value)
+  }
+
   async function idle() {
     await Promise.allSettled([...runs.values()].map(record => record.promise))
   }
@@ -845,6 +1010,8 @@ export function createMemoryConsolidator(ctx, {
     runNow,
     tick,
     status,
+    overview,
+    saveConfig,
     idle,
     startAuto,
     stopAuto,

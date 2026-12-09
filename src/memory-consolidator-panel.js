@@ -1,7 +1,7 @@
 import { isAbsolute } from 'node:path'
 import { readJsonBody } from './board.js'
 import {
-  MEMORY_CONSOLIDATION_INTERVALS, normalizeMemoryConsolidationSettings,
+  MEMORY_CONSOLIDATION_INTERVALS, MEMORY_CONSOLIDATION_MODES, normalizeMemoryConsolidationConfig,
 } from './memory-consolidator.js'
 import {
   MAX_FIELD_LENGTH, MAX_KNOWLEDGE_ENTRIES, MAX_KNOWLEDGE_TEXT, MAX_PROJECT_SKILLS, MAX_SKILL_DESCRIPTION,
@@ -32,12 +32,15 @@ export function createMemoryConsolidatorHandler(connection, consolidator) {
     const provided = params.get('projectRoot')
     if (req.method === 'GET') {
       try {
-        const settings = await consolidator.settings()
+        const overview = await consolidator.overview()
         const project = provided === null ? undefined : await consolidator.status(projectRootOf(provided))
         res.writeHead(200, JSON_HEADERS).end(JSON.stringify({
-          settings,
+          settings: overview.settings,
+          projects: overview.projects,
+          log: overview.log,
           limits: {
             autoIntervalDays: MEMORY_CONSOLIDATION_INTERVALS,
+            modes: MEMORY_CONSOLIDATION_MODES,
             budgets: {
               knowledgeEntries: MAX_KNOWLEDGE_ENTRIES,
               knowledgeText: MAX_KNOWLEDGE_TEXT,
@@ -95,9 +98,12 @@ export function createMemoryConsolidatorHandler(connection, consolidator) {
       return
     }
     try {
-      const settings = normalizeMemoryConsolidationSettings(body)
-      const saved = await consolidator.saveSettings(settings)
-      res.writeHead(200, JSON_HEADERS).end(JSON.stringify({ settings: saved }))
+      const config = normalizeMemoryConsolidationConfig(body)
+      const saved = await consolidator.saveConfig(config)
+      res.writeHead(200, JSON_HEADERS).end(JSON.stringify({
+        settings: { mode: saved.mode },
+        projects: saved.projects,
+      }))
     } catch (error) {
       fail(res, error instanceof TypeError ? 400 : 409, error instanceof Error ? error.message : String(error))
     }
