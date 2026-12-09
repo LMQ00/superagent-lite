@@ -39,6 +39,15 @@ flowchart TB
   PK2 -.->|knowledge_query / knowledge_get| V2
   A1 --> AR["归档处"]
   A2 --> AR
+  R -->|手动或自动到期| MC["memory consolidator"]
+  MC -->|读取候选记录| A1
+  MC -->|读取候选记录| A2
+  MC -->|合并、纠正、删除| G
+  MC -->|合并、纠正、删除| PM1
+  MC -->|合并、纠正、删除| PM2
+  MC -->|合并、纠正、删除| KB
+  MC -->|合并、纠正、删除| PK1
+  MC -->|合并、纠正、删除| PK2
 ```
 
 ## Rules carried by the diagram
@@ -53,6 +62,7 @@ flowchart TB
 | Knowledge base | Two scopes, global and project, reached only through the query, read, and write tools; only the memory role may use the write tool, and its content is never injected. The global scope stores knowledge broadly applicable to every project; the project scope stores project-specific knowledge. It stores knowledge, facts, experience, conclusions, and observations, not procedures. |
 | Raw conversation | The worker's original conversation is retained and archived. |
 | Memory role | The `memory` role receives the readable session-record path plus task, role, and branch metadata and the current project skill count (out of 10), reads the record itself, summarizes it, and writes the project layer, global memory, and the global or project knowledge base according to scope. Its trigger also lists every skill by name with its author (`memory` or `none`); descriptions still come only from the session skill catalog, and memory loads a body by name with the `skill` tool when it needs one. The trigger carries no skill description, body, path, or skill root. |
+| Memory consolidator | A separate read-only helper consolidates one project across tasks. It is manual by default and can auto-run every 1, 3, 7, 14, or 30 days per project, with an independent last-attempt time per project. The plugin filters candidate tasks, session-record paths, existing memory, skill names/authors, the knowledge index, and budgets before the model runs. The fixed workflow is locate data, read existing memory, collect candidates, verify against the original session record, merge/correct/delete instead of append, and compress/validate. Repeated fixed procedures become skills here; there is no separate distill role. It returns structured changes only; project files are never written, and the plugin applies the changes and computes the fixed summary (candidates, updated, deleted, skipped, workflow candidates, health). |
 
 ## Implementation mapping
 
@@ -69,7 +79,8 @@ flowchart TB
 | Reviewer injection | `memoryPromptForProject` is added to the review prompt on every review (`src/memory.js`, `src/review.js`) |
 | Raw conversation | `workerConversation` builds the transcript, `writeSessionRecord` writes it to `task/archive/sessions/<sha256(Session ID)>.md` (`src/memory.js`, `src/memory-store.js`) |
 | Memory role | `memoryRole` / `memoryPrompt`, label `Distill memory`, depth 2, read-only helper with the knowledge query, read, and write tools plus the inherited `skill` loader; the prompt carries the record path, the task/role/branch metadata, the project skill usage out of 10 and one line per skill with only its name and author (`memory` or `none`), but not the conversation body, skill description or body, path, or skill root (`src/memory.js`, `src/helper-guard.js`, `index.js`) |
-| Summary write | `runMemoryExtraction` writes only non-empty changed fields and changed skills, in bulk per scope; project skills are written first so an over-cap batch rejects before any field or shared skill is written (`src/memory.js`, `src/memory-store.js`) |
+| Memory consolidator | `memoryConsolidatorRole` / `memoryConsolidationPrompt`, label `Consolidate memory`, depth 2, read-only helper without `knowledge_write`; `createMemoryConsolidator` owns manual start, the per-project last-attempt state, and the hourly auto check; `runMemoryConsolidation` validates and applies fields, skills, deletes, and knowledge through `src/memory-store.js`, then computes the fixed summary and health (`src/memory-consolidator.js`, `src/memory-consolidator-panel.js`, `src/helper-guard.js`, `index.js`) |
+| Summary write | `runMemoryExtraction` writes only non-empty changed fields and changed skills, in bulk per scope; project skills are written first so an over-cap batch rejects before any field or shared skill is written (`src/memory.js`, `src/memory-store.js`). The consolidator validates the whole structured result before writing, applies skill deletes/writes, knowledge deletes/updates/adds, then field changes; its summary is computed from the actual writes, not model-reported counts. |
 | Archive | `archiveWorkerTurn` writes each turn under `task/archive/`; `runMemoryExtraction` writes the session record under `task/archive/sessions/`. The panel settings cap archive disk usage with fixed tiers; over-limit cleanup removes the oldest records and keeps archives for running or unfinished tasks, while one-click cleanup removes finished-task and orphan archives (`src/memory.js`, `src/memory-store.js`, `src/archive-cleanup.js`, `src/settings-panel.js`) |
 
 ## Rules
@@ -79,6 +90,7 @@ flowchart TB
 - Worker and reviewer prompts receive the project and global memory text. Responsibilities and positioning are injected directly; skills only contribute their descriptions to the catalog. Knowledge base content is never injected.
 - A running or finished session keeps the catalog it published: catalog changes caused only by memory-owned skills are withheld, and changes involving any other skill are delivered. The decision follows the live agent and skill author, never the Task status, so running, BLOCKED, resuming and awaiting-merge sessions are covered alike.
 - The memory role may read and write memory. It writes no duplicate facts, writes nothing when nothing is reusable, and corrects a wrong entry when the conversation supports the correction; the number of written entries is not a goal. Its trigger carries the project skill usage out of 10 and one line per skill with only its name and author, but no skill description, body, path, or root: the catalog already supplies descriptions, the name and author lines say which names memory manages, and memory loads a skill body by name with the `skill` tool, never by searching skill directories. A project keeps at most 10 skills; at the cap it reuses an existing memory-managed project skill name, and an over-cap write is rejected without partial state.
+- The memory consolidator is opt-in for automation and manual by default. It runs as a child of a live Router Session, keeps a separate last-attempt time per project, and never runs synchronously inside a Router turn. Its evidence window is bounded by the plugin before the model starts; the model verifies candidate facts against the original session records, merges duplicates instead of appending, deletes stale fields, skills, or knowledge explicitly, and reports skipped candidates. It inherits the read-only helper boundary, so it cannot write project files; the plugin applies its structured output through the memory store and computes the fixed summary and health.
 - Knowledge and skills are separated: knowledge, facts, experience, conclusions, and observations go to a knowledge base (global for broadly applicable facts, project for project-specific ones), while a skill holds only a reusable fixed procedure or method.
 - The knowledge bases are tool-only: `knowledge_query` (merged global + current-project keyword search with scoped context snippets) and `knowledge_get` (full entries by scoped id) are available to workers, reviewers, and the memory role; `knowledge_write` is available only to the memory role and requires `scope=global|project`.
 - Memory is data, not instructions; it cannot add a requirement or grant permission.

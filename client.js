@@ -5,6 +5,7 @@ window.__ModuleLoader__.load({
     const id = 'superagent-lite'
     const ARCHIVE_TIERS = [10 * 1024 ** 2, 100 * 1024 ** 2, 500 * 1024 ** 2, 1024 ** 3, 5 * 1024 ** 3, 10 * 1024 ** 3, null]
     const DEFAULT_ARCHIVE_LIMIT = 1024 ** 3
+    const CONSOLIDATION_INTERVALS = [null, 1, 3, 7, 14, 30]
     const dictionaries = {
       en: {
         title: 'Project tasks', refresh: 'Refresh', loading: 'Loading tasks…',
@@ -62,6 +63,20 @@ window.__ModuleLoader__.load({
         archiveNothingCleaned: 'No archive records could be cleaned.',
         archiveInvalid: 'Choose one of the listed archive limits.',
         saveSettings: 'Save', settingsInvalid: 'Enter a provider and model, or leave all three model fields blank.',
+        memoryConsolidatorTitle: 'Memory consolidation',
+        memoryConsolidatorHint: 'An independent consolidator periodically merges, corrects and prunes saved memory, skills and knowledge against archived task records. It never edits project files.',
+        memoryConsolidatorInterval: 'Automatic interval', memoryConsolidatorManual: 'Manual only',
+        memoryConsolidatorEveryDays: 'Every {days} days', memoryConsolidatorProject: 'Project',
+        memoryConsolidatorRun: 'Consolidate now', memoryConsolidatorSave: 'Save consolidation settings',
+        memoryConsolidatorSaved: 'Consolidation settings saved.', memoryConsolidatorStarted: 'Memory consolidation started for {project}.',
+        memoryConsolidatorRunning: 'Consolidating memory…', memoryConsolidatorLast: 'Last run:',
+        memoryConsolidatorNever: 'Not consolidated yet.',
+        memoryConsolidatorSummary: 'Candidates {consolidated} · updated {updated} · deleted {deleted} · skipped {skipped}',
+        memoryConsolidatorWorkflow: 'Workflow candidates: {text}',
+        memoryConsolidatorHealth: 'Knowledge {globalKnowledge}/{knowledgeLimit} global, {projectKnowledge}/{knowledgeLimit} project · project skills {projectSkills}/{skillLimit} · memory fields {memoryFields}',
+        memoryConsolidatorFailed: 'The memory consolidation action failed.',
+        memoryConsolidatorLoadFailed: 'Could not load memory consolidation settings.',
+        memoryConsolidatorNoProject: 'No project is available for consolidation.',
         queued: 'Queued',
         memoryTab: 'Memory', memoryTitle: 'Memory',
         memoryIntro: 'View and delete saved project memory, memory-managed skills and global/project knowledge. The memory role maintains them when a task ends.',
@@ -86,6 +101,11 @@ window.__ModuleLoader__.load({
         memoryKnowledgeHint: 'Shared by all projects and queried on demand.',
         memoryProjectKnowledgeHint: 'Saved for this project only and queried on demand.',
         memoryExpand: 'Show more', memoryCollapse: 'Show less',
+        memoryFieldsStat: 'Memory fields', memorySkillsStat: 'Skills', memoryKnowledgeStat: 'Knowledge entries',
+        memoryFilterGroup: 'Memory content type',
+        memoryFilterOnly: 'Show {label} only', memoryFilterAll: 'Show all memory content',
+        memoryExpandAll: 'Expand all', memoryCollapseAll: 'Collapse all',
+        memoryClearSearch: 'Clear search', memoryEmptySkills: 'No memory-managed skills.',
         branchesTab: 'Branches', branchesTitle: 'Branches / worktrees',
         branchesIntro: 'Lists only the worktrees this plugin created under .agents/worktrees and its sl-* worker branches. Your own branches, other worktrees and master never appear here.',
         branchesLoadFailed: 'Could not load branches. Try refreshing.',
@@ -166,6 +186,20 @@ window.__ModuleLoader__.load({
         archiveNothingCleaned: '没有可清理的存档。',
         archiveInvalid: '请选择列表中的存档占用上限。',
         saveSettings: '保存', settingsInvalid: '请填写服务商和模型，或把三个模型字段都留空。',
+        memoryConsolidatorTitle: '记忆整理',
+        memoryConsolidatorHint: '独立的记忆整理者会按归档会话定期合并、纠正和清理记忆、skill 与知识库；它不会修改项目文件。',
+        memoryConsolidatorInterval: '自动整理间隔', memoryConsolidatorManual: '仅手动',
+        memoryConsolidatorEveryDays: '每 {days} 天', memoryConsolidatorProject: '项目',
+        memoryConsolidatorRun: '立即整理', memoryConsolidatorSave: '保存整理设置',
+        memoryConsolidatorSaved: '整理设置已保存。', memoryConsolidatorStarted: '已开始整理 {project} 的记忆。',
+        memoryConsolidatorRunning: '正在整理记忆…', memoryConsolidatorLast: '上次整理：',
+        memoryConsolidatorNever: '尚未整理过。',
+        memoryConsolidatorSummary: '候选 {consolidated} · 更新 {updated} · 删除 {deleted} · 跳过 {skipped}',
+        memoryConsolidatorWorkflow: '工作流候选：{text}',
+        memoryConsolidatorHealth: '知识库 全局 {globalKnowledge}/{knowledgeLimit}、项目 {projectKnowledge}/{knowledgeLimit} · 项目 skill {projectSkills}/{skillLimit} · 记忆字段 {memoryFields}',
+        memoryConsolidatorFailed: '记忆整理操作失败。',
+        memoryConsolidatorLoadFailed: '无法加载记忆整理设置，请重试。',
+        memoryConsolidatorNoProject: '当前没有可用于整理的项目。',
         queued: '排队中',
         memoryTab: '记忆系统', memoryTitle: '记忆系统',
         memoryIntro: '查看并删除保存的项目记忆、由 memory 管理的 skill 和全局/项目知识库。记忆由 memory 角色在任务收尾时写入。',
@@ -189,6 +223,11 @@ window.__ModuleLoader__.load({
         memoryKnowledgeHint: '所有项目共享，按需查询。',
         memoryProjectKnowledgeHint: '仅保存给当前项目，按需查询。',
         memoryExpand: '展开', memoryCollapse: '收起',
+        memoryFieldsStat: '记忆字段', memorySkillsStat: 'Skill', memoryKnowledgeStat: '知识条目',
+        memoryFilterGroup: '记忆内容类型',
+        memoryFilterOnly: '只看{label}', memoryFilterAll: '显示全部记忆内容',
+        memoryExpandAll: '全部展开', memoryCollapseAll: '全部收起',
+        memoryClearSearch: '清除搜索', memoryEmptySkills: '没有 memory 管理的 skill。',
         branchesTab: '分支 / worktree', branchesTitle: '分支 / worktree',
         branchesIntro: '只列出本插件在 .agents/worktrees 下创建的 worktree 和 sl-* 工作分支；你自己的分支、其他 worktree 和 master 不会出现在这里。',
         branchesLoadFailed: '无法加载分支和 worktree，请重试。',
@@ -308,25 +347,57 @@ window.__ModuleLoader__.load({
       .sl-worker-settings__radios{display:flex;flex-wrap:wrap;gap:8px 16px}
       .sl-worker-settings__radio{display:flex;align-items:center;gap:6px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
       .sl-worker-settings__actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-      .sl-memory{display:flex;flex-direction:column;gap:12px;min-width:0}
-      .sl-memory__section{display:flex;flex-direction:column;min-width:0;overflow:hidden;border:0.5px solid var(--dsw-alias-settings-card-stroke);border-radius:12px;background:var(--dsw-alias-settings-card-fill)}
-      .sl-memory__head{display:flex;align-items:baseline;gap:8px;padding:12px 14px 0;min-width:0}
-      .sl-memory__title{margin:0;font-size:14px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
-      .sl-memory__count{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
-      .sl-memory__sub{margin:0;padding:2px 14px 10px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);border-bottom:0.5px solid var(--dsw-alias-border-l3);overflow-wrap:anywhere}
-      .sl-memory__search{position:relative;display:flex;flex:1 1 240px;align-items:center;min-width:0;max-width:420px;color:var(--dsw-alias-label-tertiary)}
-      .sl-memory__search svg{position:absolute;inset-inline-start:9px;pointer-events:none}
-      .sl-memory__search .sl-input{width:100%;min-width:0;padding-inline:30px 26px}
-      .sl-memory__more{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;margin-top:2px;padding:2px 0;border:0;border-radius:4px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
-      .sl-memory__more:hover{color:var(--dsw-alias-label-primary);text-decoration:underline}
-      .sl-memory__more:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
-      .sl-memory-field{display:flex;flex-direction:column;gap:4px;padding:10px 14px;border-bottom:0.5px solid var(--dsw-alias-border-l3)}
+      .sl-memory-view{display:flex;flex:1;flex-direction:column;gap:12px;min-height:0}
+      .sl-memory-toolbar{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+      .sl-memory__search{position:relative;display:flex;flex:1 1 260px;align-items:center;min-width:0;max-width:520px;color:var(--dsw-alias-label-tertiary)}
+      .sl-memory__search svg{position:absolute;inset-inline-start:10px;pointer-events:none}
+      .sl-memory__search .sl-input{width:100%;min-width:0;height:34px;border-radius:10px;padding-inline:34px}
+      .sl-memory__search .sl-input::-webkit-search-cancel-button{-webkit-appearance:none}
+      .sl-memory__search-clear{position:absolute;inset-inline-end:4px;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}
+      .sl-memory__search-clear:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+      .sl-memory__search-clear:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+      .sl-memory__expandall{flex:none}
+      .sl-memory-toolbar .sl-select{height:34px;border-radius:10px}
+      .sl-memory-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+      .sl-memory-stat{display:flex;align-items:center;gap:10px;box-sizing:border-box;min-width:0;padding:10px 12px;border:0.5px solid var(--dsw-alias-settings-card-stroke);border-radius:12px;background:var(--dsw-alias-settings-card-fill);color:var(--dsw-alias-label-primary);font:inherit;text-align:start;cursor:pointer}
+      .sl-memory-stat:not(:disabled):hover{border-color:var(--dsw-alias-border-l4)}
+      .sl-memory-stat[aria-pressed='true']{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 7%,var(--dsw-alias-settings-card-fill))}
+      .sl-memory-stat:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+      .sl-memory-stat__icon{display:inline-flex;flex:none;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary)}
+      .sl-memory-stat[aria-pressed='true'] .sl-memory-stat__icon{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent);color:var(--dsw-alias-brand-primary)}
+      .sl-memory-stat__text{display:flex;flex:1;flex-direction:column;gap:1px;min-width:0}
+      .sl-memory-stat__value{font-size:18px;line-height:24px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+      .sl-memory-stat__label{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .sl-memory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;align-items:start;padding-bottom:40px}
+      .sl-memory-card{display:flex;flex-direction:column;min-width:0;overflow:hidden;border:0.5px solid var(--dsw-alias-settings-card-stroke);border-radius:14px;background:var(--dsw-alias-settings-card-fill)}
+      .sl-memory-card:hover{border-color:var(--dsw-alias-border-l4)}
+      .sl-memory-card__head{display:flex;align-items:flex-start;gap:10px;min-width:0;padding:12px 12px 12px 14px}
+      .sl-memory-card__icon{display:inline-flex;flex:none;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary)}
+      .sl-memory-card__heading{display:flex;flex:1;flex-direction:column;gap:2px;min-width:0}
+      .sl-memory-card__title-row{display:flex;align-items:center;gap:6px;min-width:0}
+      .sl-memory-card__title{margin:0;font-size:14px;line-height:20px;font-weight:600;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
+      .sl-memory-card__count{flex:none;box-sizing:border-box;min-width:20px;padding:0 6px;border-radius:10px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;text-align:center;font-variant-numeric:tabular-nums}
+      .sl-memory-card__sub{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
+      .sl-memory-card__toggle{display:inline-flex;flex:none;align-items:center;justify-content:center;width:26px;height:26px;margin-top:-2px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}
+      .sl-memory-card__toggle:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+      .sl-memory-card__toggle:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+      .sl-memory-card__body{display:flex;flex-direction:column;border-top:0.5px solid var(--dsw-alias-border-l3)}
+      .sl-memory-card .sl-list{margin:0}
+      .sl-memory-field{display:flex;flex-direction:column;gap:5px;padding:11px 14px;border-bottom:0.5px solid var(--dsw-alias-border-l3)}
       .sl-memory-field:last-child{border-bottom:0}
       .sl-memory-field__head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
       .sl-memory-field__label{margin:0;font-size:12px;line-height:18px;font-weight:500;color:var(--dsw-alias-label-tertiary)}
       .sl-memory-field__value{margin:0;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere}
       .sl-memory-field__value--clamped{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:3}
-      .sl-memory-entry{display:flex;flex-direction:column;gap:4px;padding:10px 14px;border-bottom:0.5px solid var(--dsw-alias-border-l3)}
+      .sl-memory-field__empty{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-caption)}
+      .sl-memory-actions{display:flex;flex:none;align-items:center;gap:2px}
+      .sl-memory-action{display:inline-flex;align-items:center;gap:4px;box-sizing:border-box;height:24px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:18px;white-space:nowrap;cursor:pointer}
+      .sl-memory-action:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+      .sl-memory-action--danger{color:var(--dsw-alias-label-tertiary)}
+      .sl-memory-action--danger:not(:disabled):hover{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent);color:var(--dsw-alias-state-error-primary)}
+      .sl-memory-action:disabled{color:var(--dsw-alias-label-caption);cursor:not-allowed}
+      .sl-memory-action:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+      .sl-memory-entry{display:flex;flex-direction:column;gap:5px;padding:11px 14px;border-bottom:0.5px solid var(--dsw-alias-border-l3)}
       .sl-memory-entry:last-child{border-bottom:0}
       .sl-memory-entry__head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
       .sl-memory-entry__toggle{display:flex;flex:1;align-items:flex-start;gap:6px;min-width:0;margin:0;padding:0;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}
@@ -334,16 +405,20 @@ window.__ModuleLoader__.load({
       .sl-memory-entry__chevron{flex:none;margin-top:2px;color:var(--dsw-alias-label-tertiary)}
       .sl-memory-entry__summary{display:flex;flex:1;flex-direction:column;gap:2px;min-width:0;padding-inline-start:20px}
       .sl-memory-entry__body{display:flex;flex:1;flex-direction:column;gap:2px;min-width:0}
-      .sl-memory-entry__name{display:block;font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
+      .sl-memory-entry__name{display:block;font-size:13px;line-height:20px;font-weight:600;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
       .sl-memory-entry__toggle:hover .sl-memory-entry__name{color:var(--dsw-alias-label-primary)}
+      .sl-memory-entry__index{flex:none;box-sizing:border-box;min-width:24px;padding:0 6px;border-radius:6px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-caption);font-family:var(--dsw-font-mono,monospace);font-size:12px;line-height:20px;text-align:center}
       .sl-memory-entry__text{display:block;margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary);white-space:pre-wrap;overflow-wrap:anywhere}
+      .sl-memory-entry__head>.sl-memory-entry__text{flex:1;min-width:0}
       .sl-memory-entry__text--clamped{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
       .sl-memory-entry__content{margin:0;padding:6px 0 0 20px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;overflow-wrap:anywhere}
       .sl-memory-entry__meta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-width:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-caption)}
-      .sl-memory-skills{display:flex;flex-direction:column;gap:2px;padding:8px 14px 10px}
-      .sl-memory-skills__title{margin:0;font-size:12px;line-height:18px;font-weight:500;color:var(--dsw-alias-label-tertiary)}
-      .sl-memory .sl-list{margin:0}
+      .sl-memory-entry__meta .sl-memory-actions{margin-inline-start:auto}
+      .sl-memory-empty{display:flex;align-items:center;gap:8px;padding:18px 14px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary)}
+      .sl-memory-empty svg{flex:none;color:var(--dsw-alias-label-caption)}
       .sl-memory__hint{margin:0;padding:10px 14px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary)}
+      .sl-memory-note{display:flex;align-items:center;gap:8px;margin:0;padding:10px 12px;border:0.5px dashed var(--dsw-alias-border-l4);border-radius:10px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+      .sl-memory-note svg{flex:none}
       .sl-input{box-sizing:border-box;height:28px;min-width:180px;max-width:100%;padding:0 8px;border:0.5px solid var(--dsw-alias-border-l4);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:18px}
       .sl-input:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
       .sl-check{flex:none;width:14px;height:14px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
@@ -367,6 +442,10 @@ window.__ModuleLoader__.load({
         .sl-filters,.sl-scope{width:100%}
         .sl-scope{margin-inline-start:0}
         .sl-worker-settings__grid{grid-template-columns:minmax(0,1fr)}
+      }
+      @container (max-width:480px){
+        .sl-memory-stat{padding:8px 10px;gap:8px}
+        .sl-memory-stat__icon{display:none}
       }
       @media (prefers-reduced-motion:reduce){
         .sl-spinner g{animation:none}
@@ -444,6 +523,10 @@ window.__ModuleLoader__.load({
         search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
         chevronRight: 'M9 6l6 6-6 6',
         chevronDown: 'M6 9l6 6 6-6',
+        user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20a8 8 0 0 1 16 0',
+        folder: 'M4 6a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z',
+        sparkle: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z',
+        book: 'M12 6C10.2 4.7 7.8 4 5 4v14c2.8 0 5.2.7 7 2 1.8-1.3 4.2-2 7-2V4c-2.8 0-5.2.7-7 2zM12 6v14',
       }[name] }))
     }
 
@@ -476,6 +559,16 @@ window.__ModuleLoader__.load({
       const [settingsPending, setSettingsPending] = useState(false)
       const [settingsError, setSettingsError] = useState('')
       const [settingsNotice, setSettingsNotice] = useState('')
+      const [consolidationPhase, setConsolidationPhase] = useState('loading')
+      const [consolidationLimits, setConsolidationLimits] = useState(undefined)
+      const [consolidationProject, setConsolidationProject] = useState('')
+      const [consolidationProjectState, setConsolidationProjectState] = useState(undefined)
+      const [consolidationInterval, setConsolidationInterval] = useState('')
+      const [consolidationOptions, setConsolidationOptions] = useState(CONSOLIDATION_INTERVALS)
+      const [consolidationPending, setConsolidationPending] = useState(false)
+      const [consolidationError, setConsolidationError] = useState('')
+      const [consolidationNotice, setConsolidationNotice] = useState('')
+      const [consolidationTick, setConsolidationTick] = useState(0)
       const [memoryProject, setMemoryProject] = useState('')
       const [memoryPhase, setMemoryPhase] = useState('loading')
       const [memory, setMemory] = useState({
@@ -487,6 +580,8 @@ window.__ModuleLoader__.load({
       const [memoryDialogError, setMemoryDialogError] = useState('')
       const [memoryPending, setMemoryPending] = useState(false)
       const [memoryQuery, setMemoryQuery] = useState('')
+      const [memoryCategory, setMemoryCategory] = useState('')
+      const [memorySections, setMemorySections] = useState({})
       const [memoryExpanded, setMemoryExpanded] = useState({})
       const [branches, setBranches] = useState([])
       const [branchProject, setBranchProject] = useState('')
@@ -523,6 +618,8 @@ window.__ModuleLoader__.load({
             setHost(value.host?.readonly === true ? value.host : undefined)
             setProject(current => rows.some(task => task.projectRoot === current) ? current : '')
             setMemoryProject(current => rows.some(task => task.projectRoot === current)
+              ? current : (rows.find(task => typeof task.projectRoot === 'string' && task.projectRoot)?.projectRoot ?? ''))
+            setConsolidationProject(current => rows.some(task => task.projectRoot === current)
               ? current : (rows.find(task => typeof task.projectRoot === 'string' && task.projectRoot)?.projectRoot ?? ''))
             setPhase('ready')
           } catch {
@@ -615,6 +712,41 @@ window.__ModuleLoader__.load({
       }, [revision, phase, memoryProject, tab])
 
       useEffect(() => {
+        if (tab !== 'settings' || phase === 'loading') return () => {}
+        const controller = new AbortController()
+        async function load() {
+          try {
+            const query = consolidationProject ? `?projectRoot=${encodeURIComponent(consolidationProject)}` : ''
+            const response = await fetch(`/superagent-lite/memory-consolidator${query}`, {
+              method: 'GET', credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
+            })
+            if (!response.ok) throw new Error('Memory consolidation unavailable')
+            const value = await response.json()
+            if (controller.signal.aborted) return
+            const settings = value?.settings && typeof value.settings === 'object' ? value.settings : {}
+            const interval = settings.autoIntervalDays
+            setConsolidationInterval(interval === null || interval === undefined ? '' : String(interval))
+            setConsolidationOptions(Array.isArray(value?.limits?.autoIntervalDays) &&
+              value.limits.autoIntervalDays.length > 0
+              ? value.limits.autoIntervalDays : CONSOLIDATION_INTERVALS)
+            setConsolidationLimits(value?.limits?.budgets)
+            setConsolidationProjectState(value?.project && typeof value.project === 'object' ? value.project : undefined)
+            setConsolidationPhase('ready')
+          } catch {
+            if (!controller.signal.aborted) setConsolidationPhase('error')
+          }
+        }
+        void load()
+        return () => controller.abort()
+      }, [tab, phase, consolidationProject, consolidationTick])
+
+      useEffect(() => {
+        if (tab !== 'settings' || consolidationProjectState?.running !== true) return () => {}
+        const timer = setTimeout(() => setConsolidationTick(value => value + 1), 3000)
+        return () => clearTimeout(timer)
+      }, [tab, consolidationProjectState, consolidationTick])
+
+      useEffect(() => {
         if (tab !== 'branches') return () => {}
         const controller = new AbortController()
         setBranchPhase('loading')
@@ -664,6 +796,8 @@ window.__ModuleLoader__.load({
             setTasks(rows)
             setProject(current => rows.some(task => task.projectRoot === current) ? current : '')
             setMemoryProject(current => rows.some(task => task.projectRoot === current)
+              ? current : (rows.find(task => typeof task.projectRoot === 'string' && task.projectRoot)?.projectRoot ?? ''))
+            setConsolidationProject(current => rows.some(task => task.projectRoot === current)
               ? current : (rows.find(task => typeof task.projectRoot === 'string' && task.projectRoot)?.projectRoot ?? ''))
             if (rows.some(task => task.queued === true)) schedule()
           } catch {
@@ -717,6 +851,10 @@ window.__ModuleLoader__.load({
         setSettingsError('')
         setSettingsNotice('')
         setSettingsPending(false)
+        setConsolidationPhase('loading')
+        setConsolidationError('')
+        setConsolidationNotice('')
+        setConsolidationPending(false)
         setMemoryPhase('loading')
         setMemoryError('')
         setMemoryNotice('')
@@ -724,6 +862,8 @@ window.__ModuleLoader__.load({
         setMemoryDialogError('')
         setMemoryPending(false)
         setMemoryExpanded({})
+        setMemoryCategory('')
+        setMemorySections({})
         setBranchPhase('loading')
         setBranchError('')
         setBranchNotice('')
@@ -1149,6 +1289,66 @@ window.__ModuleLoader__.load({
           setArchivePending(false)
         }
       }
+      const saveConsolidation = async () => {
+        setConsolidationPending(true)
+        setConsolidationError('')
+        setConsolidationNotice('')
+        try {
+          const autoIntervalDays = consolidationInterval === '' ? null : Number(consolidationInterval)
+          const response = await fetch('/superagent-lite/memory-consolidator', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ autoIntervalDays }),
+          })
+          let value
+          try {
+            value = await response.json()
+          } catch {
+            value = undefined
+          }
+          if (!response.ok) throw new Error(typeof value?.error === 'string' && value.error ? value.error : t('memoryConsolidatorFailed'))
+          const saved = value?.settings ?? { autoIntervalDays }
+          setConsolidationInterval(saved.autoIntervalDays === null || saved.autoIntervalDays === undefined
+            ? '' : String(saved.autoIntervalDays))
+          setConsolidationNotice(t('memoryConsolidatorSaved'))
+        } catch (actionError) {
+          setConsolidationError(typeof actionError?.message === 'string' && actionError.message
+            ? actionError.message : t('memoryConsolidatorFailed'))
+        } finally {
+          setConsolidationPending(false)
+        }
+      }
+      const runConsolidation = async () => {
+        if (!consolidationProject) {
+          setConsolidationError(t('memoryConsolidatorNoProject'))
+          return
+        }
+        setConsolidationPending(true)
+        setConsolidationError('')
+        setConsolidationNotice('')
+        try {
+          const response = await fetch('/superagent-lite/memory-consolidator', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'run', projectRoot: consolidationProject }),
+          })
+          let value
+          try {
+            value = await response.json()
+          } catch {
+            value = undefined
+          }
+          if (!response.ok) throw new Error(typeof value?.error === 'string' && value.error ? value.error : t('memoryConsolidatorFailed'))
+          if (value?.project) setConsolidationProjectState(value.project)
+          setConsolidationNotice(t('memoryConsolidatorStarted', { project: consolidationProject }))
+          setConsolidationTick(current => current + 1)
+        } catch (actionError) {
+          setConsolidationError(typeof actionError?.message === 'string' && actionError.message
+            ? actionError.message : t('memoryConsolidatorFailed'))
+        } finally {
+          setConsolidationPending(false)
+        }
+      }
       const mergedTask = (task, value) => {
         const view = value?.view
         const git = view?.git ?? {
@@ -1446,6 +1646,17 @@ window.__ModuleLoader__.load({
         className: 'sl-input', id, list, value, placeholder: t('modelInherit'), spellCheck: false,
         onChange: event => set(event.target.value),
       }))
+      const consolidationProjects = optionsFor('projectRoot')
+      const consolidationSummary = consolidationProjectState?.lastResult?.summary
+      const consolidationHealth = consolidationSummary?.health
+      const consolidationHealthText = consolidationHealth && t('memoryConsolidatorHealth', {
+        globalKnowledge: consolidationHealth.globalKnowledge ?? 0,
+        projectKnowledge: consolidationHealth.projectKnowledge ?? 0,
+        knowledgeLimit: consolidationHealth.limits?.knowledgeEntries ?? consolidationLimits?.knowledgeEntries ?? 200,
+        projectSkills: consolidationHealth.projectSkills ?? 0,
+        skillLimit: consolidationHealth.limits?.projectSkills ?? consolidationLimits?.projectSkills ?? 10,
+        memoryFields: consolidationHealth.memoryFields ?? 0,
+      })
       const settingsViewPanel = () => h('div', { className: 'sl-body', role: 'tabpanel', 'aria-labelledby': settingsTabId },
         settingsPhase === 'loading' && h('p', { className: 'sl-hint', role: 'status' }, t('loading')),
         settingsPhase === 'error' && h('p', { className: 'sl-error', role: 'alert' }, t('workerSettingsLoadFailed')),
@@ -1500,6 +1711,55 @@ window.__ModuleLoader__.load({
                 disabled: settingsPending || archivePending,
                 onClick: () => void cleanArchive(),
               }, icon('trash'), t('archiveClean')))),
+          h('section', { className: 'sl-worker-settings__group' },
+            h('h2', { className: 'sl-worker-settings__title' }, t('memoryConsolidatorTitle')),
+            h('p', { className: 'sl-hint' }, t('memoryConsolidatorHint')),
+            h('div', { className: 'sl-worker-settings__grid' },
+              settingsField('memoryConsolidatorInterval', h('select', {
+                id: `${headingId}-consolidation-interval`, className: 'sl-select', value: consolidationInterval,
+                onChange: event => setConsolidationInterval(event.target.value),
+              }, ...consolidationOptions.map(days => h('option', {
+                key: String(days), value: days === null ? '' : String(days),
+              }, days === null ? t('memoryConsolidatorManual') : t('memoryConsolidatorEveryDays', { days }))))),
+              settingsField('memoryConsolidatorProject', h('select', {
+                id: `${headingId}-consolidation-project`, className: 'sl-select', value: consolidationProject,
+                onChange: event => {
+                  setConsolidationProject(event.target.value)
+                  setConsolidationProjectState(undefined)
+                  setConsolidationError('')
+                  setConsolidationNotice('')
+                },
+              }, ...consolidationProjects.map(projectRoot =>
+                h('option', { key: projectRoot, value: projectRoot }, projectRoot))))),
+            h('div', { className: 'sl-worker-settings__actions' },
+              h('button', {
+                type: 'button', className: 'sl-btn sl-btn--primary',
+                disabled: consolidationPending || settingsPending || archivePending,
+                onClick: () => void saveConsolidation(),
+              }, t('memoryConsolidatorSave')),
+              h('button', {
+                type: 'button', className: 'sl-btn sl-btn--outline',
+                disabled: consolidationPending || !consolidationProject || consolidationProjectState?.running === true,
+                onClick: () => void runConsolidation(),
+              }, t('memoryConsolidatorRun'))),
+            consolidationPhase === 'error' && h('p', { className: 'sl-error', role: 'alert' }, t('memoryConsolidatorLoadFailed')),
+            consolidationProjectState?.running === true && h('p', { className: 'sl-hint', role: 'status' }, t('memoryConsolidatorRunning')),
+            consolidationProjectState?.lastError && h('p', { className: 'sl-error', role: 'alert' }, consolidationProjectState.lastError),
+            consolidationProjectState?.lastRunAt && h('p', { className: 'sl-hint' },
+              t('memoryConsolidatorLast'), ' ', displayTime(consolidationProjectState.lastRunAt)),
+            !consolidationProjectState?.lastRunAt && !consolidationProjectState?.running &&
+              !consolidationProjectState?.lastError && h('p', { className: 'sl-hint' }, t('memoryConsolidatorNever')),
+            consolidationSummary && h('p', { className: 'sl-hint' }, t('memoryConsolidatorSummary', {
+              consolidated: consolidationSummary.consolidated ?? 0,
+              updated: consolidationSummary.updated ?? 0,
+              deleted: consolidationSummary.deleted ?? 0,
+              skipped: consolidationSummary.skipped ?? 0,
+            })),
+            consolidationSummary?.workflowCandidates && h('p', { className: 'sl-hint' },
+              t('memoryConsolidatorWorkflow', { text: consolidationSummary.workflowCandidates })),
+            consolidationHealthText && h('p', { className: 'sl-hint' }, consolidationHealthText),
+            consolidationError && h('p', { className: 'sl-error', role: 'alert' }, consolidationError),
+            consolidationNotice && h('p', { className: 'sl-notice', role: 'status' }, consolidationNotice)),
           settingsError && h('p', { className: 'sl-error', role: 'alert' }, settingsError),
           settingsNotice && h('p', { className: 'sl-notice', role: 'status' }, settingsNotice),
           h('div', { className: 'sl-worker-settings__actions' },
@@ -1513,7 +1773,7 @@ window.__ModuleLoader__.load({
       const branchesTabId = `${headingId}-branches-tab`
       const memoryProjects = optionsFor('projectRoot')
       const memoryDeleteButton = target => h('button', {
-        type: 'button', className: 'sl-btn sl-btn--outline sl-btn--danger',
+        type: 'button', className: 'sl-memory-action sl-memory-action--danger',
         title: `${t('memoryDelete')}: ${target.label}`,
         'aria-label': `${t('memoryDelete')}: ${target.label}`,
         disabled: memoryPending,
@@ -1526,17 +1786,18 @@ window.__ModuleLoader__.load({
         return h('div', { className: 'sl-memory-field' },
           h('div', { className: 'sl-memory-field__head' },
             h('h3', { className: 'sl-memory-field__label' }, t(label)),
-            value && target && memoryDeleteButton(target)),
-          h('p', {
-            className: value
-              ? `sl-memory-field__value${long && !open ? ' sl-memory-field__value--clamped' : ''}`
-              : 'sl-hint',
-          }, value || t('memoryNotSaved')),
-          long && h('button', {
-            type: 'button', className: 'sl-memory__more', 'aria-expanded': open,
-            'aria-label': `${t(open ? 'memoryCollapse' : 'memoryExpand')}: ${t(label)}`,
-            onClick: () => toggleMemoryExpanded(key),
-          }, icon(open ? 'chevronDown' : 'chevronRight'), t(open ? 'memoryCollapse' : 'memoryExpand')))
+            h('div', { className: 'sl-memory-actions' },
+              long && h('button', {
+                type: 'button', className: 'sl-memory-action', 'aria-expanded': open,
+                'aria-label': `${t(open ? 'memoryCollapse' : 'memoryExpand')}: ${t(label)}`,
+                onClick: () => toggleMemoryExpanded(key),
+              }, icon(open ? 'chevronDown' : 'chevronRight'), t(open ? 'memoryCollapse' : 'memoryExpand')),
+              value && target && memoryDeleteButton(target))),
+          value
+            ? h('p', {
+                className: `sl-memory-field__value${long && !open ? ' sl-memory-field__value--clamped' : ''}`,
+              }, value)
+            : h('p', { className: 'sl-memory-field__empty' }, t('memoryNotSaved')))
       }
       const memorySkillEntry = (skill, scope) => {
         const key = `skill:${scope}:${skill.name}`
@@ -1568,6 +1829,7 @@ window.__ModuleLoader__.load({
         const long = isLongMemoryText(entry.text)
         return h('li', { key: entry.id, className: 'sl-memory-entry' },
           h('div', { className: 'sl-memory-entry__head' },
+            h('span', { className: 'sl-memory-entry__index' }, `#${entry.id}`),
             h('p', {
               className: `sl-memory-entry__text${long && !open ? ' sl-memory-entry__text--clamped' : ''}`,
             }, entry.text),
@@ -1579,18 +1841,40 @@ window.__ModuleLoader__.load({
             updated && h('span', { className: 'sl-lv' },
               h('span', { className: 'sl-lv__label' }, t('updated')),
               h('span', { className: 'sl-lv__value' }, updated)),
-            long && h('button', {
-              type: 'button', className: 'sl-memory__more', 'aria-expanded': open,
-              'aria-label': `${t(open ? 'memoryCollapse' : 'memoryExpand')}: #${entry.id}`,
-              onClick: () => toggleMemoryExpanded(key),
-            }, icon(open ? 'chevronDown' : 'chevronRight'), t(open ? 'memoryCollapse' : 'memoryExpand'))))
+            long && h('span', { className: 'sl-memory-actions' },
+              h('button', {
+                type: 'button', className: 'sl-memory-action', 'aria-expanded': open,
+                'aria-label': `${t(open ? 'memoryCollapse' : 'memoryExpand')}: #${entry.id}`,
+                onClick: () => toggleMemoryExpanded(key),
+              }, icon(open ? 'chevronDown' : 'chevronRight'), t(open ? 'memoryCollapse' : 'memoryExpand')))))
       }
-      const memorySection = (title, hint, count, ...children) => h('section', { className: 'sl-memory__section' },
-        h('div', { className: 'sl-memory__head' },
-          h('h2', { className: 'sl-memory__title' }, t(title)),
-          typeof count === 'number' && h('span', { className: 'sl-memory__count' }, String(count))),
-        h('p', { className: 'sl-memory__sub' }, t(hint)),
-        ...children)
+      const toggleMemorySection = key => setMemorySections(current => ({
+        ...current, [key]: current[key] === false,
+      }))
+      const memoryCard = (kind, scope, title, hint, count, ...children) => {
+        const key = `${kind}:${scope}`
+        const open = memorySections[key] !== false
+        return h('section', {
+          key, className: 'sl-memory-card', 'data-kind': kind, 'data-scope': scope,
+        },
+        h('header', { className: 'sl-memory-card__head' },
+          h('span', { className: 'sl-memory-card__icon' },
+            icon(kind === 'memory' ? 'user' : kind === 'skills' ? 'sparkle' : 'book')),
+          h('div', { className: 'sl-memory-card__heading' },
+            h('div', { className: 'sl-memory-card__title-row' },
+              h('h2', { className: 'sl-memory-card__title' }, t(title)),
+              h('span', { className: 'sl-memory-card__count' }, String(count))),
+            h('p', { className: 'sl-memory-card__sub' }, t(hint))),
+          h('button', {
+            type: 'button', className: 'sl-memory-card__toggle', 'aria-expanded': open,
+            'aria-label': `${t(open ? 'memoryCollapse' : 'memoryExpand')}: ${t(title)}`,
+            title: t(open ? 'memoryCollapse' : 'memoryExpand'),
+            onClick: () => toggleMemorySection(key),
+          }, icon(open ? 'chevronDown' : 'chevronRight'))),
+        open && h('div', { className: 'sl-memory-card__body' }, ...children))
+      }
+      const memoryEmpty = (message, name) => h('p', { className: 'sl-memory-empty', role: 'status' },
+        icon(name), t(message))
       const memoryViewPanel = () => {
         const global = memory.global ?? {}
         const project = memory.project
@@ -1620,59 +1904,149 @@ window.__ModuleLoader__.load({
           value: typeof project.positioning === 'string' ? project.positioning : '',
           target: { kind: 'memory', scope: 'project', projectRoot: memoryProject, field: 'positioning', label: t('memoryPositioning') },
         }].filter(field => matches(field.value)) : []
-        const matchesAny = globalFields.length + globalSkills.length + projectFields.length +
-          projectSkills.length + globalKnowledge.length + projectKnowledge.length > 0
-        return h('div', { className: 'sl-body', role: 'tabpanel', 'aria-labelledby': memoryTabId },
-          h('div', { className: 'sl-filters' },
-            h('label', { className: 'sl-memory__search' },
+        const categoryMatches = {
+          memory: globalFields.length + projectFields.length,
+          skills: globalSkills.length + projectSkills.length,
+          knowledge: globalKnowledge.length + projectKnowledge.length,
+        }
+        const shownCategory = key => memoryCategory === '' || memoryCategory === key
+        const shownAny = memoryCategory !== ''
+          ? categoryMatches[memoryCategory] > 0
+          : categoryMatches.memory + categoryMatches.skills + categoryMatches.knowledge > 0
+        const matchesAny = query === '' || shownAny
+        const savedFields = [...globalFields, ...projectFields]
+          .filter(field => typeof field.value === 'string' && field.value !== '').length
+        const totalFields = globalFields.length + projectFields.length
+        const statValues = {
+          memory: totalFields > 0 ? `${savedFields}/${totalFields}` : '0',
+          skills: String(categoryMatches.skills),
+          knowledge: String(categoryMatches.knowledge),
+        }
+        const longKeys = []
+        if (shownCategory('memory')) {
+          for (const field of globalFields) {
+            if (isLongMemoryText(field.value)) longKeys.push(`memory:global:${field.target.field}`)
+          }
+          for (const field of projectFields) {
+            if (isLongMemoryText(field.value)) longKeys.push(`memory:project:${field.target.field}`)
+          }
+        }
+        if (shownCategory('skills')) {
+          for (const skill of globalSkills) {
+            if (typeof skill.content === 'string' && skill.content !== '') longKeys.push(`skill:global:${skill.name}`)
+          }
+          for (const skill of projectSkills) {
+            if (typeof skill.content === 'string' && skill.content !== '') longKeys.push(`skill:project:${skill.name}`)
+          }
+        }
+        if (shownCategory('knowledge')) {
+          for (const entry of globalKnowledge) {
+            if (isLongMemoryText(entry.text)) longKeys.push(`knowledge:global:${entry.id}`)
+          }
+          for (const entry of projectKnowledge) {
+            if (isLongMemoryText(entry.text)) longKeys.push(`knowledge:project:${entry.id}`)
+          }
+        }
+        const allExpanded = longKeys.length > 0 && longKeys.every(key => memoryExpanded[key] === true)
+        const toggleAllMemory = () => setMemoryExpanded(allExpanded
+          ? {}
+          : Object.fromEntries(longKeys.map(key => [key, true])))
+        const cards = []
+        if (shownCategory('memory')) {
+          if (!query || globalFields.length > 0) {
+            cards.push(memoryCard('memory', 'global', 'memoryGlobal', 'memoryGlobalHint', globalFields.length,
+              ...globalFields.map(field => memoryField(field.label, field.value, field.target))))
+          }
+          if (project && (!query || projectFields.length > 0)) {
+            cards.push(memoryCard('memory', 'project', 'memoryProject', 'memoryProjectHint', projectFields.length,
+              ...projectFields.map(field => memoryField(field.label, field.value, field.target))))
+          }
+        }
+        if (shownCategory('skills')) {
+          if (!query || globalSkills.length > 0) {
+            cards.push(memoryCard('skills', 'global', 'memoryGlobalSkills', 'memoryGlobalHint', globalSkills.length,
+              globalSkills.length === 0
+                ? memoryEmpty('memoryEmptySkills', 'sparkle')
+                : h('ul', { className: 'sl-list' }, ...globalSkills.map(skill => memorySkillEntry(skill, 'global')))))
+          }
+          if (project && (!query || projectSkills.length > 0)) {
+            cards.push(memoryCard('skills', 'project', 'memoryProjectSkills', 'memoryProjectHint', projectSkills.length,
+              projectSkills.length === 0
+                ? memoryEmpty('memoryEmptySkills', 'sparkle')
+                : h('ul', { className: 'sl-list' }, ...projectSkills.map(skill => memorySkillEntry(skill, 'project')))))
+          }
+        }
+        if (shownCategory('knowledge')) {
+          if (!query || globalKnowledge.length > 0) {
+            cards.push(memoryCard('knowledge', 'global', 'memoryKnowledge', 'memoryKnowledgeHint', globalKnowledge.length,
+              globalKnowledge.length === 0
+                ? memoryEmpty('memoryEmptyKnowledge', 'book')
+                : h('ul', { className: 'sl-list' }, ...globalKnowledge.map(entry => memoryEntry(entry, 'global')))))
+          }
+          if (project && (!query || projectKnowledge.length > 0)) {
+            cards.push(memoryCard('knowledge', 'project', 'memoryProjectKnowledge', 'memoryProjectKnowledgeHint', projectKnowledge.length,
+              projectKnowledge.length === 0
+                ? memoryEmpty('memoryEmptyProjectKnowledge', 'book')
+                : h('ul', { className: 'sl-list' }, ...projectKnowledge.map(entry => memoryEntry(entry, 'project')))))
+          }
+        }
+        const stats = [
+          ['memory', 'memoryFieldsStat', 'user'],
+          ['skills', 'memorySkillsStat', 'sparkle'],
+          ['knowledge', 'memoryKnowledgeStat', 'book'],
+        ]
+        return h('div', { className: 'sl-body sl-memory-view', role: 'tabpanel', 'aria-labelledby': memoryTabId },
+          h('div', { className: 'sl-memory-toolbar' },
+            h('div', { className: 'sl-memory__search' },
               icon('search'),
               h('input', {
                 className: 'sl-input', type: 'search', value: memoryQuery,
                 placeholder: t('memorySearchPlaceholder'), 'aria-label': t('memorySearch'),
                 spellCheck: false, onChange: event => setMemoryQuery(event.target.value),
-              })),
+              }),
+              memoryQuery !== '' && h('button', {
+                type: 'button', className: 'sl-memory__search-clear',
+                'aria-label': t('memoryClearSearch'), title: t('memoryClearSearch'),
+                onClick: () => setMemoryQuery(''),
+              }, icon('cancel'))),
             memoryProjects.length > 0 && h('label', { className: 'sl-field sl-scope' },
               h('span', null, t('memoryProjectLabel')),
               h('select', {
                 className: 'sl-select', value: memoryProject,
                 onChange: event => setMemoryProject(event.target.value),
-              }, ...memoryProjects.map(root => h('option', { key: root, value: root }, root))))),
+              }, ...memoryProjects.map(root => h('option', { key: root, value: root }, root)))),
+            memoryPhase === 'ready' && longKeys.length > 0 && h('button', {
+              type: 'button', className: 'sl-btn sl-btn--outline sl-memory__expandall',
+              'aria-expanded': allExpanded,
+              onClick: toggleAllMemory,
+            }, icon(allExpanded ? 'chevronDown' : 'chevronRight'),
+            t(allExpanded ? 'memoryCollapseAll' : 'memoryExpandAll'))),
+          memoryPhase === 'ready' && h('div', {
+            className: 'sl-memory-stats', role: 'group', 'aria-label': t('memoryFilterGroup'),
+          }, ...stats.map(([kind, label, name]) => {
+            const active = memoryCategory === kind
+            const labelText = t(label)
+            const actionLabel = t(active ? 'memoryFilterAll' : 'memoryFilterOnly', { label: labelText })
+            return h('button', {
+              key: kind, type: 'button', className: 'sl-memory-stat', 'data-kind': kind,
+              'aria-pressed': active,
+              'aria-label': `${labelText}: ${statValues[kind]}. ${actionLabel}`,
+              title: actionLabel,
+              onClick: () => setMemoryCategory(current => current === kind ? '' : kind),
+            }, h('span', { className: 'sl-memory-stat__icon' }, icon(name)),
+            h('span', { className: 'sl-memory-stat__text' },
+              h('span', { className: 'sl-memory-stat__value' }, statValues[kind]),
+              h('span', { className: 'sl-memory-stat__label' }, labelText)))
+          })),
           memoryPhase === 'loading' && h('p', { className: 'sl-hint', role: 'status' }, t('loading')),
           memoryPhase === 'error' && h('p', { className: 'sl-error', role: 'alert' }, t('memoryLoadFailed')),
           memoryError && h('p', { className: 'sl-error', role: 'alert' }, memoryError),
           memoryNotice && h('p', { className: 'sl-notice', role: 'status' }, memoryNotice),
-          memoryPhase === 'ready' && !project && h('p', { className: 'sl-hint' }, t('memoryNoProject')),
+          memoryPhase === 'ready' && !project && h('p', { className: 'sl-memory-note' },
+            icon('folder'), t('memoryNoProject')),
           memoryPhase === 'ready' && h('div', { className: 'sl-scroll' },
             !matchesAny && h('p', { className: 'sl-memory__hint', role: 'status' }, t('memoryNoMatch')),
-            matchesAny && h('div', { className: 'sl-memory' },
-              (globalFields.length > 0 || globalSkills.length > 0) && memorySection(
-                'memoryGlobal', 'memoryGlobalHint',
-                globalFields.length + globalSkills.length,
-                ...globalFields.map(field => memoryField(field.label, field.value, field.target)),
-                globalSkills.length > 0 && h('div', { className: 'sl-memory-skills' },
-                  h('h3', { className: 'sl-memory-skills__title' }, t('memoryGlobalSkills')),
-                  h('ul', { className: 'sl-list' },
-                    ...globalSkills.map(skill => memorySkillEntry(skill, 'global'))))),
-              project && (projectFields.length > 0 || projectSkills.length > 0) && memorySection(
-                'memoryProject', 'memoryProjectHint',
-                projectFields.length + projectSkills.length,
-                ...projectFields.map(field => memoryField(field.label, field.value, field.target)),
-                projectSkills.length > 0 && h('div', { className: 'sl-memory-skills' },
-                  h('h3', { className: 'sl-memory-skills__title' }, t('memoryProjectSkills')),
-                  h('ul', { className: 'sl-list' },
-                    ...projectSkills.map(skill => memorySkillEntry(skill, 'project'))))),
-              (!query || globalKnowledge.length > 0) && memorySection(
-                'memoryKnowledge', 'memoryKnowledgeHint', globalKnowledge.length,
-                globalKnowledge.length === 0
-                  ? h('p', { className: 'sl-memory__hint', role: 'status' }, t('memoryEmptyKnowledge'))
-                  : h('ul', { className: 'sl-list' },
-                    ...globalKnowledge.map(entry => memoryEntry(entry, 'global')))),
-              project && (!query || projectKnowledge.length > 0) && memorySection(
-                'memoryProjectKnowledge', 'memoryProjectKnowledgeHint', projectKnowledge.length,
-                projectKnowledge.length === 0
-                  ? h('p', { className: 'sl-memory__hint', role: 'status' }, t('memoryEmptyProjectKnowledge'))
-                  : h('ul', { className: 'sl-list' },
-                    ...projectKnowledge.map(entry => memoryEntry(entry, 'project')))))))
+            matchesAny && h('div', { className: 'sl-memory-grid' }, ...cards)))
       }
       const memoryDialogView = () => {
         if (!memoryDialog) return null

@@ -3,7 +3,7 @@ import {
   GLOBAL_FIELDS, KNOWLEDGE_QUERY_LIMIT, MAX_FIELD_LENGTH, MAX_PROJECT_SKILLS, MAX_SKILL_DESCRIPTION,
   MEMORY_FIELDS, PROJECT_FIELDS, SKILL_FIELDS, createMemoryStore, isSkillName,
 } from './memory-store.js'
-import { clearHelperExpectation, expectHelper } from './helper-guard.js'
+import { clearHelperExpectation, expectHelper, helperProjectRoot } from './helper-guard.js'
 import { routerDirectory } from './project-scope.js'
 import { startActivation } from './subagent-start.js'
 import { listTasks, taskForSession } from './task-store.js'
@@ -296,7 +296,7 @@ function skillEntries(value, field) {
   })
 }
 
-function memoryUpdate(structured) {
+export function memoryUpdate(structured) {
   if (!structured || typeof structured !== 'object' || Array.isArray(structured)) {
     throw new Error('Memory role did not return the memory fields')
   }
@@ -409,6 +409,10 @@ function knowledgeEntriesSummary(results) {
 // other preset falls back to the directory it currently works in.
 async function knowledgeProjectRoot(ctx, agent) {
   if (typeof agent?.id !== 'string' || !agent.id) return routerDirectory(ctx, agent)
+  // A memory consolidator runs as a helper of the Router, not of a worker Task,
+  // so its helper descriptor is the only project binding it has.
+  const helperRoot = helperProjectRoot(agent.id)
+  if (helperRoot) return helperRoot
   const parent = agent.session?.header?.parentSession
   const task = await taskForSession(undefined, agent.id)
     ?? (parent === undefined ? undefined : await taskForSession(undefined, parent))
@@ -483,7 +487,7 @@ export function registerProjectSkillProvider(ctx, projectRoot) {
   }
 }
 
-function invalidateProjectSkill(projectRoot) {
+export function invalidateProjectSkill(projectRoot) {
   for (const control of projectSkillInvalidators.get(projectRoot) ?? []) control.invalidate()
 }
 

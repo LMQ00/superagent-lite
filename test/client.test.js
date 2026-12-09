@@ -550,13 +550,13 @@ test('the memory tab filters all sections locally and keeps collapse, expand and
       .props.onChange({ target: { value } })
     return board.render()
   }
-  const sectionCount = current => byClass(current, 'sl-memory__section').length
+  const cardCount = current => byClass(current, 'sl-memory-card').length
   const deleteLabels = current => nodes(current).filter(node => node.type === 'button' &&
     /^Delete: /.test(node.props?.['aria-label'] ?? '')).map(node => node.props['aria-label'])
 
   // Long memory and knowledge text is clamped until expanded; skill content
   // starts folded and shows only the name and description.
-  assert.equal(sectionCount(tree), 4)
+  assert.equal(cardCount(tree), 6)
   assert.match(text(tree), /Global knowledge base2/)
   assert.match(text(tree), /Project knowledge base1/)
   assert.match(text(tree), /This project keeps its notes in the board/)
@@ -582,9 +582,9 @@ test('the memory tab filters all sections locally and keeps collapse, expand and
     .props.className.includes('--clamped'), false)
 
   // A project field and the project skill description match; the global
-  // section and the knowledge section are hidden while filtering.
+  // cards and the knowledge cards are hidden while filtering.
   tree = search('accurate')
-  assert.equal(sectionCount(tree), 1)
+  assert.equal(cardCount(tree), 2)
   assert.match(text(tree), /Keep the board accurate/)
   assert.match(text(tree), /board-memory/)
   assert.doesNotMatch(text(tree), /Prefers terse/)
@@ -602,7 +602,7 @@ test('the memory tab filters all sections locally and keeps collapse, expand and
   // Matching is case-insensitive and searches skill content, which stays
   // collapsed until opened.
   tree = search('TEST')
-  assert.equal(sectionCount(tree), 2)
+  assert.equal(cardCount(tree), 2)
   assert.match(text(tree), /Global knowledge base1/)
   assert.match(text(tree), /Always run the test suite/)
   assert.match(text(tree), /Keep the board accurate/)
@@ -613,23 +613,190 @@ test('the memory tab filters all sections locally and keeps collapse, expand and
   assert.match(text(tree), /Run npm test\./)
 
   tree = search('shared')
-  assert.equal(sectionCount(tree), 1)
+  assert.equal(cardCount(tree), 1)
   assert.match(text(tree), /shared-memory/)
   assert.doesNotMatch(text(tree), /board-memory/)
 
   tree = search('zzz')
-  assert.equal(sectionCount(tree), 0)
+  assert.equal(cardCount(tree), 0)
   assert.match(text(tree), /No memory content matches the search/)
   assert.equal(deleteLabels(tree).length, 0)
 
   // Clearing the query restores the already-loaded view without another read.
   tree = search('')
-  assert.equal(sectionCount(tree), 4)
+  assert.equal(cardCount(tree), 6)
   assert.match(text(tree), /Prefers terse/)
   assert.match(text(tree), /Keep the board accurate/)
   assert.match(text(tree), /Global knowledge base2/)
   assert.match(text(tree), /Project knowledge base1/)
   assert.equal(requests.filter(request => request.path.startsWith('/superagent-lite/memory')).length, 1)
+  board.dispose()
+})
+
+test('the memory tab filters by content type, collapses cards and expands every folded entry', async () => {
+  const longProfile = 'Prefers terse reports. '.repeat(12)
+  const longKnowledge = 'Keep the feedback loop short. '.repeat(8)
+  const view = {
+    global: { userProfile: longProfile },
+    project: { projectRoot: '/one', responsibilities: 'Keep the board accurate.', positioning: '' },
+    knowledge: {
+      global: [
+        {
+          id: '7', text: 'Always run the test suite.',
+          createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z',
+        },
+        {
+          id: '8', text: longKnowledge,
+          createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z',
+        },
+      ],
+      project: [{
+        id: '9', text: 'This project keeps its notes in the board.',
+        createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z',
+      }],
+    },
+    skills: {
+      global: [{ name: 'shared-memory', description: 'Inspect the repository first.', content: 'Read AGENTS.md before editing.' }],
+      project: [{ name: 'board-memory', description: 'Keep the board accurate.', content: 'Run npm test.' }],
+    },
+  }
+  const board = setup({
+    fetch: async path => {
+      if (path === '/superagent-lite/tasks') return { ok: true, json: async () => ({ tasks: [task({ projectRoot: '/one' })] }) }
+      if (path === '/superagent-lite/worker-settings') return { ok: true, json: async () => ({ settings: {} }) }
+      return { ok: true, json: async () => view }
+    },
+    language: 'en',
+  })
+  board.render()
+  await flush()
+  board.render()
+  await flush()
+  let tree = board.render()
+  tab(tree, 'Memory').props.onClick()
+  board.render()
+  await flush()
+  tree = board.render()
+
+  const cards = current => byClass(current, 'sl-memory-card')
+  const cardsOfKind = (current, kind) => cards(current).filter(card => card.props?.['data-kind'] === kind)
+  const stat = (current, kind) => nodes(current).find(node => node.type === 'button' &&
+    node.props?.className === 'sl-memory-stat' && node.props?.['data-kind'] === kind)
+  // The overview counts saved memory fields, every skill and every knowledge entry.
+  assert.equal(text(stat(tree, 'memory')), '2/3Memory fields')
+  assert.equal(text(stat(tree, 'skills')), '2Skills')
+  assert.equal(text(stat(tree, 'knowledge')), '3Knowledge entries')
+  assert.equal(stat(tree, 'memory').props['aria-pressed'], false)
+
+  // A stat tile is a one-click filter over content types and toggles back.
+  stat(tree, 'memory').props.onClick()
+  tree = board.render()
+  assert.equal(cards(tree).length, 2)
+  assert.equal(cardsOfKind(tree, 'memory').length, 2)
+  assert.equal(stat(tree, 'memory').props['aria-pressed'], true)
+  assert.equal(stat(tree, 'memory').props['aria-label'], 'Memory fields: 2/3. Show all memory content')
+  stat(tree, 'memory').props.onClick()
+  tree = board.render()
+  assert.equal(cards(tree).length, 6)
+  stat(tree, 'skills').props.onClick()
+  tree = board.render()
+  assert.equal(cards(tree).length, 2)
+  assert.equal(cardsOfKind(tree, 'skills').length, 2)
+  assert.doesNotMatch(text(tree), /Always run the test suite/)
+  stat(tree, 'skills').props.onClick()
+  stat(board.render(), 'knowledge').props.onClick()
+  tree = board.render()
+  assert.equal(cards(tree).length, 2)
+  assert.equal(cardsOfKind(tree, 'knowledge').length, 2)
+  stat(tree, 'knowledge').props.onClick()
+  tree = board.render()
+  assert.equal(cards(tree).length, 6)
+
+  // Each card header folds its body while keeping the title and count visible.
+  assert.equal(byClass(tree, 'sl-memory-field').length, 3)
+  nodes(tree).find(node => node.type === 'button' &&
+    node.props?.['aria-label'] === 'Show less: Global memory').props.onClick()
+  tree = board.render()
+  assert.equal(byClass(tree, 'sl-memory-field').length, 2)
+  assert.match(text(tree), /Global memory1/)
+  nodes(tree).find(node => node.type === 'button' &&
+    node.props?.['aria-label'] === 'Show more: Global memory').props.onClick()
+  tree = board.render()
+  assert.equal(byClass(tree, 'sl-memory-field').length, 3)
+
+  // One click expands every folded memory field, skill body and long entry,
+  // and one more folds them back.
+  button(tree, 'Expand all').props.onClick()
+  tree = board.render()
+  assert.match(text(tree), /Read AGENTS.md before editing/)
+  assert.match(text(tree), /Run npm test\./)
+  assert.equal(nodes(tree).find(node => node.type === 'p' &&
+    (node.props?.className ?? '').startsWith('sl-memory-field__value') && text(node).includes('Prefers terse'))
+    .props.className.includes('--clamped'), false)
+  assert.equal(nodes(tree).find(node => node.type === 'p' &&
+    (node.props?.className ?? '').startsWith('sl-memory-entry__text') && text(node).includes('Keep the feedback loop short.'))
+    .props.className.includes('--clamped'), false)
+  button(tree, 'Collapse all').props.onClick()
+  tree = board.render()
+  assert.doesNotMatch(text(tree), /Read AGENTS.md before editing/)
+  assert.match(nodes(tree).find(node => node.type === 'p' &&
+    (node.props?.className ?? '').startsWith('sl-memory-field__value') && text(node).includes('Prefers terse'))
+    .props.className, /--clamped/)
+
+  // The search box has a clear action and restores the loaded view in place.
+  nodes(tree).find(node => node.type === 'input' && node.props?.type === 'search')
+    .props.onChange({ target: { value: 'zzz' } })
+  tree = board.render()
+  assert.match(text(tree), /No memory content matches the search/)
+  assert.equal(cards(tree).length, 0)
+  nodes(tree).find(node => node.type === 'button' && node.props?.['aria-label'] === 'Clear search').props.onClick()
+  tree = board.render()
+  assert.equal(nodes(tree).find(node => node.type === 'input' && node.props?.type === 'search').props.value, '')
+  assert.equal(cards(tree).length, 6)
+  board.dispose()
+})
+
+test('the memory tab shows empty skill and memory cards without a project', async () => {
+  const board = setup({
+    fetch: async path => {
+      if (path === '/superagent-lite/tasks') return { ok: true, json: async () => ({ tasks: [] }) }
+      if (path === '/superagent-lite/worker-settings') return { ok: true, json: async () => ({ settings: {} }) }
+      return {
+        ok: true,
+        json: async () => ({
+          global: {}, knowledge: { global: [], project: [] },
+          skills: { global: [], project: [] },
+        }),
+      }
+    },
+    language: 'en',
+  })
+  board.render()
+  await flush()
+  board.render()
+  await flush()
+  let tree = board.render()
+  tab(tree, 'Memory').props.onClick()
+  board.render()
+  await flush()
+  tree = board.render()
+  assert.match(text(tree), /No task identifies a project yet/)
+  assert.equal(byClass(tree, 'sl-memory-card').length, 3)
+  assert.equal(byClass(tree, 'sl-memory-card').filter(card => card.props?.['data-scope'] === 'project').length, 0)
+  assert.match(text(tree), /No memory-managed skills/)
+  assert.match(text(tree), /No knowledge entries yet/)
+  assert.match(text(tree), /Not saved/)
+  const stat = kind => nodes(tree).find(node => node.type === 'button' &&
+    node.props?.className === 'sl-memory-stat' && node.props?.['data-kind'] === kind)
+  assert.equal(text(stat('memory')), '0/1Memory fields')
+  assert.equal(text(stat('skills')), '0Skills')
+  assert.equal(text(stat('knowledge')), '0Knowledge entries')
+  // Filtering to skills still shows the empty card instead of "no match".
+  stat('skills').props.onClick()
+  tree = board.render()
+  assert.equal(byClass(tree, 'sl-memory-card').length, 1)
+  assert.match(text(tree), /No memory-managed skills/)
+  assert.doesNotMatch(text(tree), /No memory content matches the search/)
   board.dispose()
 })
 
@@ -2023,6 +2190,104 @@ test('the branches tab deletes every object of the selected project in one click
   assert.match(text(tree), /sl-feature/)
   assert.match(text(tree), /1 个对象/)
   board.dispose()
+})
+
+test('the settings tab configures the memory consolidator and starts a run for the selected project', async () => {
+  const requests = []
+  let settings = { autoIntervalDays: null }
+  let project = {
+    projectRoot: '/one', running: false, lastRunAt: '2026-12-08T00:00:00.000Z',
+    lastResult: {
+      summary: {
+        consolidated: 4, updated: 2, deleted: 1, skipped: 1, workflowCandidates: 'none',
+        health: {
+          memoryFields: 2, globalKnowledge: 3, projectKnowledge: 1, projectSkills: 1,
+          limits: { knowledgeEntries: 200, projectSkills: 10 },
+        },
+      },
+    },
+  }
+  const board = setup({
+    language: 'zh',
+    fetch: async (path, options = {}) => {
+      requests.push({ path, options })
+      const json = value => ({ ok: true, json: async () => value })
+      if (path === '/superagent-lite/tasks') {
+        return json({ tasks: [task({ id: 'a', projectRoot: '/one', status: 'running' })] })
+      }
+      if (path.startsWith('/superagent-lite/memory-consolidator')) {
+        if (options.method === 'POST') {
+          const body = JSON.parse(options.body)
+          if (body.action === 'run') {
+            project = { ...project, running: true }
+            return json({ started: true, running: true, project })
+          }
+          settings = { autoIntervalDays: body.autoIntervalDays }
+          return json({ settings })
+        }
+        return json({
+          settings,
+          limits: { autoIntervalDays: [null, 1, 3, 7, 14, 30], budgets: { knowledgeEntries: 200, projectSkills: 10 } },
+          project,
+        })
+      }
+      if (path === '/superagent-lite/worker-settings') {
+        return json({
+          settings: { workerModel: null, maxWorkers: 3, archiveLimitBytes: 1024 ** 3 },
+          limits: {
+            maxWorkers: { min: 1, max: 16 },
+            archiveLimitBytes: { tiers: [10485760, 104857600, 524288000, 1024 ** 3, 5 * 1024 ** 3, 10 * 1024 ** 3, null] },
+          },
+          archive: { usage: { bytes: 0, entries: 0 } },
+        })
+      }
+      return json({ tasks: [] })
+    },
+  })
+  try {
+    board.render()
+    await flush()
+    let tree = board.render()
+    tab(tree, '设置').props.onClick()
+    tree = board.render()
+    await flush()
+    tree = board.render()
+    assert.match(text(tree), /记忆整理/)
+    assert.match(text(tree), /独立的记忆整理者/)
+    assert.match(text(tree), /仅手动/)
+    assert.match(text(tree), /上次整理/)
+    const lastRun = nodes(tree).find(node => node.type === 'time' &&
+      node.props?.dateTime === '2026-12-08T00:00:00.000Z')
+    assert.ok(lastRun, 'the last consolidation time is rendered as a time element')
+    assert.match(text(lastRun), /2026/)
+    assert.doesNotMatch(text(tree), /\[object Object\]/)
+    assert.match(text(tree), /候选 4 · 更新 2 · 删除 1 · 跳过 1/)
+    assert.match(text(tree), /知识库 全局 3\/200、项目 1\/200/)
+    assert.match(text(tree), /项目 skill 1\/10/)
+
+    const interval = nodes(tree).find(node => node.type === 'select' &&
+      node.props?.id === 'panel-heading-consolidation-interval')
+    interval.props.onChange({ target: { value: '7' } })
+    tree = board.render()
+    button(tree, '保存整理设置').props.onClick()
+    await flush()
+    tree = board.render()
+    assert.match(text(tree), /整理设置已保存/)
+    const saved = requests.find(request => request.path === '/superagent-lite/memory-consolidator' &&
+      request.options.method === 'POST' && JSON.parse(request.options.body).autoIntervalDays === 7)
+    assert.ok(saved)
+
+    button(tree, '立即整理').props.onClick()
+    await flush()
+    tree = board.render()
+    assert.match(text(tree), /已开始整理 \/one 的记忆/)
+    const run = requests.find(request => request.path === '/superagent-lite/memory-consolidator' &&
+      request.options.method === 'POST' && JSON.parse(request.options.body).action === 'run')
+    assert.deepEqual(JSON.parse(run.options.body), { action: 'run', projectRoot: '/one' })
+    assert.match(text(tree), /正在整理记忆/)
+  } finally {
+    board.dispose()
+  }
 })
 
 test('shows the read-only desktop runtime diagnostic in the task panel', async () => {
