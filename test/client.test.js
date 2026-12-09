@@ -2194,7 +2194,12 @@ test('the branches tab deletes every object of the selected project in one click
 
 test('the settings tab configures Dream and starts a run for the selected project', async () => {
   const requests = []
-  let settings = { autoIntervalDays: null }
+  let settings = { mode: 'blacklist' }
+  let projects = [{ projectRoot: '/one', autoIntervalDays: null, listed: false }]
+  const log = [{
+    at: '2026-12-08T00:00:00.000Z', projectRoot: '/one', trigger: 'auto', event: 'completed',
+    summary: { consolidated: 4, updated: 2, deleted: 1, skipped: 1 },
+  }]
   let project = {
     projectRoot: '/one', running: false, lastRunAt: '2026-12-08T00:00:00.000Z',
     lastResult: {
@@ -2222,12 +2227,19 @@ test('the settings tab configures Dream and starts a run for the selected projec
             project = { ...project, running: true }
             return json({ started: true, running: true, project })
           }
-          settings = { autoIntervalDays: body.autoIntervalDays }
-          return json({ settings })
+          settings = { mode: body.mode }
+          projects = body.projects
+          return json({ settings, projects })
         }
         return json({
           settings,
-          limits: { autoIntervalDays: [null, 1, 3, 7, 14, 30], budgets: { knowledgeEntries: 200, projectSkills: 10 } },
+          projects,
+          log,
+          limits: {
+            autoIntervalDays: [null, 1, 3, 7, 14, 30],
+            modes: ['blacklist', 'whitelist'],
+            budgets: { knowledgeEntries: 200, projectSkills: 10 },
+          },
           project,
         })
       }
@@ -2256,6 +2268,11 @@ test('the settings tab configures Dream and starts a run for the selected projec
     assert.match(text(tree), /Dream 会按归档会话/)
     assert.match(text(tree), /仅手动/)
     assert.match(text(tree), /上次整理/)
+    assert.match(text(tree), /项目自动整理间隔/)
+    assert.match(text(tree), /手动整理项目/)
+    assert.match(text(tree), /整理日志/)
+    assert.match(text(tree), /自动/)
+    assert.match(text(tree), /完成：候选 4 · 更新 2 · 删除 1 · 跳过 1/)
     const lastRun = nodes(tree).find(node => node.type === 'time' &&
       node.props?.dateTime === '2026-12-08T00:00:00.000Z')
     assert.ok(lastRun, 'the last consolidation time is rendered as a time element')
@@ -2265,17 +2282,37 @@ test('the settings tab configures Dream and starts a run for the selected projec
     assert.match(text(tree), /知识库 全局 3\/200、项目 1\/200/)
     assert.match(text(tree), /项目 skill 1\/10/)
 
+    const mode = nodes(tree).find(node => node.type === 'select' &&
+      node.props?.id === 'panel-heading-consolidation-mode')
+    assert.equal(mode.props.value, 'blacklist')
+    mode.props.onChange({ target: { value: 'whitelist' } })
+    tree = board.render()
+    assert.ok(nodes(tree).find(node => node.type === 'input' && node.props?.type === 'checkbox' &&
+      node.props?.['aria-label'] === '参与: /one'), 'whitelist mode asks whether the project is included')
+    const modeAgain = nodes(tree).find(node => node.type === 'select' &&
+      node.props?.id === 'panel-heading-consolidation-mode')
+    modeAgain.props.onChange({ target: { value: 'blacklist' } })
+    tree = board.render()
+
     const interval = nodes(tree).find(node => node.type === 'select' &&
-      node.props?.id === 'panel-heading-consolidation-interval')
+      node.props?.id === 'panel-heading-consolidation-interval-0')
+    assert.equal(interval.props.value, '')
     interval.props.onChange({ target: { value: '7' } })
+    tree = board.render()
+    const listed = nodes(tree).find(node => node.type === 'input' && node.props?.type === 'checkbox' &&
+      node.props?.['aria-label'] === '排除: /one')
+    listed.props.onChange({ target: { checked: true } })
     tree = board.render()
     button(tree, '保存整理设置').props.onClick()
     await flush()
     tree = board.render()
     assert.match(text(tree), /整理设置已保存/)
     const saved = requests.find(request => request.path === '/superagent-lite/memory-consolidator' &&
-      request.options.method === 'POST' && JSON.parse(request.options.body).autoIntervalDays === 7)
-    assert.ok(saved)
+      request.options.method === 'POST' && JSON.parse(request.options.body).mode === 'blacklist')
+    assert.deepEqual(JSON.parse(saved.options.body), {
+      mode: 'blacklist',
+      projects: [{ projectRoot: '/one', autoIntervalDays: 7, listed: true }],
+    })
 
     button(tree, '立即整理').props.onClick()
     await flush()

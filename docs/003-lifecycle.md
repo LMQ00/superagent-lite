@@ -43,7 +43,7 @@ change 任务在 worker 向 Router 报告时就把 review 结果落定：报告�
 
 存储阶段表以 worker 分支仍存在为默认前提。worker 分支已删除的 Task 不再按分支推导面板状态：非失败的 Task 显示为已完成，失败 Task 保持失败（显示值不写回存储状态）。worktree 已移除但任务记录仍保留分支名时，面板用记录的 reviewed HEAD 判断是否已合入基础分支，不会因为读不到工作树而停在「未合并」；report 任务同样不进入分支推导（`src/git-actions.js:346-352`）。
 
-面板字典还识别 `ready`、`merge-queued`、`merge-conflict`、`interrupted`、`cancelled` 的文案；当前停止路径写入 `cancelled` 终态并保留活动记录，供面板显示「已取消」标签。旧版本排队取消留下的 `cancelled` 墓碑仍可被 `worker_status` 查询，面板列表不显示（`client.js:45-46`、`src/status.js:10-12`、`src/task-store.js`、`src/worker-status.js`）。
+面板字典还识别 `ready`、`merge-queued`、`merge-conflict`、`interrupted`、`cancelled` 的文案；当前停止路径写入 `cancelled` 终态并保留活动记录，供面板显示「已取消」标签。旧版本排队取消留下的 `cancelled` 墓碑仍可被 `worker_status` 查询，面板列表不显示（`client.js:56-57`、`src/status.js:10-12`、`src/task-store.js`、`src/worker-status.js`）。
 
 ## 执行
 
@@ -100,8 +100,8 @@ memory 角色是独立 helper 子代理，标签 `Distill memory`，delivery 为
 
 Dream（内部标识仍是 `memory-consolidator`）是独立 helper 子代理，标签 `Dream`，`delivery` 为 `caller`，深度 2，父代理是项目仍活着的 Router Session，而不是某个 Worker（`src/memory-consolidator.js`、`index.js`）。它有两种触发：
 
-- 手动：安装 owner 在「设置」标签页选择项目并点「立即整理」，面板向 `/superagent-lite/memory-consolidator` 发送 `{"action":"run","projectRoot":"<绝对路径>"}`；Host 找到该项目最近任务所属的 live Router，登记 helper 期望并启动整理，HTTP 立即返回 202，面板轮询项目状态。
-- 自动：设置项 `autoIntervalDays` 为 `null` 或 1、3、7、14、30；默认 `null`（仅手动）。插件每小时的计时器读取所有已知项目，按每个项目独立的 `lastAttemptAt` 判断是否到期，到期且能找到一个 live Router 时启动一次；一个项目的整理不会影响其他项目，也不会在某个 Router 回合里同步执行。
+- 手动：安装 owner 在「设置」标签页的「手动整理项目」选择项目并点「立即整理」，面板向 `/superagent-lite/memory-consolidator` 发送 `{"action":"run","projectRoot":"<绝对路径>"}`；Host 找到该项目最近任务所属的 live Router，登记 helper 期望并启动整理，HTTP 立即返回 202，面板轮询项目状态。
+- 自动：每个项目保存自己的 `autoIntervalDays`（`null` 或 1、3、7、14、30，默认 `null` 即仅手动），全局 `mode` 是 `blacklist` 或 `whitelist`：黑名单下 `listed` 为 `true` 的项目被排除，白名单下只有 `listed` 为 `true` 的项目参与。插件每小时的计时器读取所有已知项目，跳过「仅手动」和按模式不参与的项目，再按每个项目独立的 `lastAttemptAt` 判断是否到期，到期且能找到一个 live Router 时启动一次；一个项目的整理不会影响其他项目，也不会在某个 Router 回合里同步执行。每次开始、完成或失败都写一条带项目、触发方式和摘要的日志。
 
 | 属性 | 值 |
 | --- | --- |
@@ -110,7 +110,7 @@ Dream（内部标识仍是 `memory-consolidator`）是独立 helper 子代理，
 | 输出 | 记忆字段、skill、`deleteFields`、`deleteSkills`、`skipped` 和 `workflowCandidates`；知识用 `knowledge_write` 直接写；插件校验后经 `src/memory-store.js` 写入记忆和 skill，并按运行前后的知识差异计算固定摘要（候选、更新、删除、跳过、工作流候选、健康度） |
 | 写边界 | 继承 memory helper 的只读守卫：`write`/`edit` 和会改文件的 shell 被拒绝，`knowledge_write` 工具与 memory helper 一样注册；记忆字段和 skill 由插件在结构化结果校验通过后执行，知识由 `knowledge_write` 直接写，不触碰项目源码 |
 | 预算 | 记忆字段 4,000 字符、每个知识库 200 条、每条知识 2,000 字符、项目 skill 10 个、skill description 500 字符、skill content 4,000 字符；达到上限时 Dream 先删除过期/重复项再新增 |
-| 状态 | `~/.dsh/superagent-lite/memory-consolidation.json` 保存全局设置和按项目根哈希分开的项目记录（上次尝试/成功时间、触发方式、上次摘要、上次错误）；插件内存里另有每个项目正在运行的去重标记 |
+| 状态 | `~/.dsh/superagent-lite/memory-consolidation.json` 保存全局模式（黑名单/白名单）、按项目根哈希分开的项目记录（自动间隔、名单归属、上次尝试/成功时间、触发方式、上次摘要、上次错误）和最近 50 条整理日志；插件内存里另有每个项目正在运行的去重标记 |
 | 失败 | 没有 live Router 时手动启动返回 409；自动检查跳过该项目并等下一个小时；模型未完成或输出非法时记录错误，不写记忆字段，但已执行的 skill/知识删除可能保留 |
 
 Dream 任务在插件内串行执行：多个项目同时到期或用户连续手动启动时按启动顺序排队，一次只创建一个 consolidator helper，避免同一 Router 的 helper 认领队列互相清除。Dream 显式使用 `superagent-lite-worker` 预设启动，以继承 `read` / `glob` / `grep` / `skill` 和只读 shell；它不继承 Router 的 persona 或路由工具，写改工具仍由只读 guard 拒绝。
@@ -132,7 +132,7 @@ Worker 每个回合结束时归档整个回合。`archiveWorkerTurn` 从 `turn/e
 
 - 一个 Task 只有一个 Worker Session；follow-up 复用该 Session，不占第二个名额（`src/task-store.js:168-189`）。
 - 并发 worker 上限来自面板「设置」，默认 3，范围 1–16；设置只影响之后启动的 worker（`src/worker-settings.js`、`src/launch-queue.js`）。它和 DSH Host 的 `maxActiveSubagents`（官方默认 8）是两层限制：Host 上限由 worker 与 review/memory/Dream 子代理共用，插件只读不写，插件队列按面板值判定 worker 名额（`src/subagent-capacity.js`）。
-- 名额内立即启动；超出插件上限的 Task 写为 `queued`，按创建时间排队，Worker 结束或失联释放名额后启动。Host 报 `ACTIVATION_LIMIT_REACHED` 时启动队列把 Task 退回 `queued` 并结束本轮，dispatch 返回排队结果，等待下一次 `pumpWorkers`；失败、取消或结束的 Task 不占名额；已经报告、还在跑 memory 收尾的 change Task 仍占一个名额，直到 Worker 回合真正结束。`starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动扫描和每次 `pumpWorkers` 都会回收记录：先读 Review 结论、worker 分支和 Worktree HEAD，Review 通过且 HEAD 仍等于 reviewed HEAD 的落为 `awaiting-merge`，否则落为 `failed` 并写明是无 turn/end 还是会话在恢复前结束；失联的 `starting`/`resuming` 同时不再计入并发名额。派发、Task 结束、停止任务、Worker 释放名额或保存并发设置都会触发 `pumpWorkers`，面板下一次读取时显示回收后的状态（`src/launch-queue.js:58-117`、`src/launch-queue.js:229-251`、`src/subagent-capacity.js`、`index.js:460-461`）。面板在存在排队任务时每 3 秒静默轮询任务列表，该行随后就地转为运行中，不需要整页刷新；任务列表的「排队中」筛选可以单独筛出这些 Task，筛选后仍保留「排队中」标签和停止按钮。排队中的 Worker 开始执行时，启动队列向 Router 注入后台状态通知；运行中或排队中的 Task 也可以停止：Router 用 `stop_worker`，面板发送 `POST /superagent-lite/tasks`（`action=stop`），Host 在 Task 锁内把状态写成 `cancelled`、中断 Worker 并立即释放名额，随后排队任务按顺序启动；任务行保留并带「已取消」标签，重复停止返回 200，已结束的 Task 返回 `409`。Reviewer 是 Worker 的子代理，不创建 Task，也不占 worker 名额，但计入 Host 名额（`src/launch-queue.js`、`index.js:422-443`、`client.js:778-813`、`src/board.js:23-71`、`src/task-store.js:125-147`、`src/worker-stop.js`、`src/worker-status.js`、`src/subagent-capacity.js`）。
+- 名额内立即启动；超出插件上限的 Task 写为 `queued`，按创建时间排队，Worker 结束或失联释放名额后启动。Host 报 `ACTIVATION_LIMIT_REACHED` 时启动队列把 Task 退回 `queued` 并结束本轮，dispatch 返回排队结果，等待下一次 `pumpWorkers`；失败、取消或结束的 Task 不占名额；已经报告、还在跑 memory 收尾的 change Task 仍占一个名额，直到 Worker 回合真正结束。`starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动扫描和每次 `pumpWorkers` 都会回收记录：先读 Review 结论、worker 分支和 Worktree HEAD，Review 通过且 HEAD 仍等于 reviewed HEAD 的落为 `awaiting-merge`，否则落为 `failed` 并写明是无 turn/end 还是会话在恢复前结束；失联的 `starting`/`resuming` 同时不再计入并发名额。派发、Task 结束、停止任务、Worker 释放名额或保存并发设置都会触发 `pumpWorkers`，面板下一次读取时显示回收后的状态（`src/launch-queue.js:58-117`、`src/launch-queue.js:229-251`、`src/subagent-capacity.js`、`index.js:460-461`）。面板在存在排队任务时每 3 秒静默轮询任务列表，该行随后就地转为运行中，不需要整页刷新；任务列表的「排队中」筛选可以单独筛出这些 Task，筛选后仍保留「排队中」标签和停止按钮。排队中的 Worker 开始执行时，启动队列向 Router 注入后台状态通知；运行中或排队中的 Task 也可以停止：Router 用 `stop_worker`，面板发送 `POST /superagent-lite/tasks`（`action=stop`），Host 在 Task 锁内把状态写成 `cancelled`、中断 Worker 并立即释放名额，随后排队任务按顺序启动；任务行保留并带「已取消」标签，重复停止返回 200，已结束的 Task 返回 `409`。Reviewer 是 Worker 的子代理，不创建 Task，也不占 worker 名额，但计入 Host 名额（`src/launch-queue.js`、`index.js:422-443`、`client.js:832-867`、`src/board.js:23-71`、`src/task-store.js:125-147`、`src/worker-stop.js`、`src/worker-status.js`、`src/subagent-capacity.js`）。
 
 - `mode=merge` 例外：同一 Router Session 和 Project 只有一个活着的 merge worker，新的合并、回退或 PR 请求追加给它，并发的 merge 派发按 Router 和 Project 排队；没有活 Worker Session 的残留运行中 Task 不参与追加（`src/dispatch.js`）。`remove_worker_branches` 不建 Task，但要删除的 Worktree 和分支与面板删除、合并共用 `src/merge.js` 的按 Project 根队列，不会与合并或另一次删除同时操作同一 checkout。
 - Git 项目的同一 Project 下多个 Task 各用自己的 Worktree 并行；非 Git 项目没有 Worktree，多个 change 任务会直接共享同一目录，不应并发派发（`cordis.patch.yml:1-7`）。
@@ -167,9 +167,9 @@ change 和 merge 任务的 Worker 回合按以下顺序落定（`index.js:402-46
 
 report 任务在 `report_task` 执行时到 `completed` 并冻结 worker；回合结束仍未调用 `report_task` 时到 `failed`，失败原因是 `Report-only task ended without report_task`（`src/report-tool.js:49-56`、`index.js:423`）。已交付的 report 任务被追加 follow-up 时会从 `completed` 重新打开：运行中的 worker 由 `continue_worker` 当场解冻，follow-up 进入下一个 step 时任务回到 `running`；已结束的 worker 先回到 `resuming`，再由同一 step 的开头改为 `running`，Worker 完成后再次调用 `report_task` 交付更新后的报告。面板读取带 `report` 记录的任务时，已结束的按「仅回答」收尾（存储状态不写回，过期的交付状态显示为 `completed`），被 follow-up 重新打开的 `running`/`resuming` 显示运行中；两种情况都不进入分支、审查或合并推导，仍在运行且没交付报告的 report 任务显示运行中，失败则保持失败（`src/git-actions.js:334-345`、`src/status.js:17-24`）。
 
-Router 可以用 `stop_worker` 停止运行中、排队中或已经报告但 worker 仍在跑 memory 收尾的 Task，安装 owner 也可以从面板停止或删除 Task。停止把 Task 写成 `cancelled` 并中断 worker，名额立即释放，记录保留；删除会先停止并等待 worker 离开运行态，再移除记录和 worker 会话映射，不回收 worker 分支或 Worktree；`merging` 或 `publishing` 中的 Task 不能删除。等待超过 10 秒时删除返回 `409`，记录保留。任务标签页的「一键删除」对当前所选项目（未选择项目时为全部项目）里的全部任务（不受状态筛选影响）逐条复用同一删除路径，`merging` 或 `publishing` 中的 Task 由 Host 拒绝并保留，成功行就地移除、失败行保留并显示错误（`src/board.js:23-124`、`src/worker-stop.js`、`src/worker-control.js:22-42`、`src/task-store.js:106-147`、`client.js:1155-1189`、`client.js:1612-1622`）。
+Router 可以用 `stop_worker` 停止运行中、排队中或已经报告但 worker 仍在跑 memory 收尾的 Task，安装 owner 也可以从面板停止或删除 Task。停止把 Task 写成 `cancelled` 并中断 worker，名额立即释放，记录保留；删除会先停止并等待 worker 离开运行态，再移除记录和 worker 会话映射，不回收 worker 分支或 Worktree；`merging` 或 `publishing` 中的 Task 不能删除。等待超过 10 秒时删除返回 `409`，记录保留。任务标签页的「一键删除」对当前所选项目（未选择项目时为全部项目）里的全部任务（不受状态筛选影响）逐条复用同一删除路径，`merging` 或 `publishing` 中的 Task 由 Host 拒绝并保留，成功行就地移除、失败行保留并显示错误（`src/board.js:23-124`、`src/worker-stop.js`、`src/worker-control.js:22-42`、`src/task-store.js:106-147`、`client.js:1210-1244`、`client.js:1676-1686`）。
 
-面板的「分支 / worktree」标签页对带 Worktree 的行提供一步删除：「删除 worktree 和分支」在同一个按项目根串行的上下文里先移除干净的工作树，再删除分支（仍被其他工作树检出的分支由 git 拒绝并报告持有者），并清空 `worktree`、记录 `branchDeletedAt`，任务标签页把非失败任务显示为已完成；没有任务记录的孤儿对象同样可删。也可以先「删除 worktree」只移除检出并保留分支，确认后对应行仍留在标签页里，之后用「删除分支」单独删分支。任务处于运行中时这些动作都禁用并拒绝，脏工作树（沿用既有措辞，绝不 `--force`；`./tmp` 下未跟踪临时文件不算脏，移除前清掉）、仍被任何工作树检出的分支以及不是本插件创建的对象也会被拒绝；工作树已删但分支删除失败时明确报错并说明残留的分支。标签页的「一键删除」对当前所选项目里的全部对象逐条复用这些删除路径（有 Worktree 的走一步删除，其余只删分支），运行中任务的行由 Host 拒绝并保留，成功行就地移除、失败行保留并显示错误（`src/branches-panel.js:15-72`、`src/git-actions.js:675-803`、`src/merge.js:218-289`、`client.js:1039-1120`、`client.js:2120-2184`）。
+面板的「分支 / worktree」标签页对带 Worktree 的行提供一步删除：「删除 worktree 和分支」在同一个按项目根串行的上下文里先移除干净的工作树，再删除分支（仍被其他工作树检出的分支由 git 拒绝并报告持有者），并清空 `worktree`、记录 `branchDeletedAt`，任务标签页把非失败任务显示为已完成；没有任务记录的孤儿对象同样可删。也可以先「删除 worktree」只移除检出并保留分支，确认后对应行仍留在标签页里，之后用「删除分支」单独删分支。任务处于运行中时这些动作都禁用并拒绝，脏工作树（沿用既有措辞，绝不 `--force`；`./tmp` 下未跟踪临时文件不算脏，移除前清掉）、仍被任何工作树检出的分支以及不是本插件创建的对象也会被拒绝；工作树已删但分支删除失败时明确报错并说明残留的分支。标签页的「一键删除」对当前所选项目里的全部对象逐条复用这些删除路径（有 Worktree 的走一步删除，其余只删分支），运行中任务的行由 Host 拒绝并保留，成功行就地移除、失败行保留并显示错误（`src/branches-panel.js:15-72`、`src/git-actions.js:675-803`、`src/merge.js:218-289`、`client.js:1094-1175`、`client.js:2255-2319`）。
 
 面板的「删除分支」不要求 Task 已合并。它只在一个 Task 仍有 worker 分支时出现；运行中的 Task 不能删除分支。删除先移除该 Task 登记且干净的工作树，再删除分支，记录 `branchDeletedAt` 并清空 `worktree`；工作树有未提交改动、移除失败或分支仍被其他工作树检出时拒绝（`./tmp` 下未跟踪临时文件不算脏，移除前清掉）。删除后非失败的 Task 显示为已完成，失败 Task 保持失败（`src/merge.js:164-213`、`src/git-actions.js:346-352`）。Router 的 `remove_worker_branches` 复用同一组删除函数和限制：Task ID 按记录找到分支，直接给分支名时只接受本插件创建的 `sl-*` 分支或 `.agents/worktrees/` 下的 Worktree（`src/remove-tool.js:27-94`）。
 
