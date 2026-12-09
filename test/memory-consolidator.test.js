@@ -22,7 +22,7 @@ after(async () => {
 })
 
 const {
-  DEFAULT_MEMORY_CONSOLIDATION_INTERVAL_DAYS, MAX_CONSOLIDATION_LOG, MEMORY_CONSOLIDATION_INTERVALS,
+  MAX_CONSOLIDATION_LOG, MEMORY_CONSOLIDATION_INTERVALS,
   MEMORY_CONSOLIDATION_MODES, createMemoryConsolidator, defaultMemoryConsolidationState,
   findMemoryConsolidationRouter, isMemoryConsolidationAutoEnabled, isMemoryConsolidationDue,
   memoryConsolidationCandidates, memoryConsolidationOutputSchema, memoryConsolidationPrompt,
