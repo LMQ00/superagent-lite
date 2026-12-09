@@ -53,6 +53,13 @@ export function forgetHelper(agentId) {
   claimed.delete(agentId)
 }
 
+// A helper created by the Router has no Task to resolve a project from. Its
+// claimed descriptor is the project binding its knowledge tools use.
+export function helperProjectRoot(agentId) {
+  const root = claimed.get(agentId)?.projectRoot
+  return typeof root === 'string' && root ? root : undefined
+}
+
 export function clearHelperExpectation(parentSessionId) {
   pending.delete(parentSessionId)
 }

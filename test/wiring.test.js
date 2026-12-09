@@ -176,12 +176,13 @@ test('web panels register on both the legacy requestRejection and the newer conn
       '/superagent-lite/git',
       '/superagent-lite/worker-settings',
       '/superagent-lite/memory',
+      '/superagent-lite/memory-consolidator',
       '/superagent-lite/branches',
     ].sort()
     for (const authenticationService of [false, true]) {
       const routes = await serve(authenticationService)
       assert.deepEqual([...routes.keys()].sort(), panelPaths)
-      for (const path of ['/superagent-lite/tasks', '/superagent-lite/branches', '/superagent-lite/memory', '/superagent-lite/worker-settings']) {
+      for (const path of ['/superagent-lite/tasks', '/superagent-lite/branches', '/superagent-lite/memory', '/superagent-lite/memory-consolidator', '/superagent-lite/worker-settings']) {
         const res = await get(routes.get(path), path)
         assert.equal(res.status, 200, `${path} must load on the ${authenticationService ? 'authentication' : 'requestRejection'} contract`)
         JSON.parse(res.body)

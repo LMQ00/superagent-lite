@@ -20,6 +20,8 @@ import { isTmpWrite } from './src/tmp-write.js'
 import { createSettingsPanelHandler } from './src/settings-panel.js'
 import { completionProjectedTasks } from './src/archive-cleanup.js'
 import { createMemoryPanelHandler } from './src/memory-panel.js'
+import { createMemoryConsolidator } from './src/memory-consolidator.js'
+import { createMemoryConsolidatorHandler } from './src/memory-consolidator-panel.js'
 import { createBranchesPanelHandler } from './src/branches-panel.js'
 import { createWorkerSkillCatalogGuard } from './src/skill-catalog.js'
 import { pumpWorkers, reclaimStaleTasks } from './src/launch-queue.js'
@@ -64,6 +66,8 @@ export async function apply(ctx) {
     const views = await gitManager.list(records, AbortSignal.timeout(30_000)).catch(() => undefined)
     return completionProjectedTasks(records, views)
   }
+  const lifetime = new AbortController()
+  const memoryConsolidator = createMemoryConsolidator(ctx, { signal: lifetime.signal })
   const registerPanels = web => {
     const connection = web.connection
     web.effect(() => web.webServer.register({
@@ -88,6 +92,10 @@ export async function apply(ctx) {
     web.effect(() => web.webServer.register({
       kind: 'exact', path: '/superagent-lite/memory',
       handler: createMemoryPanelHandler(connection),
+    }))
+    web.effect(() => web.webServer.register({
+      kind: 'exact', path: '/superagent-lite/memory-consolidator',
+      handler: createMemoryConsolidatorHandler(connection, memoryConsolidator),
     }))
     web.effect(() => web.webServer.register({
       kind: 'exact', path: '/superagent-lite/branches',
@@ -116,8 +124,6 @@ export async function apply(ctx) {
     jobs.add(tracked)
     void tracked.finally(() => jobs.delete(tracked))
   }
-  const lifetime = new AbortController()
-
   // report_task ends a report task by delivering its report and freezes the
   // worker so it cannot keep working past the delivery. A follow-up on the
   // same task reaches the worker as the next step, so that step must lift the
@@ -150,6 +156,7 @@ export async function apply(ctx) {
   // marker tool is still installed is not registered twice.
   const activating = new Map()
   const markers = new Map()
+  const locallyActivated = new Set()
   const skipped = new Set()
   const visible = (agent, name) => typeof agent.ctx?.tools?.get === 'function' &&
     agent.ctx.tools.get(name, agent) !== undefined
@@ -157,6 +164,10 @@ export async function apply(ctx) {
     if (skipped.has(agent.id)) return true
     const marker = markers.get(agent.id)
     if (marker === undefined) return false
+    // The consolidator has no helper-owned tool to probe; a new plugin instance
+    // must reinstall its read-only guard instead of trusting the app-wide
+    // knowledge tool that survived the reload.
+    if (marker === 'knowledge_query') return locallyActivated.has(agent.id)
     // A registration can disappear without this instance seeing agent/disposed,
     // so confirm the marker tool is still installed.
     return typeof agent.ctx?.tools?.get !== 'function' || visible(agent, marker)
@@ -174,9 +185,12 @@ export async function apply(ctx) {
         skipped.add(agent.id)
         return
       }
-      const marker = helper.kind === 'memory' ? 'knowledge_write' : 'submit_review'
-      // A live helper from the previous plugin instance keeps its tools.
-      if (visible(agent, marker)) {
+      const marker = helper.kind === 'memory' ? 'knowledge_write'
+        : helper.kind === 'consolidator' ? 'knowledge_query' : 'submit_review'
+      // A live helper from the previous plugin instance keeps its tools. The
+      // consolidator marker is an app-wide tool, so it must still install the
+      // helper-scoped read-only guard and project skill provider.
+      if (marker !== 'knowledge_query' && visible(agent, marker)) {
         markers.set(agent.id, marker)
         return
       }
@@ -201,6 +215,7 @@ export async function apply(ctx) {
         }
       }
       markers.set(agent.id, marker)
+      if (marker === 'knowledge_query') locallyActivated.add(agent.id)
       return
     }
     // Re-registering a worker whose tools were dropped starts from a clean
@@ -365,6 +380,7 @@ export async function apply(ctx) {
     worker?.dispose()
     workers.delete(agent.id)
     markers.delete(agent.id)
+    locallyActivated.delete(agent.id)
     skipped.delete(agent.id)
     forgetHelper(agent.id)
     catalogGuard.forget(agent.id)
@@ -459,6 +475,7 @@ export async function apply(ctx) {
   ctx.effect(() => async () => {
     applied.delete(ctx)
     lifetime.abort()
+    memoryConsolidator.dispose()
     for (const worker of workers.values()) worker.dispose()
     workers.clear()
     await Promise.allSettled(jobs)
@@ -468,6 +485,10 @@ export async function apply(ctx) {
   // per-agent state, so reattach them instead of waiting for another creation
   // event.
   for (const agent of ctx.agents.list()) await activate(agent)
+
+  // Auto consolidation is opt-in. The check runs on its own timer, independent
+  // of any Router turn, and each project keeps its own last-attempt time.
+  memoryConsolidator.startAuto()
 
   // A Host restart or a plugin reload can dispose worker Sessions without a
   // `subagent/end`, so scan the persisted records once instead of leaving them

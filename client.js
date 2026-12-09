@@ -5,6 +5,7 @@ window.__ModuleLoader__.load({
     const id = 'superagent-lite'
     const ARCHIVE_TIERS = [10 * 1024 ** 2, 100 * 1024 ** 2, 500 * 1024 ** 2, 1024 ** 3, 5 * 1024 ** 3, 10 * 1024 ** 3, null]
     const DEFAULT_ARCHIVE_LIMIT = 1024 ** 3
+    const CONSOLIDATION_INTERVALS = [null, 1, 3, 7, 14, 30]
     const dictionaries = {
       en: {
         title: 'Project tasks', refresh: 'Refresh', loading: 'Loading tasks…',
@@ -62,6 +63,20 @@ window.__ModuleLoader__.load({
         archiveNothingCleaned: 'No archive records could be cleaned.',
         archiveInvalid: 'Choose one of the listed archive limits.',
         saveSettings: 'Save', settingsInvalid: 'Enter a provider and model, or leave all three model fields blank.',
+        memoryConsolidatorTitle: 'Memory consolidation',
+        memoryConsolidatorHint: 'An independent consolidator periodically merges, corrects and prunes saved memory, skills and knowledge against archived task records. It never edits project files.',
+        memoryConsolidatorInterval: 'Automatic interval', memoryConsolidatorManual: 'Manual only',
+        memoryConsolidatorEveryDays: 'Every {days} days', memoryConsolidatorProject: 'Project',
+        memoryConsolidatorRun: 'Consolidate now', memoryConsolidatorSave: 'Save consolidation settings',
+        memoryConsolidatorSaved: 'Consolidation settings saved.', memoryConsolidatorStarted: 'Memory consolidation started for {project}.',
+        memoryConsolidatorRunning: 'Consolidating memory…', memoryConsolidatorLast: 'Last run:',
+        memoryConsolidatorNever: 'Not consolidated yet.',
+        memoryConsolidatorSummary: 'Candidates {consolidated} · updated {updated} · deleted {deleted} · skipped {skipped}',
+        memoryConsolidatorWorkflow: 'Workflow candidates: {text}',
+        memoryConsolidatorHealth: 'Knowledge {globalKnowledge}/{knowledgeLimit} global, {projectKnowledge}/{knowledgeLimit} project · project skills {projectSkills}/{skillLimit} · memory fields {memoryFields}',
+        memoryConsolidatorFailed: 'The memory consolidation action failed.',
+        memoryConsolidatorLoadFailed: 'Could not load memory consolidation settings.',
+        memoryConsolidatorNoProject: 'No project is available for consolidation.',
         queued: 'Queued',
         memoryTab: 'Memory', memoryTitle: 'Memory',
         memoryIntro: 'View and delete saved project memory, memory-managed skills and global/project knowledge. The memory role maintains them when a task ends.',
@@ -166,6 +181,20 @@ window.__ModuleLoader__.load({
         archiveNothingCleaned: '没有可清理的存档。',
         archiveInvalid: '请选择列表中的存档占用上限。',
         saveSettings: '保存', settingsInvalid: '请填写服务商和模型，或把三个模型字段都留空。',
+        memoryConsolidatorTitle: '记忆整理',
+        memoryConsolidatorHint: '独立的记忆整理者会按归档会话定期合并、纠正和清理记忆、skill 与知识库；它不会修改项目文件。',
+        memoryConsolidatorInterval: '自动整理间隔', memoryConsolidatorManual: '仅手动',
+        memoryConsolidatorEveryDays: '每 {days} 天', memoryConsolidatorProject: '项目',
+        memoryConsolidatorRun: '立即整理', memoryConsolidatorSave: '保存整理设置',
+        memoryConsolidatorSaved: '整理设置已保存。', memoryConsolidatorStarted: '已开始整理 {project} 的记忆。',
+        memoryConsolidatorRunning: '正在整理记忆…', memoryConsolidatorLast: '上次整理：',
+        memoryConsolidatorNever: '尚未整理过。',
+        memoryConsolidatorSummary: '候选 {consolidated} · 更新 {updated} · 删除 {deleted} · 跳过 {skipped}',
+        memoryConsolidatorWorkflow: '工作流候选：{text}',
+        memoryConsolidatorHealth: '知识库 全局 {globalKnowledge}/{knowledgeLimit}、项目 {projectKnowledge}/{knowledgeLimit} · 项目 skill {projectSkills}/{skillLimit} · 记忆字段 {memoryFields}',
+        memoryConsolidatorFailed: '记忆整理操作失败。',
+        memoryConsolidatorLoadFailed: '无法加载记忆整理设置，请重试。',
+        memoryConsolidatorNoProject: '当前没有可用于整理的项目。',
         queued: '排队中',
         memoryTab: '记忆系统', memoryTitle: '记忆系统',
         memoryIntro: '查看并删除保存的项目记忆、由 memory 管理的 skill 和全局/项目知识库。记忆由 memory 角色在任务收尾时写入。',
@@ -476,6 +505,16 @@ window.__ModuleLoader__.load({
       const [settingsPending, setSettingsPending] = useState(false)
       const [settingsError, setSettingsError] = useState('')
       const [settingsNotice, setSettingsNotice] = useState('')
+      const [consolidationPhase, setConsolidationPhase] = useState('loading')
+      const [consolidationLimits, setConsolidationLimits] = useState(undefined)
+      const [consolidationProject, setConsolidationProject] = useState('')
+      const [consolidationProjectState, setConsolidationProjectState] = useState(undefined)
+      const [consolidationInterval, setConsolidationInterval] = useState('')
+      const [consolidationOptions, setConsolidationOptions] = useState(CONSOLIDATION_INTERVALS)
+      const [consolidationPending, setConsolidationPending] = useState(false)
+      const [consolidationError, setConsolidationError] = useState('')
+      const [consolidationNotice, setConsolidationNotice] = useState('')
+      const [consolidationTick, setConsolidationTick] = useState(0)
       const [memoryProject, setMemoryProject] = useState('')
       const [memoryPhase, setMemoryPhase] = useState('loading')
       const [memory, setMemory] = useState({
@@ -523,6 +562,8 @@ window.__ModuleLoader__.load({
             setHost(value.host?.readonly === true ? value.host : undefined)
             setProject(current => rows.some(task => task.projectRoot === current) ? current : '')
             setMemoryProject(current => rows.some(task => task.projectRoot === current)
+              ? current : (rows.find(task => typeof task.projectRoot === 'string' && task.projectRoot)?.projectRoot ?? ''))
+            setConsolidationProject(current => rows.some(task => task.projectRoot === current)
               ? current : (rows.find(task => typeof task.projectRoot === 'string' && task.projectRoot)?.projectRoot ?? ''))
             setPhase('ready')
           } catch {
@@ -615,6 +656,41 @@ window.__ModuleLoader__.load({
       }, [revision, phase, memoryProject, tab])
 
       useEffect(() => {
+        if (tab !== 'settings' || phase === 'loading') return () => {}
+        const controller = new AbortController()
+        async function load() {
+          try {
+            const query = consolidationProject ? `?projectRoot=${encodeURIComponent(consolidationProject)}` : ''
+            const response = await fetch(`/superagent-lite/memory-consolidator${query}`, {
+              method: 'GET', credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
+            })
+            if (!response.ok) throw new Error('Memory consolidation unavailable')
+            const value = await response.json()
+            if (controller.signal.aborted) return
+            const settings = value?.settings && typeof value.settings === 'object' ? value.settings : {}
+            const interval = settings.autoIntervalDays
+            setConsolidationInterval(interval === null || interval === undefined ? '' : String(interval))
+            setConsolidationOptions(Array.isArray(value?.limits?.autoIntervalDays) &&
+              value.limits.autoIntervalDays.length > 0
+              ? value.limits.autoIntervalDays : CONSOLIDATION_INTERVALS)
+            setConsolidationLimits(value?.limits?.budgets)
+            setConsolidationProjectState(value?.project && typeof value.project === 'object' ? value.project : undefined)
+            setConsolidationPhase('ready')
+          } catch {
+            if (!controller.signal.aborted) setConsolidationPhase('error')
+          }
+        }
+        void load()
+        return () => controller.abort()
+      }, [tab, phase, consolidationProject, consolidationTick])
+
+      useEffect(() => {
+        if (tab !== 'settings' || consolidationProjectState?.running !== true) return () => {}
+        const timer = setTimeout(() => setConsolidationTick(value => value + 1), 3000)
+        return () => clearTimeout(timer)
+      }, [tab, consolidationProjectState, consolidationTick])
+
+      useEffect(() => {
         if (tab !== 'branches') return () => {}
         const controller = new AbortController()
         setBranchPhase('loading')
@@ -664,6 +740,8 @@ window.__ModuleLoader__.load({
             setTasks(rows)
             setProject(current => rows.some(task => task.projectRoot === current) ? current : '')
             setMemoryProject(current => rows.some(task => task.projectRoot === current)
+              ? current : (rows.find(task => typeof task.projectRoot === 'string' && task.projectRoot)?.projectRoot ?? ''))
+            setConsolidationProject(current => rows.some(task => task.projectRoot === current)
               ? current : (rows.find(task => typeof task.projectRoot === 'string' && task.projectRoot)?.projectRoot ?? ''))
             if (rows.some(task => task.queued === true)) schedule()
           } catch {
@@ -717,6 +795,10 @@ window.__ModuleLoader__.load({
         setSettingsError('')
         setSettingsNotice('')
         setSettingsPending(false)
+        setConsolidationPhase('loading')
+        setConsolidationError('')
+        setConsolidationNotice('')
+        setConsolidationPending(false)
         setMemoryPhase('loading')
         setMemoryError('')
         setMemoryNotice('')
@@ -1149,6 +1231,66 @@ window.__ModuleLoader__.load({
           setArchivePending(false)
         }
       }
+      const saveConsolidation = async () => {
+        setConsolidationPending(true)
+        setConsolidationError('')
+        setConsolidationNotice('')
+        try {
+          const autoIntervalDays = consolidationInterval === '' ? null : Number(consolidationInterval)
+          const response = await fetch('/superagent-lite/memory-consolidator', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ autoIntervalDays }),
+          })
+          let value
+          try {
+            value = await response.json()
+          } catch {
+            value = undefined
+          }
+          if (!response.ok) throw new Error(typeof value?.error === 'string' && value.error ? value.error : t('memoryConsolidatorFailed'))
+          const saved = value?.settings ?? { autoIntervalDays }
+          setConsolidationInterval(saved.autoIntervalDays === null || saved.autoIntervalDays === undefined
+            ? '' : String(saved.autoIntervalDays))
+          setConsolidationNotice(t('memoryConsolidatorSaved'))
+        } catch (actionError) {
+          setConsolidationError(typeof actionError?.message === 'string' && actionError.message
+            ? actionError.message : t('memoryConsolidatorFailed'))
+        } finally {
+          setConsolidationPending(false)
+        }
+      }
+      const runConsolidation = async () => {
+        if (!consolidationProject) {
+          setConsolidationError(t('memoryConsolidatorNoProject'))
+          return
+        }
+        setConsolidationPending(true)
+        setConsolidationError('')
+        setConsolidationNotice('')
+        try {
+          const response = await fetch('/superagent-lite/memory-consolidator', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'run', projectRoot: consolidationProject }),
+          })
+          let value
+          try {
+            value = await response.json()
+          } catch {
+            value = undefined
+          }
+          if (!response.ok) throw new Error(typeof value?.error === 'string' && value.error ? value.error : t('memoryConsolidatorFailed'))
+          if (value?.project) setConsolidationProjectState(value.project)
+          setConsolidationNotice(t('memoryConsolidatorStarted', { project: consolidationProject }))
+          setConsolidationTick(current => current + 1)
+        } catch (actionError) {
+          setConsolidationError(typeof actionError?.message === 'string' && actionError.message
+            ? actionError.message : t('memoryConsolidatorFailed'))
+        } finally {
+          setConsolidationPending(false)
+        }
+      }
       const mergedTask = (task, value) => {
         const view = value?.view
         const git = view?.git ?? {
@@ -1446,6 +1588,17 @@ window.__ModuleLoader__.load({
         className: 'sl-input', id, list, value, placeholder: t('modelInherit'), spellCheck: false,
         onChange: event => set(event.target.value),
       }))
+      const consolidationProjects = optionsFor('projectRoot')
+      const consolidationSummary = consolidationProjectState?.lastResult?.summary
+      const consolidationHealth = consolidationSummary?.health
+      const consolidationHealthText = consolidationHealth && t('memoryConsolidatorHealth', {
+        globalKnowledge: consolidationHealth.globalKnowledge ?? 0,
+        projectKnowledge: consolidationHealth.projectKnowledge ?? 0,
+        knowledgeLimit: consolidationHealth.limits?.knowledgeEntries ?? consolidationLimits?.knowledgeEntries ?? 200,
+        projectSkills: consolidationHealth.projectSkills ?? 0,
+        skillLimit: consolidationHealth.limits?.projectSkills ?? consolidationLimits?.projectSkills ?? 10,
+        memoryFields: consolidationHealth.memoryFields ?? 0,
+      })
       const settingsViewPanel = () => h('div', { className: 'sl-body', role: 'tabpanel', 'aria-labelledby': settingsTabId },
         settingsPhase === 'loading' && h('p', { className: 'sl-hint', role: 'status' }, t('loading')),
         settingsPhase === 'error' && h('p', { className: 'sl-error', role: 'alert' }, t('workerSettingsLoadFailed')),
@@ -1500,6 +1653,55 @@ window.__ModuleLoader__.load({
                 disabled: settingsPending || archivePending,
                 onClick: () => void cleanArchive(),
               }, icon('trash'), t('archiveClean')))),
+          h('section', { className: 'sl-worker-settings__group' },
+            h('h2', { className: 'sl-worker-settings__title' }, t('memoryConsolidatorTitle')),
+            h('p', { className: 'sl-hint' }, t('memoryConsolidatorHint')),
+            h('div', { className: 'sl-worker-settings__grid' },
+              settingsField('memoryConsolidatorInterval', h('select', {
+                id: `${headingId}-consolidation-interval`, className: 'sl-select', value: consolidationInterval,
+                onChange: event => setConsolidationInterval(event.target.value),
+              }, ...consolidationOptions.map(days => h('option', {
+                key: String(days), value: days === null ? '' : String(days),
+              }, days === null ? t('memoryConsolidatorManual') : t('memoryConsolidatorEveryDays', { days }))))),
+              settingsField('memoryConsolidatorProject', h('select', {
+                id: `${headingId}-consolidation-project`, className: 'sl-select', value: consolidationProject,
+                onChange: event => {
+                  setConsolidationProject(event.target.value)
+                  setConsolidationProjectState(undefined)
+                  setConsolidationError('')
+                  setConsolidationNotice('')
+                },
+              }, ...consolidationProjects.map(projectRoot =>
+                h('option', { key: projectRoot, value: projectRoot }, projectRoot))))),
+            h('div', { className: 'sl-worker-settings__actions' },
+              h('button', {
+                type: 'button', className: 'sl-btn sl-btn--primary',
+                disabled: consolidationPending || settingsPending || archivePending,
+                onClick: () => void saveConsolidation(),
+              }, t('memoryConsolidatorSave')),
+              h('button', {
+                type: 'button', className: 'sl-btn sl-btn--outline',
+                disabled: consolidationPending || !consolidationProject || consolidationProjectState?.running === true,
+                onClick: () => void runConsolidation(),
+              }, t('memoryConsolidatorRun'))),
+            consolidationPhase === 'error' && h('p', { className: 'sl-error', role: 'alert' }, t('memoryConsolidatorLoadFailed')),
+            consolidationProjectState?.running === true && h('p', { className: 'sl-hint', role: 'status' }, t('memoryConsolidatorRunning')),
+            consolidationProjectState?.lastError && h('p', { className: 'sl-error', role: 'alert' }, consolidationProjectState.lastError),
+            consolidationProjectState?.lastRunAt && h('p', { className: 'sl-hint' },
+              t('memoryConsolidatorLast'), ' ', displayTime(consolidationProjectState.lastRunAt)),
+            !consolidationProjectState?.lastRunAt && !consolidationProjectState?.running &&
+              !consolidationProjectState?.lastError && h('p', { className: 'sl-hint' }, t('memoryConsolidatorNever')),
+            consolidationSummary && h('p', { className: 'sl-hint' }, t('memoryConsolidatorSummary', {
+              consolidated: consolidationSummary.consolidated ?? 0,
+              updated: consolidationSummary.updated ?? 0,
+              deleted: consolidationSummary.deleted ?? 0,
+              skipped: consolidationSummary.skipped ?? 0,
+            })),
+            consolidationSummary?.workflowCandidates && h('p', { className: 'sl-hint' },
+              t('memoryConsolidatorWorkflow', { text: consolidationSummary.workflowCandidates })),
+            consolidationHealthText && h('p', { className: 'sl-hint' }, consolidationHealthText),
+            consolidationError && h('p', { className: 'sl-error', role: 'alert' }, consolidationError),
+            consolidationNotice && h('p', { className: 'sl-notice', role: 'status' }, consolidationNotice)),
           settingsError && h('p', { className: 'sl-error', role: 'alert' }, settingsError),
           settingsNotice && h('p', { className: 'sl-notice', role: 'status' }, settingsNotice),
           h('div', { className: 'sl-worker-settings__actions' },

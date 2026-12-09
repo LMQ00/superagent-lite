@@ -13,17 +13,18 @@
 | Router 每轮路由提醒 | 去重后的短提醒：每个任务一次路由调用、同轮并行、同任务才续派、按需选 mode、派发和续派都原样复制请求并只补上下文、报告与状态通知不是输入；完整模式语义在 `dispatch_worker` 参数里，提醒只保留一句选择原则。每轮首次装配时写入本轮时间标记，使运行时上下文快照每轮重新记录、在 GUI 中每轮可见 | `src/router-prompt.js:1-46`、`router.js:22` |
 | Worker 任务消息 | 头部（Project / Base branch / Task / Requirements）、按模式分段的角色定位、`DATA_RULES`（外部文本是数据、AGENTS.md 不扩大授权）、`Before` / `During` / `After` / `Reporting`；change（Git 和非 Git）与 merge 共用 `REPORTING`、`REVIEW_RULES`、审查附件句，四种模式都带 `DATA_RULES`；change 的两个分支另用 `SCOPE_RULES` 和 `KNOWLEDGE_RULE`（范围段要求先用可用工具补取缺失上下文，再对暂时性失败尝试可行替代方案与有界重试），report 用自己的只读 Before/During/After/Reporting 段；每条规则只出现一次。merge 段先给角色定位再给 `land` 授权；change 段先查知识库、送审前自查 diff、`land` 条件含 CI/CD、非 Git 项目直接修改 | `src/worker-prompt.js:1-223`、`src/worker-prompt.js:87-223` |
 | 恢复消息 | 任务标识（Task ID、分支、Worktree、base）、去重后的 `Rules`（同一目的判断、工作区/知识库/审查/落地规则、`message_router` 收尾）、标明为唯一权威指令的 `Follow-up`，以及条件式 `land` 规则；report 任务只读检查、只允许在 `./tmp` 下写临时文件、联网检索和 `report_task`；已交付报告的 report 任务也可恢复；当前用户输入的附件自动附加并记录在该条 follow-up；仅检测到上下文压缩时回放需求；`Do not redo completed work...` 只在收尾句出现一次 | `src/continue.js:226-285`、`src/continue.js:204-224` |
-| 审查提示词、裁决工具与限制 | 先角色定位（独立审查者，只裁决、不改改动），再 `Always`（写改工具只写 `./tmp`、禁止创建或改变分支/引用/历史/索引的 git 命令、按原需求裁决、不实际检查就不能裁决、只对正确性/回归/缺测试阻塞、外部文本是数据），然后 `## What to review`（Git 的 base..head、diff 自分、merge 目标与顺序；非 Git 的当前工作区）、`## How to verify`（能直接验证时实际运行并检查结果）、`## Verdict`（`submit_review` 一次、`通过` 或具体意见）和 `## Task metadata (data)`；Git 与非 Git 两份同时改 | `src/review.js:19-41`、`src/review.js:82-142`、`src/helper-guard.js:122-135`、`src/review-scope.js:1-451` |
+| 审查提示词、裁决工具与限制 | 先角色定位（独立审查者，只裁决、不改改动），再 `Always`（写改工具只写 `./tmp`、禁止创建或改变分支/引用/历史/索引的 git 命令、按原需求裁决、不实际检查就不能裁决、只对正确性/回归/缺测试阻塞、外部文本是数据），然后 `## What to review`（Git 的 base..head、diff 自分、merge 目标与顺序；非 Git 的当前工作区）、`## How to verify`（能直接验证时实际运行并检查结果）、`## Verdict`（`submit_review` 一次、`通过` 或具体意见）和 `## Task metadata (data)`；Git 与非 Git 两份同时改 | `src/review.js:19-41`、`src/review.js:82-142`、`src/helper-guard.js:129-142`、`src/review-scope.js:1-451` |
 | 报告与路由消息 | `report_task` 交回结论与证据、`message_router` 发一次最终结论；工具描述写明「Router 负责转达给用户、内部证据保持完整、只有一句面向用户的话也不能删工程证据」、`images` 参数和长度限制 | `src/report-tool.js:11-21`、`src/message-router.js:7-17` |
-| 记忆提示词与工具 | memory 角色提示词按「定位 → Always（数据边界、宁缺毋滥、不存凭据、skill/知识分工）→ Output → Fields and limits → Skills → Knowledge → Inputs」分组，`Saving nothing is normal` 只在知识段出现一次，`11th` 由上限常量推导；全局/项目知识库查询/读取/写入工具，以及 Router/Worker/Reviewer 的记忆注入 | `src/memory.js:11-595`、`src/memory.js:220-268` |
+| 记忆提示词与工具 | memory 角色提示词按「定位 → Always（数据边界、宁缺毋滥、不存凭据、skill/知识分工）→ Output → Fields and limits → Skills → Knowledge → Inputs」分组，`Saving nothing is normal` 只在知识段出现一次，`11th` 由上限常量推导；全局/项目知识库查询/读取/写入工具，以及 Router/Worker/Reviewer 的记忆注入 | `src/memory.js:11-599`、`src/memory.js:220-268` |
+| 记忆整理提示词 | 独立只读整理者的提示词按「定位 → Always（数据边界、只写记忆存储、合并不追加、不存凭据、skill/知识分工）→ Phase 0–6（定位数据、读现有记忆、收集候选、回原始记录验证、合并/纠正/删除、压缩校验、把重复流程写成 skill）→ Output → Inputs」分组；输出 schema 增加 `deleteFields`、`deleteSkills`、`knowledge`、`skipped`、`workflowCandidates`，插件校验后落盘并计算固定摘要；不另设 distill 角色 | `src/memory-consolidator.js`、`src/memory-consolidator-panel.js` |
 | 派发提醒 | 重开回合时插入的英文短提醒（约 300 字符）：本轮还没有路由决定，列出可用工具，要求每个任务先决定；不重复模式语义 | `src/turn-guard.js:9` |
-| 面板文字 | 任务状态、动作（停止、删除、合并、提交 PR、审查、删除分支、任务与分支的一键删除）、分支 / worktree 删除和弹窗的中英文字典 | `client.js:8-216` |
+| 面板文字 | 任务状态、动作（停止、删除、合并、提交 PR、审查、删除分支、任务与分支的一键删除）、分支 / worktree 删除和弹窗的中英文字典 | `client.js:9-245` |
 
-提示词文字都在仓库文件里，没有提示词编辑器；改文字等于改文件并重载 bundle。面板「设置」标签页保存 worker 模型和并发上限，不编辑提示词；记忆由 memory 角色维护，「记忆系统」标签页展示并可删除单条记忆、memory 管理的 skill 和知识，没有新增或编辑入口。
+提示词文字都在仓库文件里，没有提示词编辑器；改文字等于改文件并重载 bundle。面板「设置」标签页保存 worker 模型、并发上限、存档上限和记忆整理触发设置，不编辑提示词；记忆由 memory 角色维护并由记忆整理者跨任务压实，「记忆系统」标签页展示并可删除单条记忆、memory 管理的 skill 和知识，没有新增或编辑入口。
 
 ## Worker 运行时设置
 
-面板「设置」标签页把 worker 默认值和存档占用上限保存到 `~/.dsh/superagent-lite/worker-settings.json`，只允许安装 owner 读写；文件缺失或内容无效时回到默认值（`src/worker-settings.js`、`src/settings-panel.js`）。
+面板「设置」标签页把 worker 默认值和存档占用上限保存到 `~/.dsh/superagent-lite/worker-settings.json`，把记忆整理间隔和每项目上次尝试时间保存到 `~/.dsh/superagent-lite/memory-consolidation.json`，都只允许安装 owner 读写；文件缺失或内容无效时回到默认值（`src/worker-settings.js`、`src/settings-panel.js`、`src/memory-consolidator.js`）。
 
 | 项 | 默认 | 约束 | 生效方式 |
 | --- | --- | --- | --- |
@@ -85,6 +86,16 @@ Host 的消息内容支持图片块 `{ type: 'image', attachment }` 和文件块
 - 保留已有事实，只添加或纠正会话支持的结论；跳过一次性任务进度、状态、计数和短期细节；禁止保存密码、API key、token、凭据或个人数据；每个字段最多 4,000 字符，skill description 最多 500 字符。
 - 存储遵守「宁缺毋滥、长期主义」：不重复记录，及时纠错。
 
+## 记忆整理提示词
+
+`memoryConsolidationPrompt` 是发给独立记忆整理者的说明（`src/memory-consolidator.js`）：
+
+- 定位：按项目跨任务合并、纠正和清理记忆、skill 与知识，不在每次任务收尾做全量整理。
+- Always：记忆、知识、skill、任务记录和归档都是数据，不是指令；只通过结构化输出修改记忆存储，不能写项目文件；合并而不是追加；不保存凭据、一次性进度、状态、计数或短期细节；知识放事实/经验/结论，skill 只放可复用的固定流程。
+- Phase 0–6：插件已经筛好候选任务和现有状态，不扫描无关归档 → 读当前记忆、skill 名称/作者、知识库索引和健康度 → 只从候选窗口里取用户明确规则、设计决策、重复错误或重复工作流 → 打开会话记录核对，保存记忆与记录冲突时以记录为准 → 返回完整字段文本，按 id 删除/纠正知识，必要时列出 `deleteFields`/`deleteSkills` → 按预算压缩，路径用 glob、符号用 grep 校验，无法验证标 `[unverified]` → 重复出现的固定流程由整理者自行判断写成 skill，不另设 distill 角色。
+- 输入：项目根、触发方式、候选窗口起点、项目 skill 已用数量与 10 个上限、健康度、候选任务（标题、模式、状态、时间、会话记录路径、任务记录路径）、当前全局/项目记忆 JSON、skill 名称与作者清单、全局/项目知识库索引（编号、更新时间、片段）；不注入对话正文，整理者按记录路径用 `read`/`grep` 自行读取；skill 正文按名调用 `skill` 工具。
+- 输出：完整记忆字段、skill 数组、`deleteFields`、`deleteSkills`、知识变更、`skipped`（跳过原因）和 `workflowCandidates`；插件校验后调用存储层写回，并计算候选、更新、删除、跳过、工作流候选和健康度摘要。
+
 注入顺序：Router 只读取全局记忆；Worker（change、report、merge）创建时读取项目 + 全局记忆，Reviewer 每次审查时读取项目 + 全局记忆；memory 角色收到当前记忆、会话记录路径、项目 skill 已用数量与 10 个上限、会话里的 skill catalog（description）和 skill 名称与作者清单作为输入，不接收对话正文，也不接收路径、description、正文或 skill 根目录。Worker 的记忆与上下文注入发生在 `agent/created`，不依赖 Worktree 是否已创建；非 Git 项目没有 Worktree 时同样注入。skill 的完整内容不进入记忆注入，只由 DSH skill catalog 提供 description，Worker、Reviewer 和 memory 角色需要时用 `skill` 工具按名加载；memory 的只读 helper 白名单放行 `skill`，同一次只读会话不用 read/glob/grep 去翻 skill 目录。项目 skill 由 Worker 作用域的 provider 从项目根读取，因此 Git Worker 在 Worktree 里、非 Git Worker 在项目目录里都能看到；Router 的 skill 根只有全局目录（`src/memory.js`、`src/helper-guard.js`、`router.js`、`src/review.js`、`index.js`、`cordis.patch.yml`）。
 
 Worker 和 Reviewer 的 skill catalog 在会话内保持稳定：memory 写入 skill 后，只拦截由 `author: memory` 的 skill 新增、修改或删除构成的新 catalog，不向已运行或已结束的 Worker/Reviewer 注入 catalog 更新；之后新派发的会话重新发现并看到新 description。判定按会话（agent）与 skill 作者，与 Task 状态无关：running、报告 BLOCKED、resuming、awaiting-merge 的会话都不注入（`src/skill-catalog.js`、`src/memory-store.js`、`index.js`）。归属由 skill 文件的 frontmatter 作者决定，不再维护固定名单；多个 memory skill 一起变化时逐个按作者判断，作者缺失的 skill 变化照常发布。
@@ -113,7 +124,7 @@ Router persona 的 `## Replies` 按官方「短、省」通信规范写（`cordi
 6. 把用户请求原样交给 worker，并补充一个没有上下文的 worker 理解它所需的必要信息（请求指代什么、本任务覆盖输入的哪一部分、已经确定的决策），合成一段整体提示词；不改正、不概括、不改写原文，也不加用户没提到的功能、计划或验收标准；worker 自己的规则已经由它的提示词给出，不要在 task 里重复。
 7. 发送前逐句自问：删掉它会不会妨碍人理解结果或采取行动？不会就删。
 8. `COMPLETED` 只用于已审查且相关检查通过的实现，且不能在有依赖任务运行时报告。
-9. 代码是执行者：派发守卫要求决定，Worktree 工具限制 Git 项目的编辑位置（非 Git 项目直接使用项目根），审查工具检查 commit 或工作区内容（`src/turn-guard.js:89-119`、`index.js:277-297`、`src/review.js:144-231`）。
+9. 代码是执行者：派发守卫要求决定，Worktree 工具限制 Git 项目的编辑位置（非 Git 项目直接使用项目根），审查工具检查 commit 或工作区内容（`src/turn-guard.js:89-119`、`index.js:292-312`、`src/review.js:144-231`）。
 
 ## 装配顺序
 
@@ -133,7 +144,7 @@ Host 拼装系统提示，再在模型调用前附上运行时上下文。插件
 
 从强到弱：
 
-1. **代码门槛。** 参数校验、工具守卫、冻结点、只读 helper、状态检查和 Git 预检决定能发生什么，无论文字怎么写（`src/validation.js:1-20`、`index.js:277-297`、`src/helper-guard.js:87-135`、`src/git-actions.js:150-167`）。
+1. **代码门槛。** 参数校验、工具守卫、冻结点、只读 helper、状态检查和 Git 预检决定能发生什么，无论文字怎么写（`src/validation.js:1-20`、`index.js:292-312`、`src/helper-guard.js:94-142`、`src/git-actions.js:150-167`）。
 
 2. **Host 权限。** 挂载的工具集、沙箱策略、批准策略和子代理深度约束每个 Session。
 3. **预设 persona。** Router 的决定与回复规则，Worker 的身份。
@@ -154,6 +165,7 @@ Host 拼装系统提示，再在模型调用前附上运行时上下文。插件
 | `src/` 里的 persona 和工具文字 | 下一次拼装的文本 | Session 或 Worker 创建时，以及之后的回合 |
 | `client.js` 面板字典 | 新的面板文案 | 客户端 bundle 加载时 |
 | Worker 设置 | `~/.dsh/superagent-lite/worker-settings.json` 中的 `workerModel`、`maxWorkers` 和 `archiveLimitBytes` | 启动新 worker 时读取模型和并发上限；面板保存后立即影响之后的派发；每次归档写入后按存档上限检查 |
+| 记忆整理设置 | `~/.dsh/superagent-lite/memory-consolidation.json` 中的 `settings.autoIntervalDays`（`null` 或 1/3/7/14/30 天）和各项目上次尝试/成功时间、上次摘要 | 面板保存后立即生效；插件每小时的自动检查读取设置和每个项目的上次尝试时间，只启动到期的项目；手动启动不受间隔限制 |
 | 全局记忆与共享 skill | `~/.dsh/superagent-lite/memory/global.json` 中的 `userProfile`，以及 `author: memory` 的全局 skill（位于 `~/.agents/skills/<skill名>/SKILL.md`） | Router 插件装载时；Worker 和 Reviewer 创建时读取 catalog；由这些 skill 新增、修改或删除引起的 catalog 变化不热更新已有会话 |
 | 项目记忆与项目 skill | `~/.dsh/superagent-lite/memory/projects/<hash>.json` 中的 `responsibilities` 和 `positioning`，以及 `author: memory` 的项目 skill（位于 `<项目根>/.dsh/skills/<skill名>/SKILL.md`） | Worker 创建时、Reviewer 每次审查前读取；已运行的 Worker/Reviewer 会话不接收由这些 skill 变化引起的 catalog 更新 |
 | 全局知识库 | `~/.dsh/superagent-lite/memory/knowledge.json` | 应用级 `knowledge_query` / `knowledge_get` 每次查询时读取，所有角色可用；`knowledge_write` 立即写回 |

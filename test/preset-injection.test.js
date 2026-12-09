@@ -39,3 +39,11 @@ test('the worker preset mounts the skill tool and catalog that the memory helper
   assert.match(worker, /- id: tool-skill\n +name: '@deepseek-ai\/dsh-tool-skill'/)
   assert.match(worker, /- id: skill-filesystem\n +name: '@deepseek-ai\/dsh-skill-filesystem'/)
 })
+
+test('the worker preset mounts the filesystem and skill tools the consolidator needs', () => {
+  const worker = presetBlock('preset-superagent-lite-worker')
+  assert.match(worker, /- id: tool-fs\n +name: '@deepseek-ai\/dsh-tool-fs'/)
+  assert.match(worker, /- id: tool-fs-search\n +name: '@deepseek-ai\/dsh-tool-fs-search'/)
+  assert.match(worker, /- id: tool-skill\n +name: '@deepseek-ai\/dsh-tool-skill'/)
+  assert.match(worker, /- id: skill-filesystem\n +name: '@deepseek-ai\/dsh-skill-filesystem'/)
+})

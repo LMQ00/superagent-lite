@@ -2025,6 +2025,104 @@ test('the branches tab deletes every object of the selected project in one click
   board.dispose()
 })
 
+test('the settings tab configures the memory consolidator and starts a run for the selected project', async () => {
+  const requests = []
+  let settings = { autoIntervalDays: null }
+  let project = {
+    projectRoot: '/one', running: false, lastRunAt: '2026-12-08T00:00:00.000Z',
+    lastResult: {
+      summary: {
+        consolidated: 4, updated: 2, deleted: 1, skipped: 1, workflowCandidates: 'none',
+        health: {
+          memoryFields: 2, globalKnowledge: 3, projectKnowledge: 1, projectSkills: 1,
+          limits: { knowledgeEntries: 200, projectSkills: 10 },
+        },
+      },
+    },
+  }
+  const board = setup({
+    language: 'zh',
+    fetch: async (path, options = {}) => {
+      requests.push({ path, options })
+      const json = value => ({ ok: true, json: async () => value })
+      if (path === '/superagent-lite/tasks') {
+        return json({ tasks: [task({ id: 'a', projectRoot: '/one', status: 'running' })] })
+      }
+      if (path.startsWith('/superagent-lite/memory-consolidator')) {
+        if (options.method === 'POST') {
+          const body = JSON.parse(options.body)
+          if (body.action === 'run') {
+            project = { ...project, running: true }
+            return json({ started: true, running: true, project })
+          }
+          settings = { autoIntervalDays: body.autoIntervalDays }
+          return json({ settings })
+        }
+        return json({
+          settings,
+          limits: { autoIntervalDays: [null, 1, 3, 7, 14, 30], budgets: { knowledgeEntries: 200, projectSkills: 10 } },
+          project,
+        })
+      }
+      if (path === '/superagent-lite/worker-settings') {
+        return json({
+          settings: { workerModel: null, maxWorkers: 3, archiveLimitBytes: 1024 ** 3 },
+          limits: {
+            maxWorkers: { min: 1, max: 16 },
+            archiveLimitBytes: { tiers: [10485760, 104857600, 524288000, 1024 ** 3, 5 * 1024 ** 3, 10 * 1024 ** 3, null] },
+          },
+          archive: { usage: { bytes: 0, entries: 0 } },
+        })
+      }
+      return json({ tasks: [] })
+    },
+  })
+  try {
+    board.render()
+    await flush()
+    let tree = board.render()
+    tab(tree, '设置').props.onClick()
+    tree = board.render()
+    await flush()
+    tree = board.render()
+    assert.match(text(tree), /记忆整理/)
+    assert.match(text(tree), /独立的记忆整理者/)
+    assert.match(text(tree), /仅手动/)
+    assert.match(text(tree), /上次整理/)
+    const lastRun = nodes(tree).find(node => node.type === 'time' &&
+      node.props?.dateTime === '2026-12-08T00:00:00.000Z')
+    assert.ok(lastRun, 'the last consolidation time is rendered as a time element')
+    assert.match(text(lastRun), /2026/)
+    assert.doesNotMatch(text(tree), /\[object Object\]/)
+    assert.match(text(tree), /候选 4 · 更新 2 · 删除 1 · 跳过 1/)
+    assert.match(text(tree), /知识库 全局 3\/200、项目 1\/200/)
+    assert.match(text(tree), /项目 skill 1\/10/)
+
+    const interval = nodes(tree).find(node => node.type === 'select' &&
+      node.props?.id === 'panel-heading-consolidation-interval')
+    interval.props.onChange({ target: { value: '7' } })
+    tree = board.render()
+    button(tree, '保存整理设置').props.onClick()
+    await flush()
+    tree = board.render()
+    assert.match(text(tree), /整理设置已保存/)
+    const saved = requests.find(request => request.path === '/superagent-lite/memory-consolidator' &&
+      request.options.method === 'POST' && JSON.parse(request.options.body).autoIntervalDays === 7)
+    assert.ok(saved)
+
+    button(tree, '立即整理').props.onClick()
+    await flush()
+    tree = board.render()
+    assert.match(text(tree), /已开始整理 \/one 的记忆/)
+    const run = requests.find(request => request.path === '/superagent-lite/memory-consolidator' &&
+      request.options.method === 'POST' && JSON.parse(request.options.body).action === 'run')
+    assert.deepEqual(JSON.parse(run.options.body), { action: 'run', projectRoot: '/one' })
+    assert.match(text(tree), /正在整理记忆/)
+  } finally {
+    board.dispose()
+  }
+})
+
 test('shows the read-only desktop runtime diagnostic in the task panel', async () => {
   const dshDir = 'C:\\Program Files\\DSH\\resources\\app.asar\\node_modules\\@deepseek-ai\\dsh'
   const board = setup({
