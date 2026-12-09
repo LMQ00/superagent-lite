@@ -6,6 +6,17 @@ window.__ModuleLoader__.load({
     const ARCHIVE_TIERS = [10 * 1024 ** 2, 100 * 1024 ** 2, 500 * 1024 ** 2, 1024 ** 3, 5 * 1024 ** 3, 10 * 1024 ** 3, null]
     const DEFAULT_ARCHIVE_LIMIT = 1024 ** 3
     const CONSOLIDATION_INTERVALS = [null, 1, 3, 7, 14, 30]
+    function consolidationConfigFrom(value) {
+      const config = {}
+      for (const entry of Array.isArray(value) ? value : []) {
+        if (!entry || typeof entry.projectRoot !== 'string' || !entry.projectRoot) continue
+        config[entry.projectRoot] = {
+          autoIntervalDays: Number.isInteger(entry.autoIntervalDays) ? entry.autoIntervalDays : null,
+          listed: entry.listed === true,
+        }
+      }
+      return config
+    }
     const dictionaries = {
       en: {
         title: 'Project tasks', refresh: 'Refresh', loading: 'Loading tasks…',
@@ -63,10 +74,23 @@ window.__ModuleLoader__.load({
         archiveNothingCleaned: 'No archive records could be cleaned.',
         archiveInvalid: 'Choose one of the listed archive limits.',
         saveSettings: 'Save', settingsInvalid: 'Enter a provider and model, or leave all three model fields blank.',
-        memoryConsolidatorTitle: 'Memory consolidation',
-        memoryConsolidatorHint: 'An independent consolidator periodically merges, corrects and prunes saved memory, skills and knowledge against archived task records. It never edits project files.',
+        memoryConsolidatorTitle: 'Dream',
+        memoryConsolidatorHint: 'Dream periodically merges, corrects and prunes saved memory, skills and knowledge against archived task records. It never edits project files.',
         memoryConsolidatorInterval: 'Automatic interval', memoryConsolidatorManual: 'Manual only',
         memoryConsolidatorEveryDays: 'Every {days} days', memoryConsolidatorProject: 'Project',
+        memoryConsolidatorMode: 'Participation mode',
+        memoryConsolidatorModeBlacklist: 'Blacklist — every project not checked still consolidates automatically',
+        memoryConsolidatorModeWhitelist: 'Whitelist — only checked projects consolidate automatically',
+        memoryConsolidatorProjects: 'Projects and automatic intervals',
+        memoryConsolidatorProjectsHint: 'Each project has its own interval. Manual only turns off automatic consolidation for that project.',
+        memoryConsolidatorExclude: 'Exclude', memoryConsolidatorInclude: 'Include',
+        memoryConsolidatorManualProject: 'Manual consolidation project',
+        memoryConsolidatorManualHint: 'The run below starts only for the selected project.',
+        memoryConsolidatorLog: 'Consolidation log', memoryConsolidatorLogEmpty: 'No consolidation run recorded yet.',
+        memoryConsolidatorLogStarted: 'started',
+        memoryConsolidatorLogCompleted: 'completed — {consolidated} candidates, {updated} updated, {deleted} deleted, {skipped} skipped',
+        memoryConsolidatorLogFailed: 'failed — {error}',
+        memoryConsolidatorTriggerAuto: 'auto', memoryConsolidatorTriggerManual: 'manual',
         memoryConsolidatorRun: 'Consolidate now', memoryConsolidatorSave: 'Save consolidation settings',
         memoryConsolidatorSaved: 'Consolidation settings saved.', memoryConsolidatorStarted: 'Memory consolidation started for {project}.',
         memoryConsolidatorRunning: 'Consolidating memory…', memoryConsolidatorLast: 'Last run:',
@@ -186,10 +210,23 @@ window.__ModuleLoader__.load({
         archiveNothingCleaned: '没有可清理的存档。',
         archiveInvalid: '请选择列表中的存档占用上限。',
         saveSettings: '保存', settingsInvalid: '请填写服务商和模型，或把三个模型字段都留空。',
-        memoryConsolidatorTitle: '记忆整理',
-        memoryConsolidatorHint: '独立的记忆整理者会按归档会话定期合并、纠正和清理记忆、skill 与知识库；它不会修改项目文件。',
+        memoryConsolidatorTitle: 'Dream',
+        memoryConsolidatorHint: 'Dream 会按归档会话定期合并、纠正和清理记忆、skill 与知识库；它不会修改项目文件。',
         memoryConsolidatorInterval: '自动整理间隔', memoryConsolidatorManual: '仅手动',
         memoryConsolidatorEveryDays: '每 {days} 天', memoryConsolidatorProject: '项目',
+        memoryConsolidatorMode: '参与模式',
+        memoryConsolidatorModeBlacklist: '黑名单：除勾选排除的项目外都自动整理',
+        memoryConsolidatorModeWhitelist: '白名单：只有勾选的项目才自动整理',
+        memoryConsolidatorProjects: '项目自动整理间隔',
+        memoryConsolidatorProjectsHint: '每个项目单独设置间隔；选「仅手动」表示该项目不参与自动整理。',
+        memoryConsolidatorExclude: '排除', memoryConsolidatorInclude: '参与',
+        memoryConsolidatorManualProject: '手动整理项目',
+        memoryConsolidatorManualHint: '「立即整理」只对所选项目启动一次整理。',
+        memoryConsolidatorLog: '整理日志', memoryConsolidatorLogEmpty: '暂无整理记录。',
+        memoryConsolidatorLogStarted: '开始',
+        memoryConsolidatorLogCompleted: '完成：候选 {consolidated} · 更新 {updated} · 删除 {deleted} · 跳过 {skipped}',
+        memoryConsolidatorLogFailed: '失败：{error}',
+        memoryConsolidatorTriggerAuto: '自动', memoryConsolidatorTriggerManual: '手动',
         memoryConsolidatorRun: '立即整理', memoryConsolidatorSave: '保存整理设置',
         memoryConsolidatorSaved: '整理设置已保存。', memoryConsolidatorStarted: '已开始整理 {project} 的记忆。',
         memoryConsolidatorRunning: '正在整理记忆…', memoryConsolidatorLast: '上次整理：',
@@ -347,6 +384,17 @@ window.__ModuleLoader__.load({
       .sl-worker-settings__radios{display:flex;flex-wrap:wrap;gap:8px 16px}
       .sl-worker-settings__radio{display:flex;align-items:center;gap:6px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
       .sl-worker-settings__actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+      .sl-worker-settings__actions .sl-worker-settings__field{flex:0 1 280px}
+      .sl-consolidation-projects{display:flex;flex-direction:column;gap:6px}
+      .sl-consolidation-projects__head{margin:0;font-size:12px;line-height:18px;font-weight:500;color:var(--dsw-alias-label-tertiary)}
+      .sl-consolidation-project{display:grid;grid-template-columns:minmax(0,1fr) 140px auto;align-items:center;gap:8px}
+      .sl-consolidation-project__path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--dsw-font-mono,monospace);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+      .sl-consolidation-project .sl-select{box-sizing:border-box;width:100%;min-width:0}
+      .sl-consolidation-log{display:flex;flex-direction:column;gap:6px}
+      .sl-consolidation-log__list{box-sizing:border-box;max-height:160px;margin:0;padding:8px 10px;overflow-y:auto;list-style:none;border:0.5px solid var(--dsw-alias-border-l3);border-radius:10px;background:var(--dsw-alias-bg-layer-1);font-family:var(--dsw-font-mono,monospace);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+      .sl-consolidation-log__line{overflow-wrap:anywhere}
+      .sl-consolidation-log__line[data-event='failed']{color:var(--dsw-alias-state-error-primary)}
+      .sl-consolidation-log__line .sl-code{color:var(--dsw-alias-label-tertiary)}
       .sl-memory-view{display:flex;flex:1;flex-direction:column;gap:12px;min-height:0}
       .sl-memory-toolbar{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
       .sl-memory__search{position:relative;display:flex;flex:1 1 260px;align-items:center;min-width:0;max-width:520px;color:var(--dsw-alias-label-tertiary)}
@@ -563,12 +611,15 @@ window.__ModuleLoader__.load({
       const [consolidationLimits, setConsolidationLimits] = useState(undefined)
       const [consolidationProject, setConsolidationProject] = useState('')
       const [consolidationProjectState, setConsolidationProjectState] = useState(undefined)
-      const [consolidationInterval, setConsolidationInterval] = useState('')
+      const [consolidationMode, setConsolidationMode] = useState('blacklist')
+      const [consolidationConfig, setConsolidationConfig] = useState({})
+      const [consolidationLog, setConsolidationLog] = useState([])
       const [consolidationOptions, setConsolidationOptions] = useState(CONSOLIDATION_INTERVALS)
       const [consolidationPending, setConsolidationPending] = useState(false)
       const [consolidationError, setConsolidationError] = useState('')
       const [consolidationNotice, setConsolidationNotice] = useState('')
       const [consolidationTick, setConsolidationTick] = useState(0)
+      const consolidationDirty = useRef(false)
       const [memoryProject, setMemoryProject] = useState('')
       const [memoryPhase, setMemoryPhase] = useState('loading')
       const [memory, setMemory] = useState({
@@ -724,12 +775,15 @@ window.__ModuleLoader__.load({
             const value = await response.json()
             if (controller.signal.aborted) return
             const settings = value?.settings && typeof value.settings === 'object' ? value.settings : {}
-            const interval = settings.autoIntervalDays
-            setConsolidationInterval(interval === null || interval === undefined ? '' : String(interval))
+            if (!consolidationDirty.current) {
+              setConsolidationMode(settings.mode === 'whitelist' ? 'whitelist' : 'blacklist')
+              setConsolidationConfig(consolidationConfigFrom(value?.projects))
+            }
             setConsolidationOptions(Array.isArray(value?.limits?.autoIntervalDays) &&
               value.limits.autoIntervalDays.length > 0
               ? value.limits.autoIntervalDays : CONSOLIDATION_INTERVALS)
             setConsolidationLimits(value?.limits?.budgets)
+            setConsolidationLog(Array.isArray(value?.log) ? value.log : [])
             setConsolidationProjectState(value?.project && typeof value.project === 'object' ? value.project : undefined)
             setConsolidationPhase('ready')
           } catch {
@@ -855,6 +909,7 @@ window.__ModuleLoader__.load({
         setConsolidationError('')
         setConsolidationNotice('')
         setConsolidationPending(false)
+        consolidationDirty.current = false
         setMemoryPhase('loading')
         setMemoryError('')
         setMemoryNotice('')
@@ -1294,11 +1349,18 @@ window.__ModuleLoader__.load({
         setConsolidationError('')
         setConsolidationNotice('')
         try {
-          const autoIntervalDays = consolidationInterval === '' ? null : Number(consolidationInterval)
+          const projects = consolidationProjects.map(projectRoot => {
+            const row = consolidationConfig[projectRoot] ?? {}
+            return {
+              projectRoot,
+              autoIntervalDays: Number.isInteger(row.autoIntervalDays) ? row.autoIntervalDays : null,
+              listed: row.listed === true,
+            }
+          })
           const response = await fetch('/superagent-lite/memory-consolidator', {
             method: 'POST', credentials: 'same-origin',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ autoIntervalDays }),
+            body: JSON.stringify({ mode: consolidationMode, projects }),
           })
           let value
           try {
@@ -1307,9 +1369,11 @@ window.__ModuleLoader__.load({
             value = undefined
           }
           if (!response.ok) throw new Error(typeof value?.error === 'string' && value.error ? value.error : t('memoryConsolidatorFailed'))
-          const saved = value?.settings ?? { autoIntervalDays }
-          setConsolidationInterval(saved.autoIntervalDays === null || saved.autoIntervalDays === undefined
-            ? '' : String(saved.autoIntervalDays))
+          if (value?.settings?.mode === 'blacklist' || value?.settings?.mode === 'whitelist') {
+            setConsolidationMode(value.settings.mode)
+          }
+          if (Array.isArray(value?.projects)) setConsolidationConfig(consolidationConfigFrom(value.projects))
+          consolidationDirty.current = false
           setConsolidationNotice(t('memoryConsolidatorSaved'))
         } catch (actionError) {
           setConsolidationError(typeof actionError?.message === 'string' && actionError.message
@@ -1646,7 +1710,11 @@ window.__ModuleLoader__.load({
         className: 'sl-input', id, list, value, placeholder: t('modelInherit'), spellCheck: false,
         onChange: event => set(event.target.value),
       }))
-      const consolidationProjects = optionsFor('projectRoot')
+      const consolidationProjects = [...new Set([
+        ...optionsFor('projectRoot'),
+        ...Object.keys(consolidationConfig),
+      ])].sort((left, right) => left.localeCompare(right))
+      const consolidationRow = projectRoot => consolidationConfig[projectRoot] ?? {}
       const consolidationSummary = consolidationProjectState?.lastResult?.summary
       const consolidationHealth = consolidationSummary?.health
       const consolidationHealthText = consolidationHealth && t('memoryConsolidatorHealth', {
@@ -1657,6 +1725,13 @@ window.__ModuleLoader__.load({
         skillLimit: consolidationHealth.limits?.projectSkills ?? consolidationLimits?.projectSkills ?? 10,
         memoryFields: consolidationHealth.memoryFields ?? 0,
       })
+      const updateConsolidationRow = (projectRoot, change) => {
+        consolidationDirty.current = true
+        setConsolidationConfig(current => ({
+          ...current,
+          [projectRoot]: { ...(current[projectRoot] ?? {}), ...change },
+        }))
+      }
       const settingsViewPanel = () => h('div', { className: 'sl-body', role: 'tabpanel', 'aria-labelledby': settingsTabId },
         settingsPhase === 'loading' && h('p', { className: 'sl-hint', role: 'status' }, t('loading')),
         settingsPhase === 'error' && h('p', { className: 'sl-error', role: 'alert' }, t('workerSettingsLoadFailed')),
@@ -1714,14 +1789,51 @@ window.__ModuleLoader__.load({
           h('section', { className: 'sl-worker-settings__group' },
             h('h2', { className: 'sl-worker-settings__title' }, t('memoryConsolidatorTitle')),
             h('p', { className: 'sl-hint' }, t('memoryConsolidatorHint')),
-            h('div', { className: 'sl-worker-settings__grid' },
-              settingsField('memoryConsolidatorInterval', h('select', {
-                id: `${headingId}-consolidation-interval`, className: 'sl-select', value: consolidationInterval,
-                onChange: event => setConsolidationInterval(event.target.value),
-              }, ...consolidationOptions.map(days => h('option', {
-                key: String(days), value: days === null ? '' : String(days),
-              }, days === null ? t('memoryConsolidatorManual') : t('memoryConsolidatorEveryDays', { days }))))),
-              settingsField('memoryConsolidatorProject', h('select', {
+            settingsField('memoryConsolidatorMode', h('select', {
+              id: `${headingId}-consolidation-mode`, className: 'sl-select', value: consolidationMode,
+              onChange: event => {
+                consolidationDirty.current = true
+                setConsolidationMode(event.target.value)
+              },
+            }, h('option', { value: 'blacklist' }, t('memoryConsolidatorModeBlacklist')),
+              h('option', { value: 'whitelist' }, t('memoryConsolidatorModeWhitelist')))),
+            h('div', { className: 'sl-consolidation-projects' },
+              h('h3', { className: 'sl-consolidation-projects__head' }, t('memoryConsolidatorProjects')),
+              h('p', { className: 'sl-hint' }, t('memoryConsolidatorProjectsHint')),
+              consolidationProjects.length === 0 && h('p', { className: 'sl-hint' }, t('memoryConsolidatorNoProject')),
+              ...consolidationProjects.map((projectRoot, index) => {
+                const row = consolidationRow(projectRoot)
+                const interval = Number.isInteger(row.autoIntervalDays) ? String(row.autoIntervalDays) : ''
+                const include = consolidationMode === 'whitelist'
+                return h('div', { key: projectRoot, className: 'sl-consolidation-project' },
+                  h('span', { className: 'sl-consolidation-project__path', title: projectRoot }, projectRoot),
+                  h('select', {
+                    id: `${headingId}-consolidation-interval-${index}`,
+                    className: 'sl-select',
+                    'aria-label': `${t('memoryConsolidatorInterval')}: ${projectRoot}`,
+                    value: interval,
+                    onChange: event => updateConsolidationRow(projectRoot, {
+                      autoIntervalDays: event.target.value === '' ? null : Number(event.target.value),
+                    }),
+                  }, ...consolidationOptions.map(days => h('option', {
+                    key: String(days), value: days === null ? '' : String(days),
+                  }, days === null ? t('memoryConsolidatorManual') : t('memoryConsolidatorEveryDays', { days })))),
+                  h('label', { className: 'sl-worker-settings__radio' },
+                    h('input', {
+                      type: 'checkbox', className: 'sl-check', checked: row.listed === true,
+                      'aria-label': `${t(include ? 'memoryConsolidatorInclude' : 'memoryConsolidatorExclude')}: ${projectRoot}`,
+                      onChange: event => updateConsolidationRow(projectRoot, { listed: event.target.checked }),
+                    }),
+                    t(include ? 'memoryConsolidatorInclude' : 'memoryConsolidatorExclude')))
+              })),
+            h('div', { className: 'sl-worker-settings__actions' },
+              h('button', {
+                type: 'button', className: 'sl-btn sl-btn--primary',
+                disabled: consolidationPending || settingsPending || archivePending,
+                onClick: () => void saveConsolidation(),
+              }, t('memoryConsolidatorSave'))),
+            h('div', { className: 'sl-worker-settings__actions' },
+              settingsField('memoryConsolidatorManualProject', h('select', {
                 id: `${headingId}-consolidation-project`, className: 'sl-select', value: consolidationProject,
                 onChange: event => {
                   setConsolidationProject(event.target.value)
@@ -1730,18 +1842,13 @@ window.__ModuleLoader__.load({
                   setConsolidationNotice('')
                 },
               }, ...consolidationProjects.map(projectRoot =>
-                h('option', { key: projectRoot, value: projectRoot }, projectRoot))))),
-            h('div', { className: 'sl-worker-settings__actions' },
-              h('button', {
-                type: 'button', className: 'sl-btn sl-btn--primary',
-                disabled: consolidationPending || settingsPending || archivePending,
-                onClick: () => void saveConsolidation(),
-              }, t('memoryConsolidatorSave')),
+                h('option', { key: projectRoot, value: projectRoot }, projectRoot)))),
               h('button', {
                 type: 'button', className: 'sl-btn sl-btn--outline',
                 disabled: consolidationPending || !consolidationProject || consolidationProjectState?.running === true,
                 onClick: () => void runConsolidation(),
               }, t('memoryConsolidatorRun'))),
+            h('p', { className: 'sl-hint' }, t('memoryConsolidatorManualHint')),
             consolidationPhase === 'error' && h('p', { className: 'sl-error', role: 'alert' }, t('memoryConsolidatorLoadFailed')),
             consolidationProjectState?.running === true && h('p', { className: 'sl-hint', role: 'status' }, t('memoryConsolidatorRunning')),
             consolidationProjectState?.lastError && h('p', { className: 'sl-error', role: 'alert' }, consolidationProjectState.lastError),
@@ -1758,6 +1865,34 @@ window.__ModuleLoader__.load({
             consolidationSummary?.workflowCandidates && h('p', { className: 'sl-hint' },
               t('memoryConsolidatorWorkflow', { text: consolidationSummary.workflowCandidates })),
             consolidationHealthText && h('p', { className: 'sl-hint' }, consolidationHealthText),
+            h('div', { className: 'sl-consolidation-log' },
+              h('h3', { className: 'sl-consolidation-projects__head' }, t('memoryConsolidatorLog')),
+              consolidationLog.length === 0
+                ? h('p', { className: 'sl-hint' }, t('memoryConsolidatorLogEmpty'))
+                : h('ul', {
+                    className: 'sl-consolidation-log__list', role: 'log', 'aria-label': t('memoryConsolidatorLog'),
+                  },
+                    ...consolidationLog.slice(0, 20).map((entry, index) => h('li', {
+                      key: `${entry.at ?? ''}-${index}`,
+                      className: 'sl-consolidation-log__line',
+                      'data-event': entry.event,
+                    },
+                      displayTime(entry.at),
+                      ' · ',
+                      h('span', { className: 'sl-code' }, entry.projectRoot),
+                      ' · ',
+                      t(entry.trigger === 'auto' ? 'memoryConsolidatorTriggerAuto' : 'memoryConsolidatorTriggerManual'),
+                      ' · ',
+                      entry.event === 'completed'
+                        ? t('memoryConsolidatorLogCompleted', {
+                            consolidated: entry.summary?.consolidated ?? 0,
+                            updated: entry.summary?.updated ?? 0,
+                            deleted: entry.summary?.deleted ?? 0,
+                            skipped: entry.summary?.skipped ?? 0,
+                          })
+                        : entry.event === 'failed'
+                          ? t('memoryConsolidatorLogFailed', { error: entry.error ?? '' })
+                          : t('memoryConsolidatorLogStarted'))))),
             consolidationError && h('p', { className: 'sl-error', role: 'alert' }, consolidationError),
             consolidationNotice && h('p', { className: 'sl-notice', role: 'status' }, consolidationNotice)),
           settingsError && h('p', { className: 'sl-error', role: 'alert' }, settingsError),

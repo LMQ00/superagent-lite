@@ -140,7 +140,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | Router `preset.id` | 是，`superagent-lite` | Router 预设 ID |
 | Worker `preset.id` | 是，`superagent-lite-worker` | Worker 预设 ID |
 | `engines.dsh` | 是，`>=0.2.2-rc.1 <=0.2.3-alpha.1` | Bundle 面向的 Host 版本区间 |
-| 面板「设置」 | 否 | worker 模型（留空跟随 DSH 默认模型）、并发 worker 上限（1–16，默认 3）与存档占用上限（10M、100M、500M、1G、5G、10G 或无限制，默认 1G），保存在 `~/.dsh/superagent-lite/worker-settings.json`；存档超限时按最旧优先清理，面板「一键清理」立即清理已完成任务和无任务记录的存档；记忆整理间隔（仅手动或 1/3/7/14/30 天）和每个项目上次尝试时间保存在 `~/.dsh/superagent-lite/memory-consolidation.json`，默认仅手动，手动启动需要 live Router；DSH Host 的 `maxActiveSubagents`（默认 8）是另一层共享上限，插件不改写，Host 报限额时任务保持排队 |
+| 面板「设置」 | 否 | worker 模型（留空跟随 DSH 默认模型）、并发 worker 上限（1–16，默认 3）与存档占用上限（10M、100M、500M、1G、5G、10G 或无限制，默认 1G），保存在 `~/.dsh/superagent-lite/worker-settings.json`；存档超限时按最旧优先清理，面板「一键清理」立即清理已完成任务和无任务记录的存档；记忆整理的黑名单/白名单模式、每个项目的自动整理间隔（仅手动或 1/3/7/14/30 天）与名单归属、各项目上次尝试时间和最近整理日志保存在 `~/.dsh/superagent-lite/memory-consolidation.json`，默认仅手动，手动启动需要 live Router；DSH Host 的 `maxActiveSubagents`（默认 8）是另一层共享上限，插件不改写，Host 报限额时任务保持排队 |
 | Router skill 根 | 是 | Router 预设只扫描全局 skill 根（`~/.dsh/skills` 与 `~/.agents/skills`），不扫描项目 skill；Worker 预设保留项目 + 全局 skill 根（`cordis.patch.yml`） |
 
 外部设置单独完成：
@@ -165,8 +165,8 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | 任务状态 | 打开「项目任务」；6 个状态分组见 [005 界面](005-panel.md)，顺序由 [003 生命周期](003-lifecycle.md) 定义。也可以直接问 Router，它用 `worker_status` 查询本会话的排队、运行、已交付、已取消和失败任务（包括派到其他项目的任务），按项目分组；用 `branch_status` 查询项目里现有的 worker 分支和 worktree（分支名、对应任务 ID、tip、worktree 路径、是否已合入 base、worktree 是否干净） |
 | 行内动作 | 未合并提供合并和提交 PR；未审查提供审查；有 worker 分支的行提供删除分支（运行中禁用）；运行中、排队中或报告后 worker 仍在收尾时提供停止；每行提供删除任务（运行中、排队中或报告后仍在收尾时会先停止再删除，合并或发布中禁用）。任务行可勾选后批量删除；任务标签页的「一键删除」一次删除当前所选项目（未选择项目时为全部项目）里的全部任务记录（不受状态筛选影响），合并或发布中的任务由 Host 拒绝并保留。 「分支 / worktree」标签页只列本插件创建的 Worktree 和 `sl-*` 分支，按项目下拉框一次只显示一个项目，分别提供删除 Worktree 与删除分支（运行中禁用），以及一键删除当前项目的全部对象（运行中任务的行由 Host 拒绝并保留）；删除成功后就地更新该标签页。失败动作显示后端错误，Task 保留已存储的生命周期状态 |
 | 停止变化 | 任务被停止时，插件向 Router 注入后台 `worker-status` 通知；通知不打开新回合、不算新用户输入。停止把 Task 写成 `cancelled` 终态并保留记录，面板显示「已取消」标签；worker 被中断，并发名额立即释放，排队任务可以启动 |
-| 记录位置 | `~/.dsh/superagent-lite/tasks/` 保存 Task 记录；旧版本 `tasks/cancelled/` 的排队取消墓碑仍可被 `worker_status` 查询；worker 设置（含存档占用上限）在 `~/.dsh/superagent-lite/worker-settings.json`；记忆整理设置和项目状态在 `~/.dsh/superagent-lite/memory-consolidation.json`；记忆在 `~/.dsh/superagent-lite/memory/`；原始归档和 memory 读取的会话记录在 `~/.dsh/superagent-lite/task/archive/`；全局 skill 在 `~/.agents/skills/<skill名>/`；项目 skill 在 `<项目根>/.dsh/skills/<skill名>/`；Worktree 在 `<项目根>/.agents/worktrees/`，由面板「分支 / worktree」标签页单独管理 |
-| 记忆 | Worker 和 Reviewer 自动注入项目 + 全局记忆；Router 只注入全局记忆；应用级 `knowledge_query`（按当前项目合并全局 + 项目知识库，中英文分词，多词按命中关键词数排序）/ `knowledge_get` 对所有角色开放，包括不使用本插件的预设；只有 memory 角色能写知识，写入必须指定 `scope=global|project`；skill 只放固定流程，知识、事实、经验、结论写知识库（广泛适用写全局，项目专属写项目），项目 skill 同时最多 10 个，达到上限后 memory 拒绝新建并整次不写字段和 skill；skill 正文不注入，memory 角色通过会话里的 catalog 按名调用 `skill` 工具读取，提示词给项目 skill 已用数量与 10 个上限，并逐条列出 skill 名称和作者（`author: memory` 或 `none`），不写路径、description 或根目录；面板的「记忆系统」标签页显示记忆、全局/项目 skill 和全局/项目知识库，并允许安装 owner 逐条删除记忆字段、memory 管理的 skill 或知识条目。项目 skill 目录会加入 `.git/info/exclude`，不弄脏项目 checkout |
+| 记录位置 | `~/.dsh/superagent-lite/tasks/` 保存 Task 记录；旧版本 `tasks/cancelled/` 的排队取消墓碑仍可被 `worker_status` 查询；worker 设置（含存档占用上限）在 `~/.dsh/superagent-lite/worker-settings.json`；记忆整理模式、每项目设置、项目状态和整理日志在 `~/.dsh/superagent-lite/memory-consolidation.json`；记忆在 `~/.dsh/superagent-lite/memory/`；原始归档和 memory 读取的会话记录在 `~/.dsh/superagent-lite/task/archive/`；全局 skill 在 `~/.agents/skills/<skill名>/`；项目 skill 在 `<项目根>/.dsh/skills/<skill名>/`；Worktree 在 `<项目根>/.agents/worktrees/`，由面板「分支 / worktree」标签页单独管理 |
+| 记忆 | Worker 和 Reviewer 自动注入项目 + 全局记忆；Router 只注入全局记忆；应用级 `knowledge_query`（按当前项目合并全局 + 项目知识库，中英文分词，多词按命中关键词数排序）/ `knowledge_get` 对所有角色开放，包括不使用本插件的预设；只有 memory 角色和 Dream 能写知识，写入必须指定 `scope=global|project`；skill 只放固定流程，知识、事实、经验、结论写知识库（广泛适用写全局，项目专属写项目），项目 skill 同时最多 10 个，达到上限后 memory 拒绝新建并整次不写字段和 skill；skill 正文不注入，memory 角色通过会话里的 catalog 按名调用 `skill` 工具读取，提示词给项目 skill 已用数量与 10 个上限，并逐条列出 skill 名称和作者（`author: memory` 或 `none`），不写路径、description 或根目录；面板的「记忆系统」标签页显示记忆、全局/项目 skill 和全局/项目知识库，并允许安装 owner 逐条删除记忆字段、memory 管理的 skill 或知识条目。项目 skill 目录会加入 `.git/info/exclude`，不弄脏项目 checkout |
 | 日志 | 不写独立日志文件；插件警告进 DSH Host 日志，Task 错误还写入 `failure` 字段。桌面版和只读布局不保证落盘日志，Host 补丁的只读状态改由项目任务面板显示 |
 
 面板 HTTP 端点的状态码：
@@ -202,7 +202,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 5. 重载或重启 DSH Web；如果升级同时重装了 DSH，启动日志出现 `superagent-lite host patch: applied ...; restart DSH to load it` 时再重启一次，让 Host 导入补好的 subagent bundle。这条日志只属于 npm 安装；桌面版和只读安装不会写补丁，而是在「项目任务」面板显示只读提示。
 6. 打开「项目任务」，确认已有 Task 和分支仍在列表里。
 
-升级不改写 Task 或记忆文件，它们留在 `~/.dsh/superagent-lite/`；全局和项目 skill 也保留在各自的 skill 目录，旧的固定名字在下次 memory 写入时补上 `author: memory`。重启时仍在运行的 Worker 可能显示「未确认」；Worker Session 可用时可以用 `continue_worker` 继续，否则需要重新派发。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动时扫描一次，之后派发、Worker 结束、停止任务或保存设置触发的启动队列也会扫描：读 Review 记录、worker 分支和 Worktree HEAD，Review 通过且 HEAD 与 `review.head` 一致时落为 `awaiting-merge`，否则落为 `failed`，回收在 Task 锁内复核，不碰真正在跑的会话（`src/board.js:138-156`、`src/launch-queue.js:58-117`、`src/launch-queue.js:229-251`、`index.js:469-470`）。
+升级不改写 Task 或记忆文件，它们留在 `~/.dsh/superagent-lite/`；全局和项目 skill 也保留在各自的 skill 目录，旧的固定名字在下次 memory 写入时补上 `author: memory`。重启时仍在运行的 Worker 可能显示「未确认」；Worker Session 可用时可以用 `continue_worker` 继续，否则需要重新派发。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动时扫描一次，之后派发、Worker 结束、停止任务或保存设置触发的启动队列也会扫描：读 Review 记录、worker 分支和 Worktree HEAD，Review 通过且 HEAD 与 `review.head` 一致时落为 `awaiting-merge`，否则落为 `failed`，回收在 Task 锁内复核，不碰真正在跑的会话（`src/board.js:138-156`、`src/launch-queue.js:58-117`、`src/launch-queue.js:229-251`、`index.js:460-461`）。
 
 回滚：停用 bundle，检出上一个 commit，必要时恢复备份，再重载 DSH Web。
 
