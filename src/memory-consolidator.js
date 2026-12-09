@@ -9,6 +9,7 @@ import {
 import { invalidateProjectSkill, memoryOutputSchema, memoryUpdate, refreshGlobalMemory } from './memory.js'
 import { clearHelperExpectation, expectHelper } from './helper-guard.js'
 import { startActivation } from './subagent-start.js'
+import { WORKER_PRESET } from './skill-catalog.js'
 import { ROUTER_PRESET } from './turn-guard.js'
 
 export const MEMORY_CONSOLIDATION_INTERVALS = Object.freeze([null, 1, 3, 7, 14, 30])
@@ -184,6 +185,7 @@ export function isMemoryConsolidationDue(record, intervalDays, now = Date.now())
 }
 
 function isRouter(ctx, agent) {
+  if (agent?.session?.header?.origin === 'subagent') return false
   try {
     return ctx.agentPresets?.composedPreset?.(agent.ctx) === ROUTER_PRESET
   } catch {
@@ -598,7 +600,7 @@ export async function runMemoryConsolidation(ctx, {
   let activation
   try {
     activation = await startActivation(ctx.subagents, {
-      provider: 'spawn', parent, cwd: root,
+      provider: 'spawn', parent, cwd: root, agentPreset: WORKER_PRESET,
       label: memoryConsolidatorRole.label, delivery: 'caller', signal, maxDepth: 2,
       promptSource: { kind: 'agent-message', form: 'relay', senderSessionId: parent.id },
       prompt: [{ type: 'text', text: prompt }],

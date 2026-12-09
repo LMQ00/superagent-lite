@@ -113,7 +113,7 @@ memory 角色是独立 helper 子代理，标签 `Distill memory`，delivery 为
 | 状态 | `~/.dsh/superagent-lite/memory-consolidation.json` 保存全局设置和按项目根哈希分开的项目记录（上次尝试/成功时间、触发方式、上次摘要、上次错误）；插件内存里另有每个项目正在运行的去重标记 |
 | 失败 | 没有 live Router 时手动启动返回 409；自动检查跳过该项目并等下一个小时；模型未完成或输出非法时记录错误，不写记忆字段，但已执行的 skill/知识删除可能保留 |
 
-整理任务在插件内串行执行：多个项目同时到期或用户连续手动启动时按启动顺序排队，一次只创建一个 consolidator helper，避免同一 Router 的 helper 认领队列互相清除。
+整理任务在插件内串行执行：多个项目同时到期或用户连续手动启动时按启动顺序排队，一次只创建一个 consolidator helper，避免同一 Router 的 helper 认领队列互相清除。整理者显式使用 `superagent-lite-worker` 预设启动，以继承 `read` / `glob` / `grep` / `skill` 和只读 shell；它不继承 Router 的 persona 或路由工具，写改工具仍由只读 guard 拒绝。
 
 ### 原始归档
 

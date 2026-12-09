@@ -291,6 +291,7 @@ test('runMemoryConsolidation merges fields, writes skills, deletes stale content
   assert.equal(activations.length, 1)
   const spec = activations[0]
   assert.equal(spec.provider, 'spawn')
+  assert.equal(spec.agentPreset, 'superagent-lite-worker')
   assert.equal(spec.parent, parent)
   assert.equal(spec.cwd, PROJECT)
   assert.equal(spec.delivery, 'caller')
@@ -369,6 +370,9 @@ test('a consolidator start resolves a live Router, records each run and leaves m
   assert.equal((await consolidator.status(PROJECT)).running, false)
   assert.equal(findMemoryConsolidationRouter(ctx, PROJECT, tasks), parent)
   assert.equal(findMemoryConsolidationRouter(ctx, join(home, 'other'), tasks), undefined)
+  const helper = { id: 'consolidator', session: { header: { origin: 'subagent' } }, ctx: {} }
+  const helperCtx = { ...ctx, agents: { get: () => undefined, list: () => [helper] } }
+  assert.equal(findMemoryConsolidationRouter(helperCtx, PROJECT, []), undefined)
 
   await saveMemoryConsolidationSettings({ autoIntervalDays: null })
   assert.deepEqual(await consolidator.tick({ at: NOW + 10 * 86_400_000, tasks }), [])
