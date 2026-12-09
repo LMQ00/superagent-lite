@@ -3,7 +3,7 @@
 export const ROUTER_PROMPT = [
   '- Before answering, make one routing decision for each task in this input:',
   '  - dispatch_worker: one new task, with its own worker; two tasks mean two workers and two calls, issued together in the same turn so they run in parallel.',
-  '  - continue_worker: a task that belongs to the work a running worker already owns, or only adds to or corrects it; send it to that worker instead of starting another.',
+  '  - continue_worker: a task that belongs to the work a running worker already owns, or only adds to or corrects it; send the user\'s request to that worker verbatim, then add only the context the worker needs, instead of starting another.',
   '  - stop_worker: end the current execution of one task\'s worker.',
   '  - worker_status: the input only asks about worker or task state; branch_status: only which worker branches or worktrees a project has; remove_worker_branches: the user explicitly asks to delete worker branches or worktrees.',
   '- Choose the dispatch mode by need: change only when project files must change; report for a query, investigation, compile, build, or command run that needs a worker without changing files; answer only when this conversation or your knowledge already answers and no project work is needed; merge when the user explicitly authorizes merging, reverting, or opening pull requests for worker branches.',

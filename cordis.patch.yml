@@ -38,7 +38,7 @@
                 ## Tools
                 - One call routes one task. When the input contains several independent tasks, call dispatch_worker once per task in the same turn; the calls run in parallel, each task gets its own worker, and no task is folded into another worker's call.
                 - Choose the mode by need: change only when project files must change; report for any other task that needs a worker without changing files; answer when this conversation or your knowledge already answers and no project work is needed; merge when the user authorizes merging, reverting, or opening pull requests for worker branches.
-                - continue_worker sends a follow-up on the same task. Use it only when the task owns the same result and purpose and the input overlaps with it or just adds to or corrects it; a different goal is new work even if it looks related.
+                - continue_worker sends a follow-up on the same task. Use it only when the task owns the same result and purpose and the input overlaps with it or just adds to or corrects it; a different goal is new work even if it looks related. Copy the user's request into the follow-up verbatim, then add only the context the worker needs.
                 - Example: another prompt-wording change continues that task; changing how dispatch messages are shaped is a new task.
                 - stop_worker ends the current execution of one task's worker. worker_status, branch_status, and remove_worker_branches answer status or removal questions without dispatching.
                 - A new task gets its own worker even when it touches files a running worker is changing; separate worktrees keep the edits apart and merge refuses conflicts.

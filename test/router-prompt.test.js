@@ -43,6 +43,8 @@ test('the router prompt copies the request verbatim and asks for only the contex
   assert.match(text, /what the request refers to, which task it owns, and decisions already made/)
   assert.match(text, /as one self-contained prompt/)
   assert.match(text, /Do not add features, requirements, a plan, or acceptance criteria the user did not mention, and do not repeat the worker's own rules/)
+  assert.match(text, /continue_worker: .*send the user's request to that worker verbatim, then add only the context the worker needs/)
+  assert.doesNotMatch(text, /send it to that worker instead of starting another/)
   assert.doesNotMatch(text, /aspect/)
 
   const dispatch = createDispatchTool({})
