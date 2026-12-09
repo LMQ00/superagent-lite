@@ -128,6 +128,7 @@ test('the router persona names all four modes, splits tasks, and defaults merges
   assert.doesNotMatch(persona, /mode=remove/)
   assert.match(persona, /continue_worker sends a follow-up on the same task/)
   assert.match(persona, /Use it only when the task owns the same result and purpose/)
+  assert.match(persona, /a different goal is new work even if it looks related\. Copy the user's request into the follow-up verbatim, then add only the context the worker needs/)
   assert.match(dispatch.parameters.properties.branches.description, /omit it when the user did not name branches so every unmerged worker branch in the project is used/)
   assert.match(dispatch.parameters.properties.operation.description, /revert undoes the merge of each branch in branches/)
 })
