@@ -17,7 +17,7 @@
 | 报告与路由消息 | `report_task` 交回结论与证据、`message_router` 发一次最终结论；工具描述写明「Router 负责转达给用户、内部证据保持完整、只有一句面向用户的话也不能删工程证据」、`images` 参数和长度限制 | `src/report-tool.js:11-21`、`src/message-router.js:7-17` |
 | 记忆提示词与工具 | memory 角色提示词按「定位 → Always（数据边界、宁缺毋滥、不存凭据、skill/知识分工）→ Output → Fields and limits → Skills → Knowledge → Inputs」分组，`Saving nothing is normal` 只在知识段出现一次，`11th` 由上限常量推导；全局/项目知识库查询/读取/写入工具，以及 Router/Worker/Reviewer 的记忆注入 | `src/memory.js:11-595`、`src/memory.js:220-268` |
 | 派发提醒 | 重开回合时插入的英文短提醒（约 300 字符）：本轮还没有路由决定，列出可用工具，要求每个任务先决定；不重复模式语义 | `src/turn-guard.js:9` |
-| 面板文字 | 任务状态、动作（停止、删除、合并、提交 PR、审查、删除分支、任务与分支的一键删除）、分支 / worktree 删除和弹窗的中英文字典 | `client.js:8-216` |
+| 面板文字 | 任务状态、动作（停止、删除、合并、提交 PR、审查、删除分支、任务与分支的一键删除）、分支 / worktree 删除和弹窗的中英文字典 | `client.js:8-226` |
 
 提示词文字都在仓库文件里，没有提示词编辑器；改文字等于改文件并重载 bundle。面板「设置」标签页保存 worker 模型和并发上限，不编辑提示词；记忆由 memory 角色维护，「记忆系统」标签页展示并可删除单条记忆、memory 管理的 skill 和知识，没有新增或编辑入口。
 
