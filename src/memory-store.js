@@ -897,6 +897,7 @@ export function createMemoryStore(directory = join(homedir(), '.dsh', 'superagen
     readSkill,
     readSkills,
     readSkillAuthors,
+    skillPath,
     projectSkillCount,
     memoryAuthoredSkillNames,
     writeSkill,

@@ -409,7 +409,7 @@ function knowledgeEntriesSummary(results) {
 // other preset falls back to the directory it currently works in.
 async function knowledgeProjectRoot(ctx, agent) {
   if (typeof agent?.id !== 'string' || !agent.id) return routerDirectory(ctx, agent)
-  // A memory consolidator runs as a helper of the Router, not of a worker Task,
+  // Dream runs as a helper of the Router, not of a worker Task,
   // so its helper descriptor is the only project binding it has.
   const helperRoot = helperProjectRoot(agent.id)
   if (helperRoot) return helperRoot
@@ -542,7 +542,7 @@ export function createKnowledgeGetTool(ctx) {
 export function createKnowledgeWriteTool(ctx) {
   return {
     name: 'knowledge_write',
-    description: 'Add, correct, or delete one entry in the global or the current project\'s knowledge base. Only the memory role may write.\n\nUse scope "global" only for knowledge reusable in every project, and scope "project" for knowledge that applies to this project only. Query first; never duplicate an entry and correct a wrong entry by id. Saving nothing is normal.',
+    description: 'Add, correct, or delete one entry in the global or the current project\'s knowledge base. Only the memory role and Dream may write.\n\nUse scope "global" only for knowledge reusable in every project, and scope "project" for knowledge that applies to this project only. Query first; never duplicate an entry and correct a wrong entry by id. Saving nothing is normal.',
     parameters: {
       type: 'object',
       additionalProperties: false,

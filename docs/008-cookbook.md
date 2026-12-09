@@ -77,9 +77,9 @@ const readTask = agent.ctx.tools.register(createReadTaskTool(agent, task.id), {
 })
 ```
 
-把 `readTask` 加进 `workers.set` 的 dispose 列表，与现有工具一起释放（`index.js:357-363`）。
+把 `readTask` 加进 `workers.set` 的 dispose 列表，与现有工具一起释放（`index.js:349-355`）。
 
-- **`when` 只校验调用者。** 用 `candidate === agent`，不检查 Worktree，也不判断冻结；参考现有的 `review_worker_commit` / `message_router`，工具可以提前可见，由 execute 校验 Worktree 和状态。冻结由工具守卫统一拒绝（`index.js:292-312`），因为 Host 在每个 step 先解析工具集再跑 `agent/pre-step`：追加 follow-up 并被解冻的 Worker 必须在同一步就能看到自己需要的工具（例如 report 任务的 `report_task`）。
+- **`when` 只校验调用者。** 用 `candidate === agent`，不检查 Worktree，也不判断冻结；参考现有的 `review_worker_commit` / `message_router`，工具可以提前可见，由 execute 校验 Worktree 和状态。冻结由工具守卫统一拒绝（`index.js:284-304`），因为 Host 在每个 step 先解析工具集再跑 `agent/pre-step`：追加 follow-up 并被解冻的 Worker 必须在同一步就能看到自己需要的工具（例如 report 任务的 `report_task`）。
 - **注册位置在 `activate` 内。** `agent/created`、重载后的存活 agent 扫描和 `session/event` 兜底都走同一条路径，该路径已经完成 Task 归属核对；不要把工具注册到 `router.js`。
 - **不要另建全局工具。** 工具只能看到闭包绑定的那个 Task，避免 `read_task` 变成跨 Task 读取入口。
 

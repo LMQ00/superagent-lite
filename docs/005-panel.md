@@ -1,6 +1,6 @@
 # 005 界面
 
-在 DeepSeek Harness Web 的侧栏打开「项目任务」，面板有「项目任务」「设置」「记忆系统」「分支 / worktree」四个标签页。任务标签页监督 Router、Worker 和分支；设置标签页保存 worker 模型、并发与存档上限，以及记忆整理的自动间隔和手动触发；记忆系统标签页用搜索框和内容类型计数本地过滤当前项目的记忆、全局/项目 skill 和全局/项目知识库，卡片可折叠、长内容可展开，并可删除单条记忆字段、memory 管理的 skill 或知识条目；分支 / worktree 标签页只列本插件创建的 Worktree 和 `sl-*` 工作分支，可按项目筛选，可单独删除 Worktree、删除分支，或一次删除 Worktree 和分支。任务标签页和分支 / worktree 标签页都有「一键删除」：任务标签页删除当前所选项目（未选择项目时为全部项目）的全部任务记录（不受状态筛选影响），分支 / worktree 标签页删除当前所选项目的全部 Worktree 和分支；被 Host 拒绝的行保留并显示错误，两个动作都保留确认弹窗。任务标签页还可以停止运行中或排队中的 Task，也可以勾选多条记录后一次删除。四个标签页各自加载，任务列表在自己的滚动区内滚动，不把整页撑长。它建立在 [001 领域模型](001-domain.md) 到 [004 配置与提示词](004-config-prompts.md) 之上。
+在 DeepSeek Harness Web 的侧栏打开「项目任务」，面板有「项目任务」「设置」「记忆系统」「分支 / worktree」四个标签页。任务标签页监督 Router、Worker 和分支；设置标签页保存 worker 模型、并发与存档上限，以及 Dream 的自动间隔和手动触发；记忆系统标签页用搜索框和内容类型计数本地过滤当前项目的记忆、全局/项目 skill 和全局/项目知识库，卡片可折叠、长内容可展开，并可删除单条记忆字段、memory 管理的 skill 或知识条目；分支 / worktree 标签页只列本插件创建的 Worktree 和 `sl-*` 工作分支，可按项目筛选，可单独删除 Worktree、删除分支，或一次删除 Worktree 和分支。任务标签页和分支 / worktree 标签页都有「一键删除」：任务标签页删除当前所选项目（未选择项目时为全部项目）的全部任务记录（不受状态筛选影响），分支 / worktree 标签页删除当前所选项目的全部 Worktree 和分支；被 Host 拒绝的行保留并显示错误，两个动作都保留确认弹窗。任务标签页还可以停止运行中或排队中的 Task，也可以勾选多条记录后一次删除。四个标签页各自加载，任务列表在自己的滚动区内滚动，不把整页撑长。它建立在 [001 领域模型](001-domain.md) 到 [004 配置与提示词](004-config-prompts.md) 之上。
 
 ## 三个问题
 
@@ -36,7 +36,7 @@
 | 头部 | 当前标签页的标题、一行说明、刷新按钮 |
 | 任务筛选 | 仅「项目任务」标签页：「全部」加六个状态筛选项和计数，再加「排队中」筛选项和计数；项目下拉框缩小同一批任务。选中「排队中」时列表只保留排队中的 Task，并按「排队中」一个分组显示 |
 | 任务列表 | 仅「项目任务」标签页：每个非空状态一个标题和计数，顺序同上；组内是 Task 行，行首复选框用于批量删除，有 worker 分支的行有「删除分支」，运行中、排队中或报告后仍在收尾的行有「停止」；列表上方显示所选范围内的任务总数和「一键删除」，选中「排队中」筛选时这些标签和按钮保持不变。列表在自己的滚动区内滚动 |
-| 设置 | 仅「设置」标签页：DSH 当前默认模型、worker 模型的服务商/模型/推理强度、并发 worker 上限、存档占用上限档位、当前存档占用、一键清理和保存按钮；记忆整理的自动间隔、项目选择、立即整理、保存整理设置、上次整理摘要和健康度 |
+| 设置 | 仅「设置」标签页：DSH 当前默认模型、worker 模型的服务商/模型/推理强度、并发 worker 上限、存档占用上限档位、当前存档占用、一键清理和保存按钮；Dream 的自动间隔、项目选择、立即整理、保存整理设置、上次整理摘要和健康度 |
 | 记忆系统 | 仅「记忆系统」标签页：搜索框（带清空按钮）、项目下拉框、全部展开/收起按钮；搜索框下方是记忆字段、Skill 和知识条目三块计数，点任一计数只显示该类型内容，再点一次恢复全部；内容按全局/项目 × 记忆/Skill/知识拆成六张卡片，说明文字和计数在卡片头，卡片头右侧箭头折叠整张卡片，长字段、skill 正文和知识条目默认截断、按需展开；有内容的字段、skill 和条目带行内「删除」，空卡片显示空状态 |
 | 分支 / worktree | 仅「分支 / worktree」标签页：只读说明，项目下拉框，当前项目的本插件对象列表，以及带当前项目对象数和「一键删除」的动作行；每行显示分支名、Worktree 路径、所属项目和对应任务标题/ID/状态（没有任务记录时注明） |
 | 提示 | 任务标签页显示加载失败、空列表、无结果、动作错误或完成提示；DSH 从只读 `app.asar` 运行时，在任务列表上方显示「桌面版内置运行时只读，任务卡补丁不可用」、说明和诊断用的运行时目录；有勾选时显示「已选择 N」「删除所选」和「清除选择」；一键删除的动作行显示所选范围内的任务或对象总数和动作结果。设置标签页显示加载失败、校验错误、保存成功提示和一键清理结果（清理条目数与释放体积）。记忆系统标签页显示加载失败、未保存字段、没有可确定项目的提示、空 skill/知识库卡片、搜索或类型筛选无匹配和删除结果；项目卡片只在选定项目时显示。分支 / worktree 标签页显示加载失败、空列表、当前项目对象总数、动作错误和删除结果 |
@@ -49,7 +49,7 @@
 | 部分 | 行为 |
 | --- | --- |
 | 选择 | Task 标题前的复选框；正在合并或发布的 Task 不可勾选（`client.js:1454-1461`） |
-| 状态 | 六个状态之一，带状态点或 spinner；「未确认」是运行中 Task 的警告标签，「排队中」表示正在等待并发名额，「已取消」表示用户停止，三者都不是第七个状态。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有 Worker Session 时，插件启动扫描和派发、Task 结束、停止任务、Worker 释放名额或保存设置触发的队列检查会读 Review、分支和 Worktree HEAD 后把它回收为「未合并」或失败；之后的读取显示回收后的状态而不是一直「未确认」（`client.js:902-907`、`client.js:1468-1472`、`src/launch-queue.js:58-117`、`index.js:469-470`） |
+| 状态 | 六个状态之一，带状态点或 spinner；「未确认」是运行中 Task 的警告标签，「排队中」表示正在等待并发名额，「已取消」表示用户停止，三者都不是第七个状态。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有 Worker Session 时，插件启动扫描和派发、Task 结束、停止任务、Worker 释放名额或保存设置触发的队列检查会读 Review、分支和 Worktree HEAD 后把它回收为「未合并」或失败；之后的读取显示回收后的状态而不是一直「未确认」（`client.js:902-907`、`client.js:1468-1472`、`src/launch-queue.js:58-117`、`index.js:460-461`） |
 | 标题 | 标题；没有标题时显示 Task ID |
 | 项目 | 项目根，即任务行显示和项目筛选所用的绝对路径 |
 | 更新时间 | 存储的 `updatedAt`，缺失时用 `createdAt`，按本地时间；只读刷新不会改写它，列表排序因此保持稳定 |
@@ -136,7 +136,7 @@
 
 ## 设置
 
-面板的「设置」标签页保存 worker 默认值、存档上限和记忆整理触发设置。
+面板的「设置」标签页保存 worker 默认值、存档上限和 Dream 触发设置。
 
 「设置」标签页读取并保存 `~/.dsh/superagent-lite/worker-settings.json` 和记忆整理设置 `~/.dsh/superagent-lite/memory-consolidation.json`，只允许安装 owner 操作。加载时显示 DSH 当前默认模型、当前存档体积和条目数；模型目录不可用时仍允许填写已知的服务商和模型。
 
@@ -147,14 +147,14 @@
 | 存档占用上限 | 固定档位单选 10M、100M、500M、1G、5G、10G 或无限制，默认 1G；其他值返回 400。保存时和每次 Worker 回合写入归档后，服务端按 `task/archive/` 的磁盘占用从最旧存档开始清理，直到不超过上限；运行中或未完成任务相关的存档保留。选「无限制」不做自动清理（`src/worker-settings.js`、`src/settings-panel.js`、`src/archive-cleanup.js`、`src/memory-store.js`、`src/memory.js`） |
 | 一键清理 | 立即删除已完成、已取消任务和没有任务记录的存档，保留运行中或未完成任务相关的存档；结果统计清理的条目数和释放体积。与保存设置共用 owner-only 端点，发送 `POST {"action":"clean"}`（`client.js:1262-1351`、`client.js:1687-1762`、`src/settings-panel.js`、`src/archive-cleanup.js`、`src/memory-store.js`） |
 | 保存 | 只影响之后启动的 worker 的模型选择；已有 worker 保持原模型。存档上限保存后立即生效并可能当场清理超限存档；记忆整理间隔的「保存整理设置」是独立按钮，只写整理设置，不触发立即整理。失败原因显示在对应按钮上方（`client.js:1201-1261`、`client.js:1292-1351`、`src/settings-panel.js`、`src/memory-consolidator-panel.js`） |
-| 记忆整理 | 自动间隔下拉框（仅手动，或每 1/3/7/14/30 天）、项目下拉框、「保存整理设置」和「立即整理」；保存设置只改 `memory-consolidation.json` 的全局间隔，立即整理只对所选项目启动一次。上次整理时间、固定摘要（候选/更新/删除/跳过）、工作流候选和健康度来自 `/superagent-lite/memory-consolidator`；整理运行中禁用立即整理，面板每 3 秒轮询项目状态直到完成（`src/memory-consolidator-panel.js`、`src/memory-consolidator.js`、`client.js:1715-1762`） |
+| Dream | 自动间隔下拉框（仅手动，或每 1/3/7/14/30 天）、项目下拉框、「保存整理设置」和「立即整理」；保存设置只改 `memory-consolidation.json` 的全局间隔，立即整理只对所选项目启动一次。上次整理时间、固定摘要（候选/更新/删除/跳过）、工作流候选和健康度来自 `/superagent-lite/memory-consolidator`；Dream 运行中禁用立即整理，面板每 3 秒轮询项目状态直到完成（`src/memory-consolidator-panel.js`、`src/memory-consolidator.js`、`client.js:1715-1762`） |
 | 权限 | `/superagent-lite/worker-settings` 的 GET 和 POST 都只允许安装 owner；非 owner 返回 401/403（`src/settings-panel.js`）。`/superagent-lite/memory-consolidator` 的 GET 和 POST 同样只允许 owner；GET 可带绝对 `projectRoot`，POST 接受 `autoIntervalDays` 或 `{"action":"run","projectRoot":"…"}`，非法值 400、没有 live Router 409（`src/memory-consolidator-panel.js`） |
 
-bundle 组成和提示词文字仍在 `cordis.patch.yml` 与 [004 配置与提示词](004-config-prompts.md) 列出的源文件里；设置页不编辑提示词。记忆没有写入或编辑入口：全局/项目记忆、memory 管理的 skill 和全局/项目知识库由 memory 角色和记忆整理者维护，记忆系统标签页只能逐条删除；所有角色（包括 Router 和不使用本插件的预设）通过应用级 `knowledge_query` / `knowledge_get` 读取当前项目的全局 + 项目知识。
+bundle 组成和提示词文字仍在 `cordis.patch.yml` 与 [004 配置与提示词](004-config-prompts.md) 列出的源文件里；设置页不编辑提示词。记忆没有写入或编辑入口：全局/项目记忆、memory 管理的 skill 和全局/项目知识库由 memory 角色和 Dream 维护，记忆系统标签页只能逐条删除；所有角色（包括 Router 和不使用本插件的预设）通过应用级 `knowledge_query` / `knowledge_get` 读取当前项目的全局 + 项目知识。
 
 ## 记忆系统
 
-「记忆系统」标签页展示记忆、memory 管理的 skill 和全局/项目知识库，并允许安装 owner 删除单条内容；写入由 memory 角色在 change 任务收尾时完成，并由记忆整理者跨任务合并、纠正和清理。聊天里 memory 的触发请求仍显示为「收到任务消息」卡片，但正文只有会话记录路径、任务/角色/分支等元信息和读取指引，不内联对话正文（`docs/HOST-PATCH.md`、`src/memory.js`）。
+「记忆系统」标签页展示记忆、memory 管理的 skill 和全局/项目知识库，并允许安装 owner 删除单条内容；写入由 memory 角色在 change 任务收尾时完成，并由 Dream 跨任务合并、纠正和清理。聊天里 memory 的触发请求仍显示为「收到任务消息」卡片，但正文只有会话记录路径、任务/角色/分支等元信息和读取指引，不内联对话正文（`docs/HOST-PATCH.md`、`src/memory.js`）。
 
 | 项 | 行为 |
 | --- | --- |
@@ -186,4 +186,4 @@ bundle 组成和提示词文字仍在 `cordis.patch.yml` 与 [004 配置与提�
 7. **安全目标。** 只跟随同源面板请求和 GitHub PR URL，其他协议不渲染（`client.js:472-481`）。
 8. **显式刷新，排队例外。** 面板在打开和点击刷新时加载，不做常规轮询；只有列表里还有「排队中」的 Task 时，才静默轮询任务列表，让名额释放后的行就地转为运行中。
 9. **仅 owner。** 不是安装 owner 的请求拿不到任务数据、分支 / Worktree 数据或记忆数据（`src/board.js:16-22`、`src/memory-panel.js`、`src/branches-panel.js:15-26`）。
-10. **记忆由 owner 删除。** 记忆系统标签页只读取内容并删除用户明确确认的单条记忆、memory 管理的 skill 或知识；新增和编辑仍只由 memory 角色和记忆整理者完成（`src/memory-panel.js`、`src/memory.js`、`src/memory-consolidator.js`）。
+10. **记忆由 owner 删除。** 记忆系统标签页只读取内容并删除用户明确确认的单条记忆、memory 管理的 skill 或知识；新增和编辑仍只由 memory 角色和 Dream 完成（`src/memory-panel.js`、`src/memory.js`、`src/memory-consolidator.js`）。

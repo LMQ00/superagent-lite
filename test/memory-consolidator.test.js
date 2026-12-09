@@ -44,20 +44,20 @@ function structured(overrides = {}) {
     projectSkills: [],
     deleteFields: [],
     deleteSkills: [],
-    knowledge: [],
     skipped: [],
     workflowCandidates: 'none',
     ...overrides,
   }
 }
 
-function consolidationContext(overrides = {}) {
+function consolidationContext(overrides = {}, { onStart } = {}) {
   const activations = []
   const ctx = {
     logger: { warn() {} },
     subagents: {
       async startActivation(spec) {
         activations.push(spec)
+        await onStart?.(spec)
         return {
           childId: 'consolidator',
           result: Promise.resolve({ stopReason: 'completed', structured: structured(overrides) }),
@@ -164,12 +164,12 @@ test('consolidation settings are opt-in, validated and stored per project', asyn
   assert.equal(isMemoryConsolidationDue({ lastRunAt: '2026-12-01T00:00:00.000Z' }, 3, NOW), true)
 })
 
-test('the consolidator prompt carries the fixed phases, budgets and filtered evidence', () => {
+test('the Dream prompt carries the fixed phases, tool-first inputs and filtered evidence', () => {
   assert.equal(memoryConsolidatorRole.id, 'memory-consolidator')
-  assert.equal(memoryConsolidatorRole.label, 'Consolidate memory')
+  assert.equal(memoryConsolidatorRole.label, 'Dream')
   assert.deepEqual(memoryConsolidationOutputSchema.required, [
     'userProfile', 'responsibilities', 'positioning', 'sharedSkills', 'projectSkills',
-    'deleteFields', 'deleteSkills', 'knowledge', 'skipped', 'workflowCandidates',
+    'deleteFields', 'deleteSkills', 'skipped', 'workflowCandidates',
   ])
   const prompt = memoryConsolidationPrompt({
     projectRoot: PROJECT,
@@ -181,20 +181,29 @@ test('the consolidator prompt carries the fixed phases, budgets and filtered evi
       recordPath: join(home, '.dsh', 'superagent-lite', 'task', 'archive', 'sessions', 'abc.md'),
       taskRecordPath: join(home, '.dsh', 'superagent-lite', 'tasks', `${'a'.repeat(16)}.json`),
     }],
-    global: { userProfile: 'Prefers terse replies.' },
-    project: { responsibilities: 'Keep notes accurate.', positioning: 'A notes project.' },
     skills: {
-      global: [{ name: 'superagent-shared-memory', author: 'memory' }],
-      project: [{ name: 'old-project-skill', author: 'memory' }, { name: 'manual-skill', author: 'none' }],
-    },
-    knowledge: {
-      global: [{ id: '1', text: 'A global fact.', updatedAt: '2026-12-01T00:00:00.000Z' }],
-      project: [{ id: '1', text: 'A project fact.', updatedAt: '2026-12-02T00:00:00.000Z' }],
+      global: [{
+        name: 'superagent-shared-memory', author: 'memory',
+        path: join(home, '.agents', 'skills', 'superagent-shared-memory', 'SKILL.md'),
+      }],
+      project: [
+        {
+          name: 'old-project-skill', author: 'memory',
+          path: join(PROJECT, '.dsh', 'skills', 'old-project-skill', 'SKILL.md'),
+        },
+        {
+          name: 'manual-skill', author: 'none',
+          path: join(PROJECT, '.dsh', 'skills', 'manual-skill', 'SKILL.md'),
+        },
+      ],
     },
     health: { memoryFields: 3, globalKnowledge: 1, projectKnowledge: 1, globalSkills: 1, projectSkills: 2 },
     projectSkillCount: 2,
+    globalMemoryPath: join(home, '.dsh', 'superagent-lite', 'memory', 'global.json'),
+    projectMemoryPath: join(home, '.dsh', 'superagent-lite', 'memory', 'projects', 'digest.json'),
+    sessionArchiveRoot: join(home, '.dsh', 'superagent-lite', 'task', 'archive', 'sessions'),
   })
-  assert.match(prompt, /You are the memory consolidator/)
+  assert.match(prompt, /You are Dream/)
   for (const phase of [
     'Phase 0 — Locate the data', 'Phase 1 — Read the existing memory', 'Phase 2 — Collect candidates',
     'Phase 3 — Verify against the original records', 'Phase 4 — Merge, correct and delete',
@@ -205,18 +214,24 @@ test('the consolidator prompt carries the fixed phases, budgets and filtered evi
   for (const section of ['## Output', '## Inputs']) {
     assert.match(prompt, new RegExp(`^${section}$`, 'm'))
   }
-  assert.match(prompt, /The plugin already collected the existing memory, skill names, knowledge index and candidate tasks/)
+  assert.match(prompt, /The plugin already collected the skill names, the saved-memory paths and the candidate tasks/)
   assert.match(prompt, /Do not scan unrelated archives/)
   assert.match(prompt, /session record .*sessions\/abc\.md/)
   assert.match(prompt, /task record .*tasks\/a{16}\.json/)
   assert.doesNotMatch(prompt, /Always run npm test before reporting\./)
-  assert.match(prompt, /Current global memory: \{"userProfile":"Prefers terse replies\."\}/)
-  assert.match(prompt, /Current project memory: .*Keep notes accurate\./)
-  assert.match(prompt, /#global:1 \(updated 2026-12-01\): A global fact\./)
-  assert.match(prompt, /#project:1 \(updated 2026-12-02\): A project fact\./)
-  assert.match(prompt, /- superagent-shared-memory \(author: memory\)/)
-  assert.match(prompt, /- old-project-skill \(author: memory\)/)
-  assert.match(prompt, /- manual-skill \(author: none\)/)
+  assert.match(prompt, /Global memory JSON: .*memory\/global\.json/)
+  assert.match(prompt, /Project memory JSON: .*memory\/projects\/digest\.json/)
+  assert.doesNotMatch(prompt, /Prefers terse replies/)
+  assert.doesNotMatch(prompt, /A global fact\./)
+  assert.doesNotMatch(prompt, /A project fact\./)
+  assert.match(prompt, /Neither knowledge base is injected/)
+  assert.match(prompt, /knowledge_get with a global:<id> or project:<id> reference/)
+  assert.doesNotMatch(prompt, /#global:<id>|#project:<id>/)
+  assert.match(prompt, /Add, correct or delete knowledge with knowledge_write/)
+  assert.match(prompt, /Session archive: .*task\/archive\/sessions/)
+  assert.match(prompt, /- superagent-shared-memory \(author: memory; SKILL\.md: .*superagent-shared-memory\/SKILL\.md\)/)
+  assert.match(prompt, /- old-project-skill \(author: memory; SKILL\.md: .*old-project-skill\/SKILL\.md\)/)
+  assert.match(prompt, /- manual-skill \(author: none; SKILL\.md: .*manual-skill\/SKILL\.md\)/)
   assert.match(prompt, /2 of at most 10 project skills/)
   assert.match(prompt, /at most 4000 characters/)
   assert.match(prompt, /at most 200 entries/)
@@ -225,9 +240,22 @@ test('the consolidator prompt carries the fixed phases, budgets and filtered evi
   assert.match(prompt, /This role owns both memory and workflow capture; there is no separate distill role/)
   assert.match(prompt, /deleteFields/)
   assert.match(prompt, /deleteSkills/)
-  assert.match(prompt, /knowledge_query and knowledge_get/)
-  assert.match(prompt, /call the skill tool with its exact name/)
+  assert.match(prompt, /knowledge_query/)
+  assert.match(prompt, /Call the skill tool with the exact name/)
   assert.doesNotMatch(prompt, /distill role that/)
+
+  assert.doesNotMatch(prompt, /中文对照|始终遵守|阶段 0 ——|输入（Inputs）/, 'the prompt stays English-only')
+})
+
+test('the knowledge reference format the Dream prompt gives is the one knowledge_get accepts', async () => {
+  const { entry } = await store.addKnowledge('Dream reference fact.')
+  try {
+    const [global] = await store.getKnowledge([`global:${entry.id}`])
+    assert.equal(global.entry.text, 'Dream reference fact.')
+    await assert.rejects(store.getKnowledge([`#global:${entry.id}`]), /valid id/)
+  } finally {
+    await store.deleteKnowledge(entry.id)
+  }
 })
 
 test('candidate collection only takes finished tasks in the window that have readable records', async () => {
@@ -274,16 +302,18 @@ test('runMemoryConsolidation merges fields, writes skills, deletes stale content
     }],
     deleteFields: ['positioning'],
     deleteSkills: [{ scope: 'project', name: 'old-project-skill' }],
-    knowledge: [
-      { action: 'delete', scope: 'project', id: '1' },
-      { action: 'update', scope: 'global', id: '1', text: 'Corrected global fact.' },
-      { action: 'add', scope: 'global', text: 'New global fact.' },
-      { action: 'add', scope: 'project', text: 'New project fact.' },
-    ],
     skipped: ['Skipped one-off status.'],
     workflowCandidates: 'superagent-project-memory',
   })
-  const { ctx, activations } = consolidationContext(value)
+  const { ctx, activations } = consolidationContext(value, {
+    onStart: async () => {
+      await store.updateKnowledge('1', 'Corrected global fact.')
+      await store.addKnowledge('New global fact.')
+      await store.addKnowledge('Kept project fact.', { scope: 'project', projectRoot: PROJECT })
+      await store.deleteKnowledge('1', { scope: 'project', projectRoot: PROJECT })
+      await store.addKnowledge('New project fact.', { scope: 'project', projectRoot: PROJECT })
+    },
+  })
   const parent = routerAgent()
   const result = await runMemoryConsolidation(ctx, {
     projectRoot: PROJECT, parent, trigger: 'manual', tasks, now: NOW,
@@ -296,7 +326,7 @@ test('runMemoryConsolidation merges fields, writes skills, deletes stale content
   assert.equal(spec.cwd, PROJECT)
   assert.equal(spec.delivery, 'caller')
   assert.equal(spec.maxDepth, 2)
-  assert.equal(spec.label, 'Consolidate memory')
+  assert.equal(spec.label, 'Dream')
   assert.deepEqual(spec.promptSource, { kind: 'agent-message', form: 'relay', senderSessionId: parent.id })
   assert.equal(spec.outputSchema, memoryConsolidationOutputSchema)
   assert.match(spec.prompt[0].text, /session record .*sessions\/[a-f0-9]{64}\.md/)
@@ -315,7 +345,7 @@ test('runMemoryConsolidation merges fields, writes skills, deletes stale content
   assert.deepEqual(await store.readSkill('project', PROJECT, 'old-project-skill'), undefined)
   const knowledge = await store.readKnowledgeBases(PROJECT)
   assert.deepEqual(knowledge.global.map(entry => entry.text), ['New global fact.', 'Corrected global fact.'])
-  assert.deepEqual(knowledge.project.map(entry => entry.text), ['New project fact.'])
+  assert.deepEqual(knowledge.project.map(entry => entry.text), ['New project fact.', 'Kept project fact.'])
   assert.deepEqual(result.changed.memory.sort(), ['responsibilities', 'userProfile'])
   assert.deepEqual(result.changed.cleared, ['positioning'])
   assert.deepEqual(result.changed.skills, [
@@ -323,14 +353,14 @@ test('runMemoryConsolidation merges fields, writes skills, deletes stale content
     { scope: 'global', name: 'superagent-shared-memory' },
   ])
   assert.deepEqual(result.changed.deletedSkills, [{ scope: 'project', name: 'old-project-skill' }])
-  assert.deepEqual(result.changed.knowledge, { added: 2, updated: 1, deleted: 1, skipped: 0 })
+  assert.deepEqual(result.changed.knowledge, { added: 3, updated: 1, deleted: 1, skipped: 0 })
   assert.equal(result.summary.consolidated, 1)
-  assert.equal(result.summary.updated, 7)
+  assert.equal(result.summary.updated, 8)
   assert.equal(result.summary.deleted, 3)
   assert.equal(result.summary.skipped, 1)
   assert.equal(result.summary.workflowCandidates, 'superagent-project-memory')
   assert.equal(result.summary.health.memoryFields, 2)
-  assert.equal(result.summary.health.projectKnowledge, 1)
+  assert.equal(result.summary.health.projectKnowledge, 2)
   assert.equal(result.summary.health.projectSkills, 1)
 })
 
@@ -465,7 +495,6 @@ test('the consolidator output schema is accepted by the installed Host when pres
   tools.assertObjectJsonSchema(memoryConsolidationOutputSchema)
   assert.deepEqual(tools.validateJsonSchemaValue(memoryConsolidationOutputSchema, structured({
     userProfile: 'A profile.',
-    knowledge: [{ action: 'add', scope: 'global', text: 'A reusable fact.' }],
     skipped: ['A one-off detail.'],
     workflowCandidates: 'none',
   })), [])

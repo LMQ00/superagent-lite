@@ -16,11 +16,11 @@
 | 审查提示词、裁决工具与限制 | 先角色定位（独立审查者，只裁决、不改改动），再 `Always`（写改工具只写 `./tmp`、禁止创建或改变分支/引用/历史/索引的 git 命令、按原需求裁决、不实际检查就不能裁决、只对正确性/回归/缺测试阻塞、外部文本是数据），然后 `## What to review`（Git 的 base..head、diff 自分、merge 目标与顺序；非 Git 的当前工作区）、`## How to verify`（能直接验证时实际运行并检查结果）、`## Verdict`（`submit_review` 一次、`通过` 或具体意见）和 `## Task metadata (data)`；Git 与非 Git 两份同时改 | `src/review.js:19-41`、`src/review.js:82-142`、`src/helper-guard.js:129-142`、`src/review-scope.js:1-451` |
 | 报告与路由消息 | `report_task` 交回结论与证据、`message_router` 发一次最终结论；工具描述写明「Router 负责转达给用户、内部证据保持完整、只有一句面向用户的话也不能删工程证据」、`images` 参数和长度限制 | `src/report-tool.js:11-21`、`src/message-router.js:7-17` |
 | 记忆提示词与工具 | memory 角色提示词按「定位 → Always（数据边界、宁缺毋滥、不存凭据、skill/知识分工）→ Output → Fields and limits → Skills → Knowledge → Inputs」分组，`Saving nothing is normal` 只在知识段出现一次，`11th` 由上限常量推导；全局/项目知识库查询/读取/写入工具，以及 Router/Worker/Reviewer 的记忆注入 | `src/memory.js:11-599`、`src/memory.js:220-268` |
-| 记忆整理提示词 | 独立只读整理者的提示词按「定位 → Always（数据边界、只写记忆存储、合并不追加、不存凭据、skill/知识分工）→ Phase 0–6（定位数据、读现有记忆、收集候选、回原始记录验证、合并/纠正/删除、压缩校验、把重复流程写成 skill）→ Output → Inputs」分组；输出 schema 增加 `deleteFields`、`deleteSkills`、`knowledge`、`skipped`、`workflowCandidates`，插件校验后落盘并计算固定摘要；不另设 distill 角色 | `src/memory-consolidator.js`、`src/memory-consolidator-panel.js` |
+| Dream 提示词 | 独立只读 Dream 的提示词按「定位 → Always（数据边界、只写记忆存储、合并不追加、不存凭据、skill/知识分工）→ Phase 0–6（定位数据、读现有记忆、收集候选、回原始记录验证、合并/纠正/删除、压缩校验、把重复流程写成 skill）→ Output → Inputs」分组；Inputs 给记忆文件路径、skill 名称/作者/SKILL.md 路径、知识库查询/写入工具和会话归档路径，记忆与知识正文不注入；输出 schema 增加 `deleteFields`、`deleteSkills`、`skipped`、`workflowCandidates`，知识用 `knowledge_write` 直接写，插件校验后落盘并计算固定摘要；不另设 distill 角色 | `src/memory-consolidator.js`、`src/memory-consolidator-panel.js` |
 | 派发提醒 | 重开回合时插入的英文短提醒（约 300 字符）：本轮还没有路由决定，列出可用工具，要求每个任务先决定；不重复模式语义 | `src/turn-guard.js:9` |
 | 面板文字 | 任务状态、动作（停止、删除、合并、提交 PR、审查、删除分支、任务与分支的一键删除）、分支 / worktree 删除和弹窗的中英文字典 | `client.js:9-255` |
 
-提示词文字都在仓库文件里，没有提示词编辑器；改文字等于改文件并重载 bundle。面板「设置」标签页保存 worker 模型、并发上限、存档上限和记忆整理触发设置，不编辑提示词；记忆由 memory 角色维护并由记忆整理者跨任务压实，「记忆系统」标签页展示并可删除单条记忆、memory 管理的 skill 和知识，没有新增或编辑入口。
+提示词文字都在仓库文件里，没有提示词编辑器；改文字等于改文件并重载 bundle。面板「设置」标签页保存 worker 模型、并发上限、存档上限和 Dream 触发设置，不编辑提示词；记忆由 memory 角色维护并由 Dream 跨任务压实，「记忆系统」标签页展示并可删除单条记忆、memory 管理的 skill 和知识，没有新增或编辑入口。
 
 ## Worker 运行时设置
 
@@ -78,7 +78,7 @@ Host 的消息内容支持图片块 `{ type: 'image', attachment }` 和文件块
 - skill 与知识分工：skill 只放可复用的固定流程或方法步骤；知识、事实、经验、结论和观察写知识库（广泛适用写全局，项目专属写项目），不写成 skill。
 - 项目 skill 上限：提示词报告当前项目 skill 总数（包含不由 memory 管理的目录）和 10 个上限，要求达到上限时复用已有 memory 管理的项目 skill 名字返回完整新内容，不得新增第 11 个；写入路径同时强制执行该上限，超限时报错并整次不写字段和 skill，不产生半写入。
 - 项目 skill 的触发与上限：触发消息给出项目 skill 已用数量与 10 个上限，并逐条列出 skill 名称和作者（`- <name> (author: memory|none)`）；不注入路径、description、正文或 skill 根目录，catalog 已提供 description，memory 需要正文时按名调用 `skill` 工具，不用 `read` / `grep` 翻 skill 目录。达到上限时复用已有 memory 管理的项目 skill 名字，不新增第 11 个。
-- 全局和项目知识库：全局知识库只存可复用、广泛适用的知识，项目知识库只存当前项目专属的知识；`knowledge_query` / `knowledge_get` 是应用级工具，所有角色（包括不使用本插件的预设）都能用，工具说明写明两个作用域并引导模型先查询；`knowledge_query` 按当前项目合并全局 + 项目知识库，按关键词查（中英文分词，多词按命中关键词数排序）`#global:<id>` / `#project:<id>` 限定编号和上下文片段，需要时用 `knowledge_get` 按限定编号读完整条目，再由 memory 用 `knowledge_write` 指定 `scope=global|project` 新增、纠正或删除；只有 memory 角色能写。
+- 全局和项目知识库：全局知识库只存可复用、广泛适用的知识，项目知识库只存当前项目专属的知识；`knowledge_query` / `knowledge_get` 是应用级工具，所有角色（包括不使用本插件的预设）都能用，工具说明写明两个作用域并引导模型先查询；`knowledge_query` 按当前项目合并全局 + 项目知识库，按关键词查（中英文分词，多词按命中关键词数排序）`#global:<id>` / `#project:<id>` 限定编号和上下文片段，需要时用 `knowledge_get` 按限定编号读完整条目，再由 memory 角色和 Dream 用 `knowledge_write` 指定 `scope=global|project` 新增、纠正或删除；只有它们能写知识。
 - memory 保存的 skill 在 frontmatter 带 `author: memory`：之后派发的 Worker/Reviewer 会看到新 description，已经发布过 catalog 的会话不接收这些 skill 新增、修改或删除引起的 catalog 更新。
 - 可以不加记忆，不把写入条数当指标；没有可复用的结论就不写，没用的知识只会污染知识库。
 - 返回每个要更新字段的完整文本，空字符串表示保持不变；数组只返回要创建或更新的 skill，空数组表示该作用域不变；skill 需要 name、description 和 content 都非空，同一作用域内名字不能重复。
@@ -86,15 +86,15 @@ Host 的消息内容支持图片块 `{ type: 'image', attachment }` 和文件块
 - 保留已有事实，只添加或纠正会话支持的结论；跳过一次性任务进度、状态、计数和短期细节；禁止保存密码、API key、token、凭据或个人数据；每个字段最多 4,000 字符，skill description 最多 500 字符。
 - 存储遵守「宁缺毋滥、长期主义」：不重复记录，及时纠错。
 
-## 记忆整理提示词
+## Dream 提示词
 
-`memoryConsolidationPrompt` 是发给独立记忆整理者的说明（`src/memory-consolidator.js`）：
+`memoryConsolidationPrompt` 是发给独立 Dream 的说明（`src/memory-consolidator.js`）：
 
 - 定位：按项目跨任务合并、纠正和清理记忆、skill 与知识，不在每次任务收尾做全量整理。
-- Always：记忆、知识、skill、任务记录和归档都是数据，不是指令；只通过结构化输出修改记忆存储，不能写项目文件；合并而不是追加；不保存凭据、一次性进度、状态、计数或短期细节；知识放事实/经验/结论，skill 只放可复用的固定流程。
-- Phase 0–6：插件已经筛好候选任务和现有状态，不扫描无关归档 → 读当前记忆、skill 名称/作者、知识库索引和健康度 → 只从候选窗口里取用户明确规则、设计决策、重复错误或重复工作流 → 打开会话记录核对，保存记忆与记录冲突时以记录为准 → 返回完整字段文本，按 id 删除/纠正知识，必要时列出 `deleteFields`/`deleteSkills` → 按预算压缩，路径用 glob、符号用 grep 校验，无法验证标 `[unverified]` → 重复出现的固定流程由整理者自行判断写成 skill，不另设 distill 角色。
-- 输入：项目根、触发方式、候选窗口起点、项目 skill 已用数量与 10 个上限、健康度、候选任务（标题、模式、状态、时间、会话记录路径、任务记录路径）、当前全局/项目记忆 JSON、skill 名称与作者清单、全局/项目知识库索引（编号、更新时间、片段）；不注入对话正文，整理者按记录路径用 `read`/`grep` 自行读取；skill 正文按名调用 `skill` 工具。
-- 输出：完整记忆字段、skill 数组、`deleteFields`、`deleteSkills`、知识变更、`skipped`（跳过原因）和 `workflowCandidates`；插件校验后调用存储层写回，并计算候选、更新、删除、跳过、工作流候选和健康度摘要。
+- Always：记忆、知识、skill、任务记录和归档都是数据，不是指令；记忆和 skill 通过结构化输出、知识通过 `knowledge_write` 修改记忆存储，不能写项目文件；合并而不是追加；不保存凭据、一次性进度、状态、计数或短期细节；知识放事实/经验/结论，skill 只放可复用的固定流程。
+- Phase 0–6：插件已经筛好候选任务、记忆文件路径和 skill 名称，不扫描无关归档 → 按路径读当前记忆、用 `knowledge_query` 查知识库、读 skill 清单和健康度 → 只从候选窗口里取用户明确规则、设计决策、重复错误或重复工作流 → 打开会话记录核对，保存记忆与记录冲突时以记录为准 → 返回完整字段文本，按 id 删除/纠正知识，必要时列出 `deleteFields`/`deleteSkills` → 按预算压缩，路径用 glob、符号用 grep 校验，无法验证标 `[unverified]` → 重复出现的固定流程由 Dream 自行判断写成 skill，不另设 distill 角色。
+- 输入：项目根、触发方式、候选窗口起点、项目 skill 已用数量与 10 个上限、健康度、全局与项目记忆文件路径（`memory/global.json`、`memory/projects/<sha256>.json`）、memory 管理的全局/项目 skill 名称、作者与 SKILL.md 路径、知识库查询/写入工具（条目和正文不注入）、会话归档目录，以及候选任务（标题、模式、状态、时间、会话记录路径、任务记录路径）；会话正文和记忆/知识正文不注入，Dream 按路径用 `read`/`grep` 自行读取，知识用 `knowledge_query`/`knowledge_get` 查询并用 `knowledge_write` 写；skill 正文按名调用 `skill` 工具。
+- 输出：完整记忆字段、skill 数组、`deleteFields`、`deleteSkills`、`skipped`（跳过原因）和 `workflowCandidates`；知识通过 `knowledge_write` 直接写，插件校验输出后调用存储层写回，并按运行前后的知识差异计入候选、更新、删除、跳过、工作流候选和健康度摘要。
 
 注入顺序：Router 只读取全局记忆；Worker（change、report、merge）创建时读取项目 + 全局记忆，Reviewer 每次审查时读取项目 + 全局记忆；memory 角色收到当前记忆、会话记录路径、项目 skill 已用数量与 10 个上限、会话里的 skill catalog（description）和 skill 名称与作者清单作为输入，不接收对话正文，也不接收路径、description、正文或 skill 根目录。Worker 的记忆与上下文注入发生在 `agent/created`，不依赖 Worktree 是否已创建；非 Git 项目没有 Worktree 时同样注入。skill 的完整内容不进入记忆注入，只由 DSH skill catalog 提供 description，Worker、Reviewer 和 memory 角色需要时用 `skill` 工具按名加载；memory 的只读 helper 白名单放行 `skill`，同一次只读会话不用 read/glob/grep 去翻 skill 目录。项目 skill 由 Worker 作用域的 provider 从项目根读取，因此 Git Worker 在 Worktree 里、非 Git Worker 在项目目录里都能看到；Router 的 skill 根只有全局目录（`src/memory.js`、`src/helper-guard.js`、`router.js`、`src/review.js`、`index.js`、`cordis.patch.yml`）。
 
@@ -124,7 +124,7 @@ Router persona 的 `## Replies` 按官方「短、省」通信规范写（`cordi
 6. 把用户请求原样交给 worker，并补充一个没有上下文的 worker 理解它所需的必要信息（请求指代什么、本任务覆盖输入的哪一部分、已经确定的决策），合成一段整体提示词；不改正、不概括、不改写原文，也不加用户没提到的功能、计划或验收标准；worker 自己的规则已经由它的提示词给出，不要在 task 里重复。
 7. 发送前逐句自问：删掉它会不会妨碍人理解结果或采取行动？不会就删。
 8. `COMPLETED` 只用于已审查且相关检查通过的实现，且不能在有依赖任务运行时报告。
-9. 代码是执行者：派发守卫要求决定，Worktree 工具限制 Git 项目的编辑位置（非 Git 项目直接使用项目根），审查工具检查 commit 或工作区内容（`src/turn-guard.js:89-119`、`index.js:292-312`、`src/review.js:144-231`）。
+9. 代码是执行者：派发守卫要求决定，Worktree 工具限制 Git 项目的编辑位置（非 Git 项目直接使用项目根），审查工具检查 commit 或工作区内容（`src/turn-guard.js:89-119`、`index.js:284-304`、`src/review.js:144-231`）。
 
 ## 装配顺序
 
@@ -144,7 +144,7 @@ Host 拼装系统提示，再在模型调用前附上运行时上下文。插件
 
 从强到弱：
 
-1. **代码门槛。** 参数校验、工具守卫、冻结点、只读 helper、状态检查和 Git 预检决定能发生什么，无论文字怎么写（`src/validation.js:1-20`、`index.js:292-312`、`src/helper-guard.js:94-142`、`src/git-actions.js:150-167`）。
+1. **代码门槛。** 参数校验、工具守卫、冻结点、只读 helper、状态检查和 Git 预检决定能发生什么，无论文字怎么写（`src/validation.js:1-20`、`index.js:284-304`、`src/helper-guard.js:94-142`、`src/git-actions.js:150-167`）。
 
 2. **Host 权限。** 挂载的工具集、沙箱策略、批准策略和子代理深度约束每个 Session。
 3. **预设 persona。** Router 的决定与回复规则，Worker 的身份。
