@@ -156,7 +156,6 @@ export async function apply(ctx) {
   // marker tool is still installed is not registered twice.
   const activating = new Map()
   const markers = new Map()
-  const locallyActivated = new Set()
   const skipped = new Set()
   const visible = (agent, name) => typeof agent.ctx?.tools?.get === 'function' &&
     agent.ctx.tools.get(name, agent) !== undefined
@@ -164,10 +163,6 @@ export async function apply(ctx) {
     if (skipped.has(agent.id)) return true
     const marker = markers.get(agent.id)
     if (marker === undefined) return false
-    // The consolidator has no helper-owned tool to probe; a new plugin instance
-    // must reinstall its read-only guard instead of trusting the app-wide
-    // knowledge tool that survived the reload.
-    if (marker === 'knowledge_query') return locallyActivated.has(agent.id)
     // A registration can disappear without this instance seeing agent/disposed,
     // so confirm the marker tool is still installed.
     return typeof agent.ctx?.tools?.get !== 'function' || visible(agent, marker)
@@ -185,12 +180,10 @@ export async function apply(ctx) {
         skipped.add(agent.id)
         return
       }
-      const marker = helper.kind === 'memory' ? 'knowledge_write'
-        : helper.kind === 'consolidator' ? 'knowledge_query' : 'submit_review'
-      // A live helper from the previous plugin instance keeps its tools. The
-      // consolidator marker is an app-wide tool, so it must still install the
-      // helper-scoped read-only guard and project skill provider.
-      if (marker !== 'knowledge_query' && visible(agent, marker)) {
+      const marker = helper.kind === 'memory' || helper.kind === 'consolidator'
+        ? 'knowledge_write' : 'submit_review'
+      // A live helper from the previous plugin instance keeps its tools.
+      if (visible(agent, marker)) {
         markers.set(agent.id, marker)
         return
       }
@@ -203,7 +196,7 @@ export async function apply(ctx) {
       if (agent.ctx.tools.register) {
         const projectRoot = helper.projectRoot
           ?? (await taskForSession(undefined, parentSession))?.projectRoot
-        if (helper.kind === 'memory') {
+        if (helper.kind === 'memory' || helper.kind === 'consolidator') {
           agent.ctx.tools.register(createKnowledgeWriteTool(ctx), { when: () => true })
         }
         if (projectRoot) {
@@ -215,7 +208,6 @@ export async function apply(ctx) {
         }
       }
       markers.set(agent.id, marker)
-      if (marker === 'knowledge_query') locallyActivated.add(agent.id)
       return
     }
     // Re-registering a worker whose tools were dropped starts from a clean
@@ -380,7 +372,6 @@ export async function apply(ctx) {
     worker?.dispose()
     workers.delete(agent.id)
     markers.delete(agent.id)
-    locallyActivated.delete(agent.id)
     skipped.delete(agent.id)
     forgetHelper(agent.id)
     catalogGuard.forget(agent.id)

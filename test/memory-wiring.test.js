@@ -569,7 +569,7 @@ test('knowledge read tools are registered on the app context for every role and 
   await listeners.get('agent/created')({ agent: foreign })
 })
 
-test('a memory consolidator helper is read-only and gets no knowledge write tool', async () => {
+test('a Dream helper is read-only and gets the knowledge write tool like memory', async () => {
   const { apply } = await import('../index.js')
   const { expectHelper } = await import('../src/helper-guard.js')
   const { listeners, on } = listenerStore()
@@ -605,7 +605,7 @@ test('a memory consolidator helper is read-only and gets no knowledge write tool
   }
   expectHelper('router', undefined, 'consolidator', { projectRoot })
   await listeners.get('agent/created')({ agent })
-  assert.deepEqual(registered.map(tool => tool.name), [])
+  assert.deepEqual(registered.map(tool => tool.name), ['knowledge_write'])
   assert.equal(checks.length, 1)
   assert.equal(checks[0]({ name: 'knowledge_query' }), undefined)
   assert.equal(checks[0]({ name: 'knowledge_get' }), undefined)

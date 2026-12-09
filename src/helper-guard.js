@@ -94,9 +94,9 @@ export function takeHelperEvidence(sessionId) {
   return entry?.scope.hasEvidence() ?? false
 }
 
-// The memory helper has no review scope: it keeps the inherited composition
-// read-only so distilling memory cannot change the repository. It owns the only
-// knowledge write tool.
+// Memory and Dream have no review scope: they keep the inherited composition
+// read-only so they cannot change the repository. They own the only knowledge
+// write tool.
 export function registerReadOnlyGuard(agent) {
   agent.session.append('sandbox/mode', { mode: 'read-only', source: 'delegation' })
   // sandboxMode marks a mounted executor that can confine; the effective mode
@@ -133,7 +133,7 @@ export function registerReviewGuard(agent, reviewScope) {
       return `Reviewers may only write files under ./tmp; the "${name}" tool is unavailable here.`
     }
     if (name === 'knowledge_write') {
-      return 'Only the memory role may write knowledge.'
+      return 'Only the memory role and Dream may write knowledge.'
     }
     if (!SHELL_TOOLS.includes(name)) return undefined
     return reviewScope.checkCommand(input?.command)

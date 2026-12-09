@@ -2192,7 +2192,7 @@ test('the branches tab deletes every object of the selected project in one click
   board.dispose()
 })
 
-test('the settings tab configures the memory consolidator and starts a run for the selected project', async () => {
+test('the settings tab configures Dream and starts a run for the selected project', async () => {
   const requests = []
   let settings = { autoIntervalDays: null }
   let project = {
@@ -2252,8 +2252,8 @@ test('the settings tab configures the memory consolidator and starts a run for t
     tree = board.render()
     await flush()
     tree = board.render()
-    assert.match(text(tree), /记忆整理/)
-    assert.match(text(tree), /独立的记忆整理者/)
+    assert.match(text(tree), /Dream/)
+    assert.match(text(tree), /Dream 会按归档会话/)
     assert.match(text(tree), /仅手动/)
     assert.match(text(tree), /上次整理/)
     const lastRun = nodes(tree).find(node => node.type === 'time' &&
