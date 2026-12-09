@@ -2089,6 +2089,11 @@ test('the settings tab configures the memory consolidator and starts a run for t
     assert.match(text(tree), /独立的记忆整理者/)
     assert.match(text(tree), /仅手动/)
     assert.match(text(tree), /上次整理/)
+    const lastRun = nodes(tree).find(node => node.type === 'time' &&
+      node.props?.dateTime === '2026-12-08T00:00:00.000Z')
+    assert.ok(lastRun, 'the last consolidation time is rendered as a time element')
+    assert.match(text(lastRun), /2026/)
+    assert.doesNotMatch(text(tree), /\[object Object\]/)
     assert.match(text(tree), /候选 4 · 更新 2 · 删除 1 · 跳过 1/)
     assert.match(text(tree), /知识库 全局 3\/200、项目 1\/200/)
     assert.match(text(tree), /项目 skill 1\/10/)

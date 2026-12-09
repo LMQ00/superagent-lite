@@ -69,7 +69,7 @@ window.__ModuleLoader__.load({
         memoryConsolidatorEveryDays: 'Every {days} days', memoryConsolidatorProject: 'Project',
         memoryConsolidatorRun: 'Consolidate now', memoryConsolidatorSave: 'Save consolidation settings',
         memoryConsolidatorSaved: 'Consolidation settings saved.', memoryConsolidatorStarted: 'Memory consolidation started for {project}.',
-        memoryConsolidatorRunning: 'Consolidating memory…', memoryConsolidatorLast: 'Last run: {time}',
+        memoryConsolidatorRunning: 'Consolidating memory…', memoryConsolidatorLast: 'Last run:',
         memoryConsolidatorNever: 'Not consolidated yet.',
         memoryConsolidatorSummary: 'Candidates {consolidated} · updated {updated} · deleted {deleted} · skipped {skipped}',
         memoryConsolidatorWorkflow: 'Workflow candidates: {text}',
@@ -187,7 +187,7 @@ window.__ModuleLoader__.load({
         memoryConsolidatorEveryDays: '每 {days} 天', memoryConsolidatorProject: '项目',
         memoryConsolidatorRun: '立即整理', memoryConsolidatorSave: '保存整理设置',
         memoryConsolidatorSaved: '整理设置已保存。', memoryConsolidatorStarted: '已开始整理 {project} 的记忆。',
-        memoryConsolidatorRunning: '正在整理记忆…', memoryConsolidatorLast: '上次整理：{time}',
+        memoryConsolidatorRunning: '正在整理记忆…', memoryConsolidatorLast: '上次整理：',
         memoryConsolidatorNever: '尚未整理过。',
         memoryConsolidatorSummary: '候选 {consolidated} · 更新 {updated} · 删除 {deleted} · 跳过 {skipped}',
         memoryConsolidatorWorkflow: '工作流候选：{text}',
@@ -1688,7 +1688,7 @@ window.__ModuleLoader__.load({
             consolidationProjectState?.running === true && h('p', { className: 'sl-hint', role: 'status' }, t('memoryConsolidatorRunning')),
             consolidationProjectState?.lastError && h('p', { className: 'sl-error', role: 'alert' }, consolidationProjectState.lastError),
             consolidationProjectState?.lastRunAt && h('p', { className: 'sl-hint' },
-              t('memoryConsolidatorLast', { time: displayTime(consolidationProjectState.lastRunAt) })),
+              t('memoryConsolidatorLast'), ' ', displayTime(consolidationProjectState.lastRunAt)),
             !consolidationProjectState?.lastRunAt && !consolidationProjectState?.running &&
               !consolidationProjectState?.lastError && h('p', { className: 'sl-hint' }, t('memoryConsolidatorNever')),
             consolidationSummary && h('p', { className: 'sl-hint' }, t('memoryConsolidatorSummary', {
