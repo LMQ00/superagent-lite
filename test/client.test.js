@@ -2192,58 +2192,66 @@ test('the branches tab deletes every object of the selected project in one click
   board.dispose()
 })
 
-test('the settings tab configures Dream and starts a run for the selected project', async () => {
+test('the settings tab lays Dream out as interval, list and mode controls over a log terminal and a manual picker', async () => {
   const requests = []
-  let settings = { mode: 'blacklist' }
-  let projects = [{ projectRoot: '/one', autoIntervalDays: null, listed: false }]
+  let settings = { mode: 'blacklist', autoIntervalDays: null }
+  let projects = [
+    { projectRoot: '/one', listed: false },
+    { projectRoot: '/two', listed: true },
+  ]
+  let running = []
   const log = [{
     at: '2026-12-08T00:00:00.000Z', projectRoot: '/one', trigger: 'auto', event: 'completed',
     summary: { consolidated: 4, updated: 2, deleted: 1, skipped: 1 },
   }]
-  let project = {
-    projectRoot: '/one', running: false, lastRunAt: '2026-12-08T00:00:00.000Z',
-    lastResult: {
-      summary: {
-        consolidated: 4, updated: 2, deleted: 1, skipped: 1, workflowCandidates: 'none',
-        health: {
-          memoryFields: 2, globalKnowledge: 3, projectKnowledge: 1, projectSkills: 1,
-          limits: { knowledgeEntries: 200, projectSkills: 10 },
-        },
-      },
-    },
-  }
+  const scheduled = []
   const board = setup({
     language: 'zh',
+    timers: {
+      setTimeout(callback, delay) { scheduled.push({ callback, delay }); return scheduled.length },
+      clearTimeout() {},
+    },
     fetch: async (path, options = {}) => {
       requests.push({ path, options })
       const json = value => ({ ok: true, json: async () => value })
       if (path === '/superagent-lite/tasks') {
-        return json({ tasks: [task({ id: 'a', projectRoot: '/one', status: 'running' })] })
+        return json({
+          tasks: [
+            task({ id: 'a', projectRoot: '/one', status: 'unmerged' }),
+            task({ id: 'b', projectRoot: '/two', status: 'unmerged' }),
+          ],
+        })
       }
-      if (path.startsWith('/superagent-lite/memory-consolidator')) {
+      if (path === '/superagent-lite/memory-consolidator') {
         if (options.method === 'POST') {
           const body = JSON.parse(options.body)
           if (body.action === 'run') {
-            project = { ...project, running: true }
-            return json({ started: true, running: true, project })
+            running = [body.projectRoot]
+            return json({ started: true, running: true })
           }
-          settings = { mode: body.mode }
+          settings = { mode: body.mode, autoIntervalDays: body.autoIntervalDays }
           projects = body.projects
           return json({ settings, projects })
         }
         return json({
           settings,
           projects,
+          running,
           log,
           limits: {
             autoIntervalDays: [null, 1, 3, 7, 14, 30],
             modes: ['blacklist', 'whitelist'],
             budgets: { knowledgeEntries: 200, projectSkills: 10 },
           },
-          project,
         })
       }
       if (path === '/superagent-lite/worker-settings') {
+        if (options.method === 'POST') {
+          return json({
+            settings: { workerModel: null, maxWorkers: 3, archiveLimitBytes: 1024 ** 3 },
+            archive: { usage: { bytes: 0, entries: 0 } },
+          })
+        }
         return json({
           settings: { workerModel: null, maxWorkers: 3, archiveLimitBytes: 1024 ** 3 },
           limits: {
@@ -2266,62 +2274,133 @@ test('the settings tab configures Dream and starts a run for the selected projec
     tree = board.render()
     assert.match(text(tree), /Dream/)
     assert.match(text(tree), /Dream 会按归档会话/)
-    assert.match(text(tree), /仅手动/)
-    assert.match(text(tree), /上次整理/)
-    assert.match(text(tree), /项目自动整理间隔/)
-    assert.match(text(tree), /手动整理项目/)
-    assert.match(text(tree), /整理日志/)
-    assert.match(text(tree), /自动/)
-    assert.match(text(tree), /完成：候选 4 · 更新 2 · 删除 1 · 跳过 1/)
-    const lastRun = nodes(tree).find(node => node.type === 'time' &&
-      node.props?.dateTime === '2026-12-08T00:00:00.000Z')
-    assert.ok(lastRun, 'the last consolidation time is rendered as a time element')
-    assert.match(text(lastRun), /2026/)
-    assert.doesNotMatch(text(tree), /\[object Object\]/)
-    assert.match(text(tree), /候选 4 · 更新 2 · 删除 1 · 跳过 1/)
-    assert.match(text(tree), /知识库 全局 3\/200、项目 1\/200/)
-    assert.match(text(tree), /项目 skill 1\/10/)
-
-    const mode = nodes(tree).find(node => node.type === 'select' &&
-      node.props?.id === 'panel-heading-consolidation-mode')
-    assert.equal(mode.props.value, 'blacklist')
-    mode.props.onChange({ target: { value: 'whitelist' } })
-    tree = board.render()
-    assert.ok(nodes(tree).find(node => node.type === 'input' && node.props?.type === 'checkbox' &&
-      node.props?.['aria-label'] === '参与: /one'), 'whitelist mode asks whether the project is included')
-    const modeAgain = nodes(tree).find(node => node.type === 'select' &&
-      node.props?.id === 'panel-heading-consolidation-mode')
-    modeAgain.props.onChange({ target: { value: 'blacklist' } })
-    tree = board.render()
-
-    const interval = nodes(tree).find(node => node.type === 'select' &&
-      node.props?.id === 'panel-heading-consolidation-interval-0')
+    const controls = byClass(tree, 'sl-dream-controls')[0]
+    assert.equal(controls.children.length, 3, 'the top row is the interval, list and mode controls')
+    const interval = select(tree, node => node.props?.id === 'panel-heading-consolidation-interval')
+    const mode = select(tree, node => node.props?.id === 'panel-heading-consolidation-mode')
     assert.equal(interval.props.value, '')
-    interval.props.onChange({ target: { value: '7' } })
+    assert.equal(mode.props.value, 'blacklist')
+    assert.match(text(button(tree, '名单内容')), /名单内容/)
+
+    const terminal = byClass(tree, 'sl-dream-terminal__body')[0]
+    assert.equal(terminal.props.role, 'log')
+    assert.match(text(terminal), /完成：候选 4 · 更新 2 · 删除 1 · 跳过 1/)
+    assert.match(text(terminal), /自动/)
+    assert.doesNotMatch(text(tree), /\[object Object\]/)
+
+    button(tree, '名单内容').props.onClick()
     tree = board.render()
-    const listed = nodes(tree).find(node => node.type === 'input' && node.props?.type === 'checkbox' &&
-      node.props?.['aria-label'] === '排除: /one')
-    listed.props.onChange({ target: { checked: true } })
+    const listDialog = nodes(tree).find(node => node.props?.role === 'dialog')
+    assert.ok(listDialog, 'the list button opens the secondary project picker')
+    const listRows = nodes(listDialog).filter(node => node.type === 'label' &&
+      node.props?.className === 'sl-consolidation-picker__row')
+    assert.equal(listRows.length, 2)
+    const oneRow = listRows.find(row => text(row).includes('/one'))
+    const oneCheck = nodes(oneRow).find(node => node.type === 'input')
+    assert.equal(oneCheck.props.checked, false)
+    oneCheck.props.onChange({ target: { checked: true } })
     tree = board.render()
-    button(tree, '保存整理设置').props.onClick()
+    button(tree, '完成').props.onClick()
+    tree = board.render()
+    assert.equal(nodes(tree).find(node => node.props?.role === 'dialog'), undefined)
+
+    const intervalNow = select(tree, node => node.props?.id === 'panel-heading-consolidation-interval')
+    intervalNow.props.onChange({ target: { value: '7' } })
+    tree = board.render()
+    const modeNow = select(tree, node => node.props?.id === 'panel-heading-consolidation-mode')
+    modeNow.props.onChange({ target: { value: 'whitelist' } })
+    tree = board.render()
+
+    button(tree, '手动整理项目').props.onClick()
+    tree = board.render()
+    const manualDialog = nodes(tree).find(node => node.props?.role === 'dialog')
+    assert.ok(manualDialog, 'the manual button opens the same project picker')
+    assert.match(text(manualDialog), /可多选，也可以只选一个项目立即整理/)
+    button(manualDialog, '全选').props.onClick()
+    tree = board.render()
+    const manualDialogNow = nodes(tree).find(node => node.props?.role === 'dialog')
+    assert.match(text(manualDialogNow), /已选择 2/)
+    button(manualDialogNow, '立即整理').props.onClick()
     await flush()
     tree = board.render()
-    assert.match(text(tree), /整理设置已保存/)
-    const saved = requests.find(request => request.path === '/superagent-lite/memory-consolidator' &&
-      request.options.method === 'POST' && JSON.parse(request.options.body).mode === 'blacklist')
-    assert.deepEqual(JSON.parse(saved.options.body), {
-      mode: 'blacklist',
-      projects: [{ projectRoot: '/one', autoIntervalDays: 7, listed: true }],
-    })
+    assert.match(text(tree), /已开始整理 2 个项目的记忆/)
+    const runs = requests.filter(request => request.path === '/superagent-lite/memory-consolidator' &&
+      request.options.method === 'POST' && JSON.parse(request.options.body).action === 'run')
+    assert.deepEqual(runs.map(request => JSON.parse(request.options.body).projectRoot), ['/one', '/two'])
+    assert.ok(scheduled.some(entry => entry.delay === 3000), 'the panel refreshes the terminal while Dream runs')
 
+    assert.equal(button(tree, '保存整理设置'), undefined, 'Dream uses the shared settings save button')
+    button(tree, '保存').props.onClick()
+    await flush()
+    tree = board.render()
+    assert.match(text(tree), /设置已保存/)
+    assert.doesNotMatch(text(tree), /整理设置已保存/)
+    const savedConfig = requests.find(request => request.path === '/superagent-lite/memory-consolidator' &&
+      request.options.method === 'POST' && JSON.parse(request.options.body).mode !== undefined)
+    assert.deepEqual(JSON.parse(savedConfig.options.body), {
+      mode: 'whitelist',
+      autoIntervalDays: 7,
+      projects: [
+        { projectRoot: '/one', listed: true },
+        { projectRoot: '/two', listed: true },
+      ],
+    })
+    assert.ok(requests.find(request => request.path === '/superagent-lite/worker-settings' &&
+      request.options.method === 'POST'), 'the shared button also saves worker settings')
+  } finally {
+    board.dispose()
+  }
+})
+
+test('the manual Dream picker can start a single project', async () => {
+  const runs = []
+  const board = setup({
+    language: 'zh',
+    fetch: async (path, options = {}) => {
+      const json = value => ({ ok: true, json: async () => value })
+      if (path === '/superagent-lite/tasks') {
+        return json({ tasks: [task({ id: 'a', projectRoot: '/one', status: 'unmerged' })] })
+      }
+      if (path === '/superagent-lite/memory-consolidator') {
+        if (options.method === 'POST') {
+          runs.push(JSON.parse(options.body))
+          return json({ started: true, running: true })
+        }
+        return json({
+          settings: { mode: 'blacklist', autoIntervalDays: 1 },
+          projects: [{ projectRoot: '/one', listed: false }],
+          running: [],
+          log: [],
+          limits: { autoIntervalDays: [null, 1, 3, 7, 14, 30] },
+        })
+      }
+      return json({
+        settings: { workerModel: null, maxWorkers: 3, archiveLimitBytes: 1024 ** 3 },
+        limits: { maxWorkers: { min: 1, max: 16 } },
+        archive: { usage: { bytes: 0, entries: 0 } },
+      })
+    },
+  })
+  try {
+    board.render()
+    await flush()
+    let tree = board.render()
+    tab(tree, '设置').props.onClick()
+    tree = board.render()
+    await flush()
+    tree = board.render()
+    button(tree, '手动整理项目').props.onClick()
+    tree = board.render()
+    const dialog = nodes(tree).find(node => node.props?.role === 'dialog')
+    const row = nodes(dialog).find(node => node.type === 'label' &&
+      node.props?.className === 'sl-consolidation-picker__row')
+    nodes(row).find(node => node.type === 'input').props.onChange({ target: { checked: true } })
+    tree = board.render()
     button(tree, '立即整理').props.onClick()
     await flush()
     tree = board.render()
     assert.match(text(tree), /已开始整理 \/one 的记忆/)
-    const run = requests.find(request => request.path === '/superagent-lite/memory-consolidator' &&
-      request.options.method === 'POST' && JSON.parse(request.options.body).action === 'run')
-    assert.deepEqual(JSON.parse(run.options.body), { action: 'run', projectRoot: '/one' })
-    assert.match(text(tree), /正在整理记忆/)
+    assert.deepEqual(runs, [{ action: 'run', projectRoot: '/one' }])
   } finally {
     board.dispose()
   }
