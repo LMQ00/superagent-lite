@@ -34,6 +34,9 @@ const {
 const { createMemoryStore } = await import('../src/memory-store.js')
 const { createMemoryConsolidatorHandler } = await import('../src/memory-consolidator-panel.js')
 const { readMemoryConsolidationState } = await import('../src/memory-consolidator.js')
+const { listTasks } = await import('../src/task-store.js')
+const { occupiedSlots } = await import('../src/launch-queue.js')
+const { defaultWorkerSettings, saveWorkerSettings } = await import('../src/worker-settings.js')
 
 const PROJECT = join(home, 'project')
 const NOW = Date.parse('2026-12-09T00:00:00.000Z')
@@ -134,31 +137,34 @@ async function seedProject() {
   }]
 }
 
-test('consolidation settings are opt-in, validated and stored per project', async () => {
+test('consolidation settings are opt-in, validated and stored globally', async () => {
   assert.deepEqual(defaultMemoryConsolidationState(), {
-    version: 2,
-    settings: { mode: 'blacklist' },
+    version: 3,
+    settings: { mode: 'blacklist', autoIntervalDays: null },
     projects: {},
     log: [],
   })
-  assert.deepEqual(normalizeMemoryConsolidationSettings({}), { mode: 'blacklist' })
-  assert.deepEqual(normalizeMemoryConsolidationSettings({ mode: 'whitelist' }), { mode: 'whitelist' })
+  assert.deepEqual(normalizeMemoryConsolidationSettings({}), {
+    mode: 'blacklist', autoIntervalDays: null,
+  })
+  assert.deepEqual(normalizeMemoryConsolidationSettings({ mode: 'whitelist', autoIntervalDays: 7 }), {
+    mode: 'whitelist', autoIntervalDays: 7,
+  })
+  for (const days of MEMORY_CONSOLIDATION_INTERVALS) {
+    assert.equal(normalizeMemoryConsolidationSettings({ autoIntervalDays: days }).autoIntervalDays, days)
+  }
   assert.throws(() => normalizeMemoryConsolidationSettings({ mode: 'both' }), /blacklist or whitelist/)
-  assert.throws(() => normalizeMemoryConsolidationSettings({ autoIntervalDays: 7 }), /only mode/)
+  assert.throws(() => normalizeMemoryConsolidationSettings({ autoIntervalDays: 2 }), /autoIntervalDays/)
+  assert.throws(() => normalizeMemoryConsolidationSettings({ extra: 1 }), /only mode and autoIntervalDays/)
 
   assert.deepEqual(normalizeMemoryConsolidationProjectSettings({ projectRoot: PROJECT }), {
-    projectRoot: PROJECT, autoIntervalDays: null, listed: false,
+    projectRoot: PROJECT, listed: false,
   })
   assert.deepEqual(normalizeMemoryConsolidationProjectSettings({
-    projectRoot: PROJECT, autoIntervalDays: 7, listed: true,
-  }), { projectRoot: PROJECT, autoIntervalDays: 7, listed: true })
-  for (const days of MEMORY_CONSOLIDATION_INTERVALS) {
-    assert.equal(normalizeMemoryConsolidationProjectSettings({
-      projectRoot: PROJECT, autoIntervalDays: days,
-    }).autoIntervalDays, days)
-  }
-  assert.throws(() => normalizeMemoryConsolidationProjectSettings({ projectRoot: PROJECT, autoIntervalDays: 2 }),
-    /autoIntervalDays/)
+    projectRoot: PROJECT, listed: true,
+  }), { projectRoot: PROJECT, listed: true })
+  assert.throws(() => normalizeMemoryConsolidationProjectSettings({ projectRoot: PROJECT, autoIntervalDays: 7 }),
+    /only projectRoot and listed/)
   assert.throws(() => normalizeMemoryConsolidationProjectSettings({ projectRoot: 'relative' }),
     /absolute project root/)
   assert.throws(() => normalizeMemoryConsolidationProjectSettings({ projectRoot: PROJECT, listed: 'yes' }),
@@ -167,35 +173,75 @@ test('consolidation settings are opt-in, validated and stored per project', asyn
     /only projectRoot/)
   assert.deepEqual(normalizeMemoryConsolidationConfig({
     mode: 'whitelist',
-    projects: [{ projectRoot: PROJECT, autoIntervalDays: 3, listed: true }],
-  }), { mode: 'whitelist', projects: [{ projectRoot: PROJECT, autoIntervalDays: 3, listed: true }] })
+    autoIntervalDays: 3,
+    projects: [{ projectRoot: PROJECT, listed: true }],
+  }), {
+    mode: 'whitelist',
+    autoIntervalDays: 3,
+    projects: [{ projectRoot: PROJECT, listed: true }],
+  })
   assert.throws(() => normalizeMemoryConsolidationConfig({ projects: 'x' }), /projects must be an array/)
-  assert.throws(() => normalizeMemoryConsolidationConfig({ autoIntervalDays: 1 }), /only mode and projects/)
+  assert.throws(() => normalizeMemoryConsolidationConfig({ extra: 1 }), /only mode, autoIntervalDays and projects/)
 
   assert.deepEqual(MEMORY_CONSOLIDATION_MODES, ['blacklist', 'whitelist'])
-  assert.deepEqual(await readMemoryConsolidationSettings(), { mode: 'blacklist' })
-  assert.deepEqual(await saveMemoryConsolidationSettings({ mode: 'whitelist' }), { mode: 'whitelist' })
-  assert.deepEqual(await readMemoryConsolidationSettings(), { mode: 'whitelist' })
+  assert.deepEqual(await readMemoryConsolidationSettings(), {
+    mode: 'blacklist', autoIntervalDays: null,
+  })
+  assert.deepEqual(await saveMemoryConsolidationSettings({ mode: 'whitelist', autoIntervalDays: 7 }), {
+    mode: 'whitelist', autoIntervalDays: 7,
+  })
+  assert.deepEqual(await readMemoryConsolidationSettings(), {
+    mode: 'whitelist', autoIntervalDays: 7,
+  })
   await saveMemoryConsolidationConfig({
     mode: 'blacklist',
-    projects: [{ projectRoot: PROJECT, autoIntervalDays: 7, listed: true }],
+    autoIntervalDays: 7,
+    projects: [{ projectRoot: PROJECT, listed: true }],
   })
   assert.deepEqual(await readMemoryConsolidationProject(PROJECT), {
-    projectRoot: PROJECT, autoIntervalDays: 7, listed: true,
+    projectRoot: PROJECT, listed: true,
+  })
+  assert.deepEqual(await readMemoryConsolidationSettings(), {
+    mode: 'blacklist', autoIntervalDays: 7,
   })
 
   const path = join(home, '.dsh', 'superagent-lite', 'memory-consolidation.json')
   await writeFile(path, JSON.stringify({ version: 1, settings: { autoIntervalDays: 14 }, projects: {
     key: { projectRoot: PROJECT, lastRunAt: '2026-12-07T00:00:00.000Z', lastResult: { summary: {} } },
   } }))
-  assert.deepEqual(await readMemoryConsolidationSettings(), { mode: 'blacklist' })
+  assert.deepEqual(await readMemoryConsolidationSettings(), {
+    mode: 'blacklist', autoIntervalDays: 14,
+  })
   const migrated = await readMemoryConsolidationProject(PROJECT)
-  assert.equal(migrated.projectRoot, PROJECT)
-  assert.equal(migrated.autoIntervalDays, 14)
-  assert.equal(migrated.listed, false)
-  assert.equal(migrated.lastRunAt, '2026-12-07T00:00:00.000Z')
+  assert.deepEqual(migrated, {
+    projectRoot: PROJECT, listed: false, lastRunAt: '2026-12-07T00:00:00.000Z',
+    lastResult: { summary: {} },
+  })
+  const other = join(home, 'other-migrated')
+  await writeFile(path, JSON.stringify({
+    version: 2,
+    settings: { mode: 'whitelist' },
+    projects: {
+      a: { projectRoot: PROJECT, autoIntervalDays: null, listed: true, lastRunAt: '2026-12-07T00:00:00.000Z' },
+      b: { projectRoot: other, autoIntervalDays: 7, listed: false },
+    },
+    log: [{
+      at: '2026-12-07T00:00:00.000Z', projectRoot: PROJECT, trigger: 'manual', event: 'started',
+    }],
+  }))
+  assert.deepEqual(await readMemoryConsolidationSettings(), {
+    mode: 'whitelist', autoIntervalDays: 7,
+  })
+  assert.deepEqual(await readMemoryConsolidationProject(PROJECT), {
+    projectRoot: PROJECT, listed: true, lastRunAt: '2026-12-07T00:00:00.000Z',
+  })
+  const state = await readMemoryConsolidationState()
+  assert.equal(state.version, 3)
+  assert.equal(state.log.length, 1)
   await writeFile(path, '{not json')
-  assert.deepEqual(await readMemoryConsolidationSettings(), { mode: 'blacklist' })
+  assert.deepEqual(await readMemoryConsolidationSettings(), {
+    mode: 'blacklist', autoIntervalDays: null,
+  })
   assert.equal(isMemoryConsolidationDue(undefined, null, NOW), false)
   assert.equal(isMemoryConsolidationDue(undefined, 7, NOW), true)
   assert.equal(isMemoryConsolidationDue({ lastAttemptAt: '2026-12-06T00:00:00.000Z' }, 7, NOW), false)
@@ -449,15 +495,17 @@ test('a consolidator start resolves a live Router, records each run and leaves m
   const helperCtx = { ...ctx, agents: { get: () => undefined, list: () => [helper] } }
   assert.equal(findMemoryConsolidationRouter(helperCtx, PROJECT, []), undefined)
 
-  await saveMemoryConsolidationSettings({ mode: 'blacklist' })
+  await saveMemoryConsolidationSettings({ mode: 'blacklist', autoIntervalDays: null })
   await saveMemoryConsolidationConfig({
     mode: 'blacklist',
-    projects: [{ projectRoot: PROJECT, autoIntervalDays: null, listed: false }],
+    autoIntervalDays: null,
+    projects: [{ projectRoot: PROJECT, listed: false }],
   })
   assert.deepEqual(await consolidator.tick({ at: NOW + 10 * 86_400_000, tasks }), [])
   await saveMemoryConsolidationConfig({
     mode: 'blacklist',
-    projects: [{ projectRoot: PROJECT, autoIntervalDays: 1, listed: false }],
+    autoIntervalDays: 1,
+    projects: [{ projectRoot: PROJECT, listed: false }],
   })
   const due = await consolidator.tick({ at: NOW + 2 * 86_400_000, tasks })
   assert.deepEqual(due, [PROJECT])
@@ -465,8 +513,9 @@ test('a consolidator start resolves a live Router, records each run and leaves m
   assert.equal((await readMemoryConsolidationProject(PROJECT)).lastTrigger, 'auto')
 
   const overview = await consolidator.overview()
-  assert.deepEqual(overview.settings, { mode: 'blacklist' })
-  assert.deepEqual(overview.projects, [{ projectRoot: PROJECT, autoIntervalDays: 1, listed: false }])
+  assert.deepEqual(overview.settings, { mode: 'blacklist', autoIntervalDays: 1 })
+  assert.deepEqual(overview.projects, [{ projectRoot: PROJECT, listed: false }])
+  assert.deepEqual(overview.running, [])
   assert.ok(overview.log.length <= MAX_CONSOLIDATION_LOG)
   assert.equal(overview.log[0].event, 'completed')
   assert.equal(overview.log[0].trigger, 'auto')
@@ -484,7 +533,7 @@ test('a consolidator start resolves a live Router, records each run and leaves m
   missing.dispose()
 })
 
-test('automatic consolidation uses each project interval and the blacklist/whitelist mode', async () => {
+test('automatic consolidation uses the global interval, each project last attempt and the blacklist/whitelist mode', async () => {
   const roots = ['auto-a', 'auto-b', 'auto-c', 'auto-d', 'auto-e', 'auto-f'].map(name => join(home, name))
   for (const root of roots) await mkdir(root, { recursive: true })
   const tasks = roots.map((projectRoot, index) => ({
@@ -505,32 +554,40 @@ test('automatic consolidation uses each project interval and the blacklist/white
   await mkdir(join(home, '.dsh', 'superagent-lite'), { recursive: true })
   const key = root => createHash('sha256').update(root).digest('hex')
   const attempted = new Date(NOW).toISOString()
-  const seed = async (mode, records) => {
+  const seed = async (mode, autoIntervalDays, records) => {
     await writeFile(path, JSON.stringify({
-      version: 2,
-      settings: { mode },
-      projects: Object.fromEntries(records.map(([root, autoIntervalDays, listed]) => [key(root), {
-        projectRoot: root, autoIntervalDays, listed, lastAttemptAt: attempted,
+      version: 3,
+      settings: { mode, autoIntervalDays },
+      projects: Object.fromEntries(records.map(([root, listed, lastAttemptAt]) => [key(root), {
+        projectRoot: root, listed, lastAttemptAt,
       }])),
       log: [],
     }))
   }
-  // Blacklist: a listed project stays out even when its interval is due.
-  await seed('blacklist', [
-    [roots[0], 1, false], [roots[1], 1, true], [roots[2], 1, true], [roots[3], 7, false],
+  // Blacklist: a listed project stays out and a fresh project is not due.
+  const fresh = new Date(NOW + 1.5 * 86_400_000).toISOString()
+  await seed('blacklist', 1, [
+    [roots[0], false, attempted], [roots[1], true, attempted],
+    [roots[2], true, attempted], [roots[3], false, fresh],
+    [roots[4], false, fresh], [roots[5], false, fresh],
   ])
   assert.deepEqual(await consolidator.tick({ at: NOW + 2 * 86_400_000, tasks }), [roots[0]])
   await consolidator.idle()
-  // Whitelist: only listed projects participate.
-  await seed('whitelist', [
-    [roots[2], 1, true], [roots[3], 1, false], [roots[4], 1, false], [roots[5], 7, true],
+  // Whitelist: only listed projects participate, and a fresh one is not due.
+  await seed('whitelist', 1, [
+    [roots[0], false, fresh], [roots[1], false, fresh],
+    [roots[2], true, attempted], [roots[3], false, attempted],
+    [roots[4], false, attempted], [roots[5], true, fresh],
   ])
   assert.deepEqual(await consolidator.tick({ at: NOW + 2 * 86_400_000, tasks }), [roots[2]])
   await consolidator.idle()
-  // Each project keeps its own interval: e is due after two days, f is not.
-  await seed('blacklist', [[roots[4], 1, false], [roots[5], 30, false]])
-  assert.deepEqual(await consolidator.tick({ at: NOW + 2 * 86_400_000, tasks }), [roots[4]])
+  // The interval is global: a 30-day interval keeps a project that ran two days ago idle.
+  await seed('blacklist', 30, roots.map(root => [root, false, attempted]))
+  assert.deepEqual(await consolidator.tick({ at: NOW + 2 * 86_400_000, tasks }), [])
   await consolidator.idle()
+  // Manual only disables every project.
+  await seed('blacklist', null, roots.map(root => [root, false, attempted]))
+  assert.deepEqual(await consolidator.tick({ at: NOW + 2 * 86_400_000, tasks }), [])
   consolidator.dispose()
 })
 
@@ -542,8 +599,9 @@ test('the consolidation panel requires owner access, validates actions and start
   }
   const consolidator = {
     overview: async () => ({
-      settings: { mode: 'whitelist' },
-      projects: [{ projectRoot: PROJECT, autoIntervalDays: 7, listed: true }],
+      settings: { mode: 'whitelist', autoIntervalDays: 7 },
+      projects: [{ projectRoot: PROJECT, listed: true }],
+      running: [PROJECT],
       log: [{
         at: '2026-12-08T00:00:00.000Z', projectRoot: PROJECT, trigger: 'manual', event: 'completed',
         summary: { consolidated: 1, updated: 0, deleted: 0, skipped: 0 },
@@ -573,8 +631,9 @@ test('the consolidation panel requires owner access, validates actions and start
   }
   const initial = await request('GET')
   assert.equal(initial.status, 200)
-  assert.deepEqual(JSON.parse(initial.body).settings, { mode: 'whitelist' })
-  assert.deepEqual(JSON.parse(initial.body).projects, [{ projectRoot: PROJECT, autoIntervalDays: 7, listed: true }])
+  assert.deepEqual(JSON.parse(initial.body).settings, { mode: 'whitelist', autoIntervalDays: 7 })
+  assert.deepEqual(JSON.parse(initial.body).projects, [{ projectRoot: PROJECT, listed: true }])
+  assert.deepEqual(JSON.parse(initial.body).running, [PROJECT])
   assert.equal(JSON.parse(initial.body).log[0].event, 'completed')
   assert.deepEqual(JSON.parse(initial.body).limits.autoIntervalDays, MEMORY_CONSOLIDATION_INTERVALS)
   assert.deepEqual(JSON.parse(initial.body).limits.modes, MEMORY_CONSOLIDATION_MODES)
@@ -585,15 +644,16 @@ test('the consolidation panel requires owner access, validates actions and start
 
   const config = {
     mode: 'blacklist',
-    projects: [{ projectRoot: PROJECT, autoIntervalDays: 3, listed: false }],
+    autoIntervalDays: 3,
+    projects: [{ projectRoot: PROJECT, listed: false }],
   }
   const saved = await request('POST', undefined, config, { 'content-type': 'application/json' })
   assert.equal(saved.status, 200)
-  assert.deepEqual(JSON.parse(saved.body).settings, { mode: 'blacklist' })
+  assert.deepEqual(JSON.parse(saved.body).settings, { mode: 'blacklist', autoIntervalDays: 3 })
   assert.deepEqual(JSON.parse(saved.body).projects, config.projects)
   assert.deepEqual(calls.at(-1), { config })
   assert.equal((await request('POST', undefined, { mode: 'both' }, { 'content-type': 'application/json' })).status, 400)
-  assert.equal((await request('POST', undefined, { autoIntervalDays: 3 }, { 'content-type': 'application/json' })).status, 400)
+  assert.equal((await request('POST', undefined, { autoIntervalDays: 2 }, { 'content-type': 'application/json' })).status, 400)
   assert.equal((await request('POST', undefined, {
     mode: 'blacklist', projects: [{ projectRoot: PROJECT, autoIntervalDays: 2 }],
   }, { 'content-type': 'application/json' })).status, 400)
@@ -641,11 +701,11 @@ test('the consolidator output schema is accepted by the installed Host when pres
 test('the state document keeps only known project and log fields', async () => {
   const path = join(home, '.dsh', 'superagent-lite', 'memory-consolidation.json')
   await writeFile(path, JSON.stringify({
-    version: 2,
-    settings: { mode: 'whitelist' },
+    version: 3,
+    settings: { mode: 'whitelist', autoIntervalDays: 7 },
     projects: {
       a: {
-        projectRoot: PROJECT, autoIntervalDays: 7, listed: true,
+        projectRoot: PROJECT, listed: true,
         lastRunAt: '2026-12-08T00:00:00.000Z', ignored: 'x',
       },
       b: { projectRoot: 'relative' },
@@ -661,18 +721,18 @@ test('the state document keeps only known project and log fields', async () => {
     ],
   }))
   const state = await readMemoryConsolidationState()
-  assert.equal(state.version, 2)
-  assert.deepEqual(state.settings, { mode: 'whitelist' })
+  assert.equal(state.version, 3)
+  assert.deepEqual(state.settings, { mode: 'whitelist', autoIntervalDays: 7 })
   assert.equal(Object.keys(state.projects).length, 1)
   const record = Object.values(state.projects)[0]
   assert.equal(record.ignored, undefined)
-  assert.equal(record.autoIntervalDays, 7)
+  assert.equal(record.autoIntervalDays, undefined)
   assert.equal(record.listed, true)
   assert.equal(state.log.length, 1)
   assert.equal(state.log[0].ignored, undefined)
   assert.deepEqual(state.log[0].summary, { consolidated: 1 })
   await writeFile(path, JSON.stringify({ version: 99, settings: {}, projects: {} }))
-  assert.equal((await readMemoryConsolidationState()).version, 2)
+  assert.equal((await readMemoryConsolidationState()).version, 3)
 })
 
 test('an invalid skill deletion is rejected before the consolidation writes any field', async () => {
@@ -690,6 +750,34 @@ test('an invalid skill deletion is rejected before the consolidation writes any 
   }), /not managed by memory/)
   assert.equal(activations.length, 1)
   assert.equal((await store.readProject(root)).responsibilities, 'Keep this responsibility.')
+})
+
+test('a Dream run is a Router helper and does not take a panel worker slot', async () => {
+  const root = PROJECT
+  await store.writeProject(root, { responsibilities: 'Keep this responsibility.' })
+  const tasks = [{
+    id: 'e'.repeat(16),
+    title: 'Active worker',
+    projectRoot: PROJECT,
+    parentSessionId: 'router-no-slot',
+    workerSessionId: 'worker-active',
+    mode: 'change',
+    status: 'starting',
+    updatedAt: new Date(NOW).toISOString(),
+    createdAt: new Date(NOW).toISOString(),
+  }]
+  await saveWorkerSettings({ ...defaultWorkerSettings(), maxWorkers: 1 })
+  const { ctx } = consolidatorContext(structured(), { tasks, parent: routerAgent('router-no-slot') })
+  const consolidator = createMemoryConsolidator(ctx, { now: () => NOW, store })
+  assert.equal(occupiedSlots(ctx, tasks, NOW), 1)
+  assert.equal((await listTasks()).length, 0)
+  assert.deepEqual(await consolidator.start(root, { tasks }), { started: true, running: true })
+  await consolidator.idle()
+  // Dream is a helper, not a Task: it adds no Task record and therefore takes
+  // no slot from the panel's maxWorkers limit, even while that one slot is busy.
+  assert.equal((await listTasks()).length, 0)
+  assert.equal(occupiedSlots(ctx, tasks, NOW), 1)
+  consolidator.dispose()
 })
 
 test('consolidation runs under one Router are serialized so every helper claim survives', async () => {
