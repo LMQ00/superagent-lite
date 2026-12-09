@@ -709,6 +709,10 @@ export function createMemoryConsolidator(ctx, {
   checkIntervalMs = MEMORY_CONSOLIDATION_CHECK_MS, timeoutMs = MEMORY_CONSOLIDATION_TIMEOUT_MS,
 } = {}) {
   const runs = new Map()
+  // Helper claims are keyed by parent Session and a pending expectation is
+  // cleared for that whole parent, so consolidation runs must not overlap even
+  // when several projects or manual clicks arrive together.
+  let queue = Promise.resolve()
   let timer
 
   function startJob(projectRoot, { trigger, parent, tasks, at }) {
@@ -717,7 +721,7 @@ export function createMemoryConsolidator(ctx, {
     const running = runs.get(key)
     if (running) return { started: false, promise: running.promise }
     const record = { projectRoot: root, trigger, startedAt: new Date(at).toISOString() }
-    const job = (async () => {
+    const job = queue.then(async () => {
       try {
         const prior = (await readState()).projects[key]
         const previous = Date.parse(prior?.lastAttemptAt ?? prior?.lastRunAt ?? '')
@@ -742,7 +746,8 @@ export function createMemoryConsolidator(ctx, {
         ctx.logger?.warn(`superagent-lite memory consolidation: ${message}`)
         throw error
       }
-    })()
+    })
+    queue = job.catch(() => {})
     record.promise = job
     runs.set(key, record)
     job.finally(() => {

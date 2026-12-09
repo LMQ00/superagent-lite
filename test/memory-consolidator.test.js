@@ -450,17 +450,21 @@ test('the consolidation panel requires owner access, validates actions and start
 test('the consolidator output schema is accepted by the installed Host when present', async () => {
   if (!process.env.DSH_INSTALL_DIR) return
   const { pathToFileURL } = await import('node:url')
-  const schemaPath = join(process.env.DSH_INSTALL_DIR, 'node_modules', '@deepseek-ai', 'dsh-subagent', 'lib', 'index.js')
-  let module
+  const modulePath = join(process.env.DSH_INSTALL_DIR, 'node_modules', '@deepseek-ai', 'dsh-tools', 'lib', 'index.js')
+  let tools
   try {
-    module = await import(pathToFileURL(schemaPath))
+    tools = await import(pathToFileURL(modulePath))
   } catch {
     return
   }
-  const validate = module.validateStructuredOutput ?? module.validateSchema
-  if (typeof validate !== 'function') return
-  const sample = structured({ userProfile: 'A profile.' })
-  assert.doesNotThrow(() => validate(memoryConsolidationOutputSchema, sample))
+  if (typeof tools.assertObjectJsonSchema !== 'function' || typeof tools.validateJsonSchemaValue !== 'function') return
+  tools.assertObjectJsonSchema(memoryConsolidationOutputSchema)
+  assert.deepEqual(tools.validateJsonSchemaValue(memoryConsolidationOutputSchema, structured({
+    userProfile: 'A profile.',
+    knowledge: [{ action: 'add', scope: 'global', text: 'A reusable fact.' }],
+    skipped: ['A one-off detail.'],
+    workflowCandidates: 'none',
+  })), [])
 })
 
 test('the state document keeps only known project fields', async () => {
@@ -496,4 +500,50 @@ test('an invalid skill deletion is rejected before the consolidation writes any 
   }), /not managed by memory/)
   assert.equal(activations.length, 1)
   assert.equal((await store.readProject(root)).responsibilities, 'Keep this responsibility.')
+})
+
+test('consolidation runs under one Router are serialized so every helper claim survives', async () => {
+  const rootA = join(home, 'serial-a')
+  const rootB = join(home, 'serial-b')
+  await mkdir(rootA, { recursive: true })
+  await mkdir(rootB, { recursive: true })
+  await store.writeProject(rootA, { responsibilities: 'Project A responsibility.' })
+  await store.writeProject(rootB, { responsibilities: 'Project B responsibility.' })
+  const tasks = [rootA, rootB].map((projectRoot, index) => ({
+    id: String(index + 1).repeat(16),
+    title: `Serial ${index + 1}`,
+    projectRoot,
+    parentSessionId: 'router-serial',
+    workerSessionId: `worker-serial-${index}`,
+    mode: 'change',
+    status: 'completed',
+    updatedAt: new Date(NOW).toISOString(),
+    createdAt: new Date(NOW).toISOString(),
+  }))
+  const parent = routerAgent('router-serial')
+  const claims = []
+  const { claimHelper } = await import('../src/helper-guard.js')
+  const ctx = {
+    logger: { warn() {} },
+    agents: { get: id => id === parent.id ? parent : undefined, list: () => [parent] },
+    agentPresets: { composedPreset: () => 'superagent-lite' },
+    workingDirectory: { get: () => undefined },
+    subagents: {
+      async startActivation(spec) {
+        await new Promise(resolve => setTimeout(resolve, 10))
+        claims.push(Boolean(claimHelper(spec.parent.session.id)))
+        return { childId: 'serial-consolidator', result: Promise.resolve({ stopReason: 'completed', structured: structured() }) }
+      },
+    },
+  }
+  const consolidator = createMemoryConsolidator(ctx, { now: () => NOW, store })
+  const results = await Promise.all([
+    consolidator.runNow(rootA, { tasks }),
+    consolidator.runNow(rootB, { tasks }),
+  ])
+  assert.deepEqual(claims, [true, true])
+  assert.equal(results[0].summary.consolidated, 1)
+  assert.equal(results[1].summary.consolidated, 1)
+  await consolidator.idle()
+  consolidator.dispose()
 })
