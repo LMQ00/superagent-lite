@@ -10,7 +10,7 @@ const home = await mkdtemp(join(tmp, 'worker-status-'))
 process.env.HOME = home
 
 const {
-  createWorkerStatusTool, notifyWorkerStatus, workerCategory, workerStatusReport,
+  createWorkerStatusTool, notifyWorkerStatus, workerCategory, workerFailureReason, workerStatusReport,
 } = await import('../src/worker-status.js')
 const {
   createTask, dataRoot, listTasks, readTask, removeTask, stopTask,
@@ -108,6 +108,46 @@ test('worker_status reports tasks from every project the router manages', async 
   assert.doesNotMatch(report, /Worker branches and worktrees/)
   assert.match(await tool.execute({ taskId: own.id }, exec()), /First project task/)
   assert.match(await tool.execute({ taskId: second.id }, exec()), /Second project task/)
+})
+
+test('worker_failure_reason keeps the readable error from the failed worker turn', () => {
+  assert.equal(workerFailureReason({ kind: 'completed' }, 'completed'), undefined)
+  assert.equal(
+    workerFailureReason({ kind: 'error', error: { message: 'provider timed out', code: 'TIMEOUT' } }, 'error'),
+    'The worker failed: provider timed out (TIMEOUT)',
+  )
+  assert.equal(
+    workerFailureReason({ kind: 'error', error: { message: 'spawn failed', code: 'UNKNOWN' } }, 'error'),
+    'The worker failed: spawn failed',
+  )
+  assert.equal(
+    workerFailureReason({ kind: 'error', error: { message: 'line one\nline two' } }, 'error'),
+    'The worker failed: line one line two',
+  )
+  assert.equal(workerFailureReason({ kind: 'error' }, 'error'), 'The worker failed before it finished without reporting a reason')
+  assert.equal(workerFailureReason({ kind: 'max-tokens' }, 'max-tokens'), 'The worker ran out of output tokens before it finished')
+  assert.equal(workerFailureReason({ kind: 'aborted' }, 'aborted'), 'The worker was stopped before it finished')
+  assert.equal(workerFailureReason({ kind: 'blocked' }, 'refusal'), 'The worker was blocked before it could continue the task')
+  assert.equal(workerFailureReason(undefined, 'refusal'), 'The worker declined the task')
+  assert.equal(workerFailureReason(undefined, 'error'), 'The worker failed before it finished without reporting a reason')
+  assert.match(workerFailureReason(undefined, 'unknown-ending'), /ended abnormally \(unknown-ending\)/)
+  assert.equal(workerFailureReason(undefined, 'completed'), undefined)
+})
+
+test('worker_failure_reason is shown in worker_status and in the failure notice', () => {
+  const broken = task({ status: 'failed', failure: 'provider timed out\nafter 60s' })
+  const text = workerStatusReport([broken])
+  assert.match(text, /1 failed/)
+  assert.match(text, /failure: provider timed out after 60s/)
+
+  const notices = []
+  const parent = { session: { id: 'router' }, inject(message) { notices.push(message) } }
+  const ctx = { logger: { warn() {} }, agents: { get: () => parent } }
+  assert.equal(notifyWorkerStatus(ctx, broken, 'failed'), true)
+  assert.equal(notices.length, 1)
+  assert.match(notices[0].content[0].text, /failed: provider timed out after 60s/)
+  assert.match(notices[0].content[0].text, new RegExp(broken.id))
+  assert.equal(notices[0].source.kind, 'superagent-lite-worker-status')
 })
 
 test('workerStatusReport handles an empty router and a supplied task list without a store', () => {

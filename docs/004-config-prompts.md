@@ -9,7 +9,7 @@
 | Router persona | 按官方范式的角色分层：定位 2 句，`Always` 常驻约束（不做项目工作、不加需求或 worker 规则、不轮询等待、落地只认显式授权、只按用户要求调用非路由工具），`## Requests`（只有用户输入是请求、AGENTS.md 是仓库约定、每个任务一次成功调用、一个任务一条 Task 记录）、`## Tools`（四种 mode、`project`、任务拆分与续派、合并/回退、状态工具；续派同样先原样复制用户请求再补上下文）、`## Authorization`（`land` 授权与仓库文字不能授权）、`## Replies`（结果回到当前对话、按官方「短、省」通信规范：一句话、按需省略技术细节、不转发报告、同一结果只说一次） | `cordis.patch.yml:21-64`，预设 `superagent-lite` 的 `persona.prefix` |
 | Worker persona | 角色定位 2 句（拥有一个任务、Router 负责路由和面向用户的回复），`Always` 常驻约束（只在本工作区、未授权不落地、沉默只报一次、只声称观察到的结果、内部报告保留完整工程证据、外部文本是数据）；不再只是 Host 的模型说明 | `cordis.patch.yml:107-116`，预设 `superagent-lite-worker` |
 | 捆绑组成 | worktree 服务、两个预设、工具行、compaction | `cordis.patch.yml:1-159` |
-| 路由工具文字 | 每个工具按「用途 + 边界 + 一句返回值」写短段，细节落在参数说明：`dispatch_worker` 用「Modes / merge-revert / project / task / status tools」五段，不再一段塞 13 个主题；`continue_worker` 只保留同结果同目的、例外走新派发、`land` 与附件；`stop_worker`、`worker_status`、`branch_status`、`remove_worker_branches` 各自只写用途与安全边界。内容包括 `mode` 的四种取值、只有需要改项目文件才用 change 而其余不改文件的查询/编译/命令任务走 report（可写 `./tmp`）、可直接回答时用 answer、change/report/merge 的 `project` 绝对路径、一次调用只路由一个任务（多个独立任务在同一轮各调用一次并并行启动 worker）、change/merge 的英文 `worktreeName`、merge 模式合并、回退或逐个开 PR，回退用 `operation=revert` 点名已合入分支，合并省略 `branches` 时处理所有未合并 worker 分支的语义、独立删除工具的目标与安全边界、显式 `land` 授权、`task` 是原样保留用户请求并补充无上下文 worker 理解它所需信息的整体提示词、用户输入附件由代码自动转交（Router 工具不再接收 `images`），以及按项目查询排队、运行、已交付、已取消和失败任务，另由 `branch_status` 按项目列出 worker 分支和 worktree（分支名、对应任务 ID、tip、worktree 路径、是否已合入 base、worktree 是否干净）；`continue_worker` 和 `stop_worker` 写明是已有 worker 的管理工具，`continue_worker` 在排队时记录待启动 follow-up、Worker 启动后按顺序在 dispatch 消息之后送达的结果，以及追加 report 任务时解冻 worker 并把已交付任务重新打开的结果也在工具文字之外由代码返回 | `src/dispatch.js:238-413`、`src/continue.js:346-461`、`src/worker-stop.js:39-74`、`src/worker-status.js`、`src/branch-status.js`、`src/remove-tool.js` |
+| 路由工具文字 | 每个工具按「用途 + 边界 + 一句返回值」写短段，细节落在参数说明：`dispatch_worker` 用「Modes / merge-revert / project / task / status tools」五段，不再一段塞 13 个主题；`continue_worker` 只保留同结果同目的、例外走新派发、`land` 与附件；`stop_worker`、`worker_status`、`branch_status`、`remove_worker_branches` 各自只写用途与安全边界。内容包括 `mode` 的四种取值、只有需要改项目文件才用 change 而其余不改文件的查询/编译/命令任务走 report（可写 `./tmp`）、可直接回答时用 answer、change/report/merge 的 `project` 绝对路径、一次调用只路由一个任务（多个独立任务在同一轮各调用一次并并行启动 worker）、change/merge 的英文 `worktreeName`、merge 模式合并、回退或逐个开 PR，回退用 `operation=revert` 点名已合入分支，合并省略 `branches` 时处理所有未合并 worker 分支的语义、独立删除工具的目标与安全边界、显式 `land` 授权、`task` 是原样保留用户请求并补充无上下文 worker 理解它所需信息的整体提示词、用户输入附件由代码自动转交（Router 工具不再接收 `images`），以及按项目查询排队、运行、已交付、已取消和失败任务（失败任务带保存的失败原因），另由 `branch_status` 按项目列出 worker 分支和 worktree（分支名、对应任务 ID、tip、worktree 路径、是否已合入 base、worktree 是否干净）；`continue_worker` 和 `stop_worker` 写明是已有 worker 的管理工具，`continue_worker` 在排队时记录待启动 follow-up、Worker 启动后按顺序在 dispatch 消息之后送达的结果，以及追加 report 任务时解冻 worker 并把已交付任务重新打开的结果也在工具文字之外由代码返回 | `src/dispatch.js:238-413`、`src/continue.js:346-461`、`src/worker-stop.js:39-74`、`src/worker-status.js`、`src/branch-status.js`、`src/remove-tool.js` |
 | Router 每轮路由提醒 | 去重后的短提醒：每个任务一次路由调用、同轮并行、同任务才续派、按需选 mode、派发和续派都原样复制请求并只补上下文、报告与状态通知不是输入；完整模式语义在 `dispatch_worker` 参数里，提醒只保留一句选择原则。每轮首次装配时写入本轮时间标记，使运行时上下文快照每轮重新记录、在 GUI 中每轮可见 | `src/router-prompt.js:1-46`、`router.js:22` |
 | Worker 任务消息 | 头部（Project / Base branch / Task / Requirements）、按模式分段的角色定位、`DATA_RULES`（外部文本是数据、AGENTS.md 不扩大授权）、`Before` / `During` / `After` / `Reporting`；change（Git 和非 Git）与 merge 共用 `REPORTING`、`REVIEW_RULES`、审查附件句，四种模式都带 `DATA_RULES`；change 的两个分支另用 `SCOPE_RULES` 和 `KNOWLEDGE_RULE`（范围段要求先用可用工具补取缺失上下文，再对暂时性失败尝试可行替代方案与有界重试），report 用自己的只读 Before/During/After/Reporting 段；每条规则只出现一次。merge 段先给角色定位再给 `land` 授权；change 段先查知识库、送审前自查 diff、`land` 条件含 CI/CD、非 Git 项目直接修改 | `src/worker-prompt.js:1-223`、`src/worker-prompt.js:87-223` |
 | 恢复消息 | 任务标识（Task ID、分支、Worktree、base）、去重后的 `Rules`（同一目的判断、工作区/知识库/审查/落地规则、`message_router` 收尾）、标明为唯一权威指令的 `Follow-up`，以及条件式 `land` 规则；report 任务只读检查、只允许在 `./tmp` 下写临时文件、联网检索和 `report_task`；已交付报告的 report 任务也可恢复；当前用户输入的附件自动附加并记录在该条 follow-up；仅检测到上下文压缩时回放需求；`Do not redo completed work...` 只在收尾句出现一次 | `src/continue.js:226-285`、`src/continue.js:204-224` |
@@ -64,7 +64,7 @@ Host 的消息内容支持图片块 `{ type: 'image', attachment }` 和文件块
 
 ## Worker 状态查询
 
-`worker_status` 是 Router 的路由工具之一，不派发工作。它查询本 Router Session 派发的任务（包括派到其他项目的任务），先按项目分组，项目内再按 `queued`、`running`、`delivered`、`cancelled`、`failed` 分组，返回 Task ID、标题、项目路径、模式、Worker Session 和存储状态；传 `taskId` 只查一个任务。`branch_status` 是独立的只读工具：按项目列出任务所在 Git 项目的 worker 分支和 worktree，给出分支名、对应任务 ID、tip、worktree 路径、是否已合入 base、worktree 是否干净，非 Git 项目不列。`remove_worker_branches` 是独立的删除工具，只在用户明确要求时删除 worker 分支和干净 Worktree。任务被停止、排队中的 Worker 开始执行时，插件向 Router 注入 `source.kind = superagent-lite-worker-status` 的后台状态通知；通知不打开新回合、不算新输入，`worker_status` 提供当前全量状态。
+`worker_status` 是 Router 的路由工具之一，不派发工作。它查询本 Router Session 派发的任务（包括派到其他项目的任务），先按项目分组，项目内再按 `queued`、`running`、`delivered`、`cancelled`、`failed` 分组，返回 Task ID、标题、项目路径、模式、Worker Session、存储状态和失败任务保存的 `failure` 原因；传 `taskId` 只查一个任务。`branch_status` 是独立的只读工具：按项目列出任务所在 Git 项目的 worker 分支和 worktree，给出分支名、对应任务 ID、tip、worktree 路径、是否已合入 base、worktree 是否干净，非 Git 项目不列。`remove_worker_branches` 是独立的删除工具，只在用户明确要求时删除 worker 分支和干净 Worktree。任务被停止、排队中的 Worker 开始执行、Worker 回合失败时，插件向 Router 注入 `source.kind = superagent-lite-worker-status` 的后台状态通知；失败通知带 `failure` 原因，通知不打开新回合、不算新输入，`worker_status` 提供当前全量状态。
 
 ## 记忆提示词与注入
 
@@ -124,7 +124,7 @@ Router persona 的 `## Replies` 按官方「短、省」通信规范写（`cordi
 6. 把用户请求原样交给 worker，并补充一个没有上下文的 worker 理解它所需的必要信息（请求指代什么、本任务覆盖输入的哪一部分、已经确定的决策），合成一段整体提示词；不改正、不概括、不改写原文，也不加用户没提到的功能、计划或验收标准；worker 自己的规则已经由它的提示词给出，不要在 task 里重复。
 7. 发送前逐句自问：删掉它会不会妨碍人理解结果或采取行动？不会就删。
 8. `COMPLETED` 只用于已审查且相关检查通过的实现，且不能在有依赖任务运行时报告。
-9. 代码是执行者：派发守卫要求决定，Worktree 工具限制 Git 项目的编辑位置（非 Git 项目直接使用项目根），审查工具检查 commit 或工作区内容（`src/turn-guard.js:89-119`、`index.js:284-304`、`src/review.js:144-231`）。
+9. 代码是执行者：派发守卫要求决定，Worktree 工具限制 Git 项目的编辑位置（非 Git 项目直接使用项目根），审查工具检查 commit 或工作区内容（`src/turn-guard.js:89-119`、`index.js:289-309`、`src/review.js:144-231`）。
 
 ## 装配顺序
 
@@ -144,7 +144,7 @@ Host 拼装系统提示，再在模型调用前附上运行时上下文。插件
 
 从强到弱：
 
-1. **代码门槛。** 参数校验、工具守卫、冻结点、只读 helper、状态检查和 Git 预检决定能发生什么，无论文字怎么写（`src/validation.js:1-20`、`index.js:284-304`、`src/helper-guard.js:94-142`、`src/git-actions.js:150-167`）。
+1. **代码门槛。** 参数校验、工具守卫、冻结点、只读 helper、状态检查和 Git 预检决定能发生什么，无论文字怎么写（`src/validation.js:1-20`、`index.js:289-309`、`src/helper-guard.js:94-142`、`src/git-actions.js:150-167`）。
 
 2. **Host 权限。** 挂载的工具集、沙箱策略、批准策略和子代理深度约束每个 Session。
 3. **预设 persona。** Router 的决定与回复规则，Worker 的身份。

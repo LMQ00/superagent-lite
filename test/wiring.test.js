@@ -197,6 +197,83 @@ test('web panels register on both the legacy requestRejection and the newer conn
   }
 })
 
+test('apply turns a failed worker turn into the task failure and a router notice', async () => {
+  const { apply } = await import('../index.js')
+  const { createTask, linkWorkerSession, readTask, removeTask } = await import('../src/task-store.js')
+  const { createWorkerStatusTool } = await import('../src/worker-status.js')
+  const taskId = 'abcdefabcdefabce'
+  const workerSessionId = 'worker-failure-detail'
+  assert.equal(await createTask({
+    id: taskId,
+    title: 'Diagnose the failure',
+    task: 'Report the diagnosis.',
+    mode: 'report',
+    git: false,
+    parentSessionId: 'router',
+    projectRoot: home,
+    workerSessionId,
+    status: 'running',
+    createdAt: new Date().toISOString(),
+  }), true)
+  await linkWorkerSession(taskId, workerSessionId)
+  const listeners = new Map()
+  const notices = []
+  const router = {
+    id: 'router',
+    session: { id: 'router' },
+    inject(message) { notices.push(message) },
+  }
+  const worker = {
+    id: workerSessionId,
+    status: 'running',
+    session: { id: workerSessionId, header: { origin: 'subagent', parentSession: 'router' } },
+    ctx: {
+      systemPrompt: { context: () => () => {} },
+      tools: { guard() { return () => {} }, register() { return () => {} } },
+    },
+  }
+  const agents = new Map([[router.id, router], [worker.id, worker]])
+  const ctx = {
+    logger: { warn() {} },
+    inject() {},
+    effect() { return () => {} },
+    on(name, handler) { listeners.set(name, handler) },
+    agents: { get: id => agents.get(id), list: () => [] },
+    agentPresets: { composedPreset: () => 'superagent-lite' },
+    subagents: { resolveMaxDepth: () => 1 },
+    worktrees: { async create() { throw new Error('not used') } },
+    sandboxPolicy: { resolve: () => ({ mode: 'danger-full-access' }) },
+    workingDirectory: { get: session => session.id === workerSessionId ? home : undefined, async set() {} },
+    systemPrompt: { context: () => () => {} },
+    tools: { register() { return () => {} } },
+  }
+  await apply(ctx)
+  await listeners.get('agent/created')({ agent: worker })
+  const error = { message: 'provider timed out after 60s', code: 'TIMEOUT' }
+  listeners.get('session/event')(worker.session, { type: 'turn/end', seq: 3, data: { turn: 1, reason: { kind: 'error', error } } })
+  listeners.get('subagent/end')({ id: workerSessionId, parentSessionId: 'router', stopReason: 'error' })
+
+  let task
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    task = await readTask(taskId)
+    if (task.status === 'failed') break
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  assert.equal(task.status, 'failed')
+  assert.match(task.failure, /provider timed out after 60s/)
+  assert.match(task.failure, /TIMEOUT/)
+  assert.equal(notices.length, 1)
+  assert.equal(notices[0].source.kind, 'superagent-lite-worker-status')
+  assert.match(notices[0].content[0].text, /provider timed out after 60s/)
+  assert.match(notices[0].content[0].text, new RegExp(taskId))
+  const status = await createWorkerStatusTool().execute(
+    { taskId },
+    { agent: router, signal: new AbortController().signal },
+  )
+  assert.match(status, /provider timed out after 60s/)
+  await removeTask(taskId)
+})
+
 test('apply reclaims a stale running record without a live worker', async () => {
   const { createTask, listTasks, readTask } = await import('../src/task-store.js')
   const { STALE_ACTIVE_MS } = await import('../src/launch-queue.js')
