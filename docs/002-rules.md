@@ -4,17 +4,17 @@
 
 ## 两条路径
 
-新工作与已有工作走不同入口，互不接管。Router 先判断输入是否是一个任务：只有明确要求做某件事的输入才是任务；顾虑、评论、提问或信息性说明不是任务，不派 worker，只直接回答、必要时追问一个澄清问题或按问题用 `worker_status` / `branch_status`，没有状态工具可用时用 `mode=answer` 记录这个决定。只询问 worker 或任务状态时走 `worker_status`，只询问项目 worker 分支和 worktree 时走 `branch_status`，用户明确要求删除 worker 分支和 worktree 时走独立的 `remove_worker_branches`，这些都不创建也不延续工作。
+新工作与已有工作走不同入口，互不接管。Router 先判断输入是否是一个任务：明确要求做某件事的输入和需要核实的问题都是任务；顾虑、评论、信息性说明，和能从对话或已有知识直接回答、无需核实的提问不是任务，不派 worker，只直接回答、必要时追问一个澄清问题或按问题用 `worker_status` / `branch_status`，没有状态工具可用时用 `mode=answer` 记录这个决定。只询问 worker 或任务状态时走 `worker_status`，只询问项目 worker 分支和 worktree 时走 `branch_status`，用户明确要求删除 worker 分支和 worktree 时走独立的 `remove_worker_branches`，这些都不创建也不延续工作。
 
 ### 新工作
 
-确认输入里有任务后，把用户输入拆成几个任务，每个新任务各得到一次路由决定：新任务用 `dispatch_worker`，与正在工作的 worker 重合或属于补充的任务用 `continue_worker`。这个调用在 Router 回答前记录该任务的派发决定。 输入里的每个独立任务各一次调用，同一轮可以并行发出多个，每个调用启动自己的 worker；只有顾虑、评论、提问或信息性说明的输入不拆任务、不派 worker，用 `mode=answer` 记录一次即可。
+确认输入里有任务后，把用户输入拆成几个任务，每个新任务各得到一次路由决定：新任务用 `dispatch_worker`，与正在工作的 worker 重合或属于补充的任务用 `continue_worker`。这个调用在 Router 回答前记录该任务的派发决定。 输入里的每个独立任务各一次调用，同一轮可以并行发出多个，每个调用启动自己的 worker；只有顾虑、评论、信息性说明，或能从对话或已有知识直接回答、无需核实的提问，不拆任务、不派 worker，用 `mode=answer` 记录一次即可。
 
 - `mode` 必填，取值 `change`、`report`、`answer` 或 `merge`；删除 worker 分支和 worktree 不是 mode，由独立工具 `remove_worker_branches` 处理（`src/validation.js:1-101`）。
 - 把用户输入拆成几个任务：每个新任务需要自己的 `dispatch_worker` 调用和 worker，有两个任务就派两个 worker；和正在工作的 worker 有重合，或只是补充、修正它的任务时，用 `continue_worker` 交给同一个 worker（`src/router-prompt.js:1-48`、`src/dispatch.js:238-413`、`src/continue.js:349`）。
-- 只有需要改项目文件时才走 `mode=change`；用户明确要求查询、诊断、查证、编译、构建，或只靠命令执行就能完成或获知的任务作为一个新任务时走 `mode=report`，为它单独派一个 report worker，只可写 `./tmp` 临时文件，不直接回答，也不要把这个任务写进另一个 worker 的整体提示词。
+- 只有需要改项目文件时才走 `mode=change`；需要核实的问题，或用户明确要求查询、诊断、查证、编译、构建、只靠命令执行就能完成或获知的任务作为一个新任务时走 `mode=report`，为它单独派一个 report worker，只可写 `./tmp` 临时文件，不直接回答，也不要把这个任务写进另一个 worker 的整体提示词。
 - 给 worker 的 `task` 是一段整体提示词，`dispatch_worker` 和 `continue_worker` 都一样：先原样复制用户的原始请求，再补充一个没有上下文的 worker 理解它所需的信息（请求指代什么、本任务覆盖输入的哪一部分、已经确定的决策）；不改正、不概括、不改写原文，也不增加用户未提到的功能、计划或验收标准（`src/dispatch.js:241-251`、`src/continue.js:349`、`src/router-prompt.js:8`、`src/router-prompt.js:12`）。
-- `mode=answer` 不派 worker：输入不是任务（顾虑、评论、提问或信息性说明），或只需直接回答、无需项目工作或查证时，Router 直接回答、必要时只追问一个澄清问题，不建 Worktree、不建 Task、不写 Task 记录，也不接受 `project`（`src/validation.js:61-64`、`src/dispatch.js:286-289`、`src/router-prompt.js:4-5`、`cordis.patch.yml:34-36`）。
+- `mode=answer` 不派 worker：输入不是任务（顾虑、评论、信息性说明，或能从对话或已有知识直接回答、无需核实的提问）时，Router 直接回答、必要时只追问一个澄清问题，不建 Worktree、不建 Task、不写 Task 记录，也不接受 `project`（`src/validation.js:61-64`、`src/dispatch.js:286-289`、`src/router-prompt.js:4-5`、`cordis.patch.yml:34-36`）。
 - `mode=change`、`mode=report` 或 `mode=merge` 创建一个 Task 和一个 Worker Session。`mode=answer` 不创建 Task 或 Worker；`remove_worker_branches` 是独立的管理工具，也不创建 Task 或 Worker。`title` 1–120 字符，`task` 1–20,000 字符；`project` 必填为项目绝对路径，它就是面板项目筛选使用的项目根，可以指向 Router 当前目录之外的项目（`src/validation.js:30-38`、`src/validation.js:58-94`）。
 - `mode=change` 和 `mode=merge` 还要求 `worktreeName`：1–4 个英文小写 kebab-case 短词，最多 32 字符，如 `fix-plan-color`；中文标题要翻译成英文，不能用中文、拼音或通用名。Git 项目用它决定新 Task 的 Worktree 和 worker 分支名，非 Git 项目只记录该字段、不创建 Worktree（`src/validation.js:13-24`、`src/worktree-tool.js:43-47`、`src/dispatch.js`）。
 - Task ID 是 `[agent.id, callId]` 的 SHA-256 前 16 位十六进制（`src/dispatch.js:292`）。
