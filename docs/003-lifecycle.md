@@ -173,7 +173,7 @@ Router 可以用 `stop_worker` 停止运行中、排队中或已经报告但 wor
 
 面板的「删除分支」不要求 Task 已合并。它只在一个 Task 仍有 worker 分支时出现；运行中的 Task 不能删除分支。删除先移除该 Task 登记且干净的工作树，再删除分支，记录 `branchDeletedAt` 并清空 `worktree`；工作树有未提交改动、移除失败或分支仍被其他工作树检出时拒绝（`./tmp` 下未跟踪临时文件不算脏，移除前清掉）。删除后非失败的 Task 显示为已完成，失败 Task 保持失败（`src/merge.js:164-213`、`src/git-actions.js:346-352`）。Router 的 `remove_worker_branches` 复用同一组删除函数和限制：Task ID 按记录找到分支，直接给分支名时只接受本插件创建的 `sl-*` 分支或 `.agents/worktrees/` 下的 Worktree（`src/remove-tool.js:27-94`）。
 
-不需要 Worker 的输入不是 Task：只有明确要求做某件事的输入才是任务；顾虑、评论、提问或信息性说明不是任务，`dispatch_worker` 收到 `mode=answer` 时直接返回未委派，不建 Worktree、不建 Task、不写 Task 记录，也不接受 `project`，回合直接回答或只追问一个澄清问题；独立的 `remove_worker_branches` 同样不建 Task 或 Worker，但会删除指定的 worker 分支和干净 Worktree；用户明确要求的查询、诊断、查证、编译、构建或命令执行等不改项目文件的任务作为一个新任务时走 `mode=report`，各自创建 report Task 并启动独立 worker（`src/router-prompt.js:4-5`、`cordis.patch.yml:34-36`、`src/dispatch.js:286-289`、`src/remove-tool.js:27-94`）。
+不需要 Worker 的输入不是 Task：明确要求做某件事的输入和需要核实的问题都是任务；顾虑、评论、信息性说明，和能从对话或已有知识直接回答、无需核实的提问不是任务，`dispatch_worker` 收到 `mode=answer` 时直接返回未委派，不建 Worktree、不建 Task、不写 Task 记录，也不接受 `project`，回合直接回答或只追问一个澄清问题；独立的 `remove_worker_branches` 同样不建 Task 或 Worker，但会删除指定的 worker 分支和干净 Worktree；需要核实的问题，或用户明确要求的查询、诊断、查证、编译、构建或命令执行等不改项目文件的任务作为一个新任务时走 `mode=report`，各自创建 report Task 并启动独立 worker（`src/router-prompt.js:4-5`、`cordis.patch.yml:34-36`、`src/dispatch.js:286-289`、`src/remove-tool.js:27-94`）。
 
 
 ## 失败与恢复
