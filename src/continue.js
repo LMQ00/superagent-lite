@@ -157,6 +157,45 @@ function resumeRefusal(task) {
 }
 
 /**
+ * A worker that is still running, or a branch merged or removed without the
+ * plugin recording it, must not receive a follow-up. The recorded branch is the
+ * fact to check: `branchDeletedAt` is only written by plugin deletions, and a
+ * branch merged without an approved review has no reviewed HEAD to compare.
+ */
+async function branchRefusal(ctx, task, signal) {
+  if (task.mode === 'report' || task.git === false) return undefined
+  if (task.branchDeletedAt) {
+    return `The worker branch for task ${task.id} was deleted; dispatch new work instead of resuming it`
+  }
+  const branch = task.worktree?.branch
+  const root = task.projectRoot
+  if (typeof branch !== 'string' || !branch || typeof root !== 'string' || !root || !existsSync(root)) return undefined
+  let tip
+  try {
+    tip = await runCommand(ctx, ['rev-parse', '--verify', `refs/heads/${branch}^{commit}`], root, signal)
+  } catch {
+    signal?.throwIfAborted()
+    // Only a live repository can report a missing branch. A project that is no
+    // longer a repository has no branch to protect; a recorded worktree that
+    // disappears is handled by resumeRefusal.
+    const repository = await runCommand(ctx, ['rev-parse', '--git-dir'], root, signal).then(() => true, () => false)
+    if (!repository) return undefined
+    return `The worker branch for task ${task.id} was deleted; dispatch new work instead of resuming it`
+  }
+  // A branch without its own commits is not merged work, even when the base
+  // branch advanced past the commit it was created from.
+  const base = task.baseBranch ?? task.worktree?.sourceBranch
+  const baseCommit = task.worktree?.baseCommit ?? task.baseCommit
+  if (typeof base !== 'string' || !base || base === branch || tip === baseCommit) return undefined
+  const baseTip = await runCommand(ctx, ['rev-parse', '--verify', `refs/heads/${base}^{commit}`], root, signal)
+    .catch(() => undefined)
+  if (!baseTip) return undefined
+  const merged = await runCommand(ctx, ['merge-base', '--is-ancestor', tip, baseTip], root, signal)
+    .then(() => true, () => false)
+  return merged ? `Task ${task.id} is already merged into ${base}; dispatch new work instead of resuming it` : undefined
+}
+
+/**
  * The panel derives a completed row from the Git facts but no longer writes
  * them back. A Task whose reviewed commit already reached its base branch (or
  * whose exact pull request was merged) is finished, so reopening it must stay
@@ -371,6 +410,11 @@ export function createContinueTool(ctx) {
       const switchedToGit = stored.git === false && record.git !== false
       const requestedLand = validateLandFlag(land)
       if (record.git === false && requestedLand) throw new Error('Landing requires a git repository; this project is not under git')
+      // Check the recorded branch before every delivery path, including a
+      // worker that still reports running: a merged or hand-deleted branch
+      // must not receive the follow-up.
+      const refused = await branchRefusal(ctx, record, exec.signal)
+      if (refused) throw new Error(refused)
       const granted = requestedLand && record.land !== true
       const effectiveLand = record.land === true || requestedLand
       const attachments = await collectUserAttachments(ctx, parent.session, {

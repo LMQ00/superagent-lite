@@ -272,7 +272,8 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | `A 16-character lowercase hexadecimal task ID is required` | `stop_worker` 的 `taskId` 缺失或不是 16 位小写十六进制；传任务行里显示的任务 ID |
 | `Task <id> is already <status>; there is no worker to stop` | 该 Task 已经结束（例如 `review-required`、`merged`），没有当前执行可终止；用 `continue_worker` 恢复或重新派发 |
 | `Task <id> is already merged; dispatch new work instead of resuming it` | Task 已合并或已完成；已发布的工作不再续派，新需求重新派发 |
-| `The worker branch for task <id> was deleted; dispatch new work instead of resuming it` | worker 分支已被删除；重新派发任务，让新 worker 建自己的分支 |
+| `Task <id> is already merged into <base>; dispatch new work instead of resuming it` | 记录里的 worker 分支 tip 已包含在 base 分支中（即使 worker 仍在运行或没有 approved review）；已发布的工作不再续派，新需求重新派发 |
+| `The worker branch for task <id> was deleted; dispatch new work instead of resuming it` | worker 分支已被删除：插件记录了 `branchDeletedAt`，或 `refs/heads/<branch>` 实际已不存在（包括手工 `git branch -D`、记录里 worktree 路径还在、没有 approved review 的情况）；不投递、不改任务记录，重新派发任务让新 worker 建自己的分支 |
 | `The worktree recorded for task <id> is gone; dispatch new work instead of resuming it` | Task 记录的 Worktree 目录已不存在；重新派发，不要再恢复旧路径 |
 | `Task <id> is <status> and can no longer be resumed; dispatch new work instead` | Task 处于 `awaiting-ci`、`publishing`、`merging`、`delivery-blocked` 等已进入交付或交付失败的状态，不再是可续派的未发布工作；等它结束或重新派发 |
 | `Merging is performed by a newly dispatched merge worker; this task may only push or open a pull request.` | change worker 的 `land` 只授权推送/PR；合并请求要由 router 派发 `mode=merge` 的 merge worker |

@@ -84,6 +84,32 @@ function gitContext(base, script) {
   }
 }
 
+// A real repository answers the branch facts `continue_worker` now checks;
+// the scripted context above can only answer the merge and pull-request calls.
+async function repoFixture(prefix) {
+  const root = await mkdtemp(join(tmp, prefix))
+  await git(['init', '-b', 'main'], root)
+  await writeFile(join(root, 'notes.txt'), 'original\n')
+  await git(['add', 'notes.txt'], root)
+  await git(['commit', '-m', 'initial'], root)
+  const baseCommit = await git(['rev-parse', 'HEAD'], root)
+  await git(['switch', '-q', '-c', 'sl-test'], root)
+  await writeFile(join(root, 'notes.txt'), 'updated\n')
+  await git(['commit', '-am', 'change notes'], root)
+  return { root, baseCommit }
+}
+
+async function repoTask(id, repo, fields = {}) {
+  const { createTask } = await import('../src/task-store.js')
+  await createTask({
+    id, title: 'Task', task: originalTask, parentSessionId: 'router', projectRoot: repo.root,
+    baseCommit: repo.baseCommit, baseBranch: 'main', workerSessionId: 'worker', status: 'running',
+    worktree: { path: repo.root, branch: 'sl-test', baseCommit: repo.baseCommit },
+    createdAt: new Date().toISOString(),
+    ...fields,
+  })
+}
+
 function context(sends, worker, onSend, sessionQuery) {
   return {
     agents: { get: () => typeof worker === 'string' ? { status: worker } : worker },
@@ -624,6 +650,201 @@ test('continue_worker refuses a task whose recorded worktree is gone', async () 
     /The worktree recorded for task .* is gone; dispatch new work instead of resuming it/,
   )
   assert.equal((await readTask(id)).status, 'failed')
+})
+
+test('continue_worker refuses a running worker whose branch was merged without an approved review', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const { readTask } = await import('../src/task-store.js')
+  const repo = await repoFixture('continue-running-merged-')
+  try {
+    await git(['switch', '-q', 'main'], repo.root)
+    await git(['merge', '--no-ff', '--no-edit', 'sl-test'], repo.root)
+    const id = 'a100000000000001'
+    await repoTask(id, repo)
+    const sends = []
+    const tool = createContinueTool(gitContext(context(sends, 'running')))
+    await assert.rejects(
+      tool.execute({ taskId: id, task: 'More work' }, { agent: { id: 'router' }, signal: new AbortController().signal }),
+      /is already merged into main; dispatch new work instead of resuming it/,
+    )
+    assert.equal(sends.length, 0)
+    const task = await readTask(id)
+    assert.equal(task.status, 'running')
+    assert.deepEqual(task.followUps ?? [], [])
+    assert.equal(task.land, undefined)
+  } finally {
+    await rm(repo.root, { recursive: true, force: true })
+  }
+})
+
+test('continue_worker refuses a running worker whose branch was fast-forward merged', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const { readTask } = await import('../src/task-store.js')
+  const repo = await repoFixture('continue-running-ff-merged-')
+  try {
+    await git(['switch', '-q', 'main'], repo.root)
+    await git(['merge', '--ff-only', 'sl-test'], repo.root)
+    const id = 'a100000000000008'
+    await repoTask(id, repo)
+    const sends = []
+    const tool = createContinueTool(gitContext(context(sends, 'running')))
+    await assert.rejects(
+      tool.execute({ taskId: id, task: 'More work' }, { agent: { id: 'router' }, signal: new AbortController().signal }),
+      /is already merged into main; dispatch new work instead of resuming it/,
+    )
+    assert.equal(sends.length, 0)
+    const task = await readTask(id)
+    assert.equal(task.status, 'running')
+    assert.deepEqual(task.followUps ?? [], [])
+  } finally {
+    await rm(repo.root, { recursive: true, force: true })
+  }
+})
+
+test('continue_worker refuses a running worker whose branch was deleted by hand', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const { readTask } = await import('../src/task-store.js')
+  const repo = await repoFixture('continue-running-deleted-')
+  try {
+    await git(['switch', '-q', 'main'], repo.root)
+    await git(['branch', '-D', 'sl-test'], repo.root)
+    const id = 'a100000000000002'
+    await repoTask(id, repo)
+    const sends = []
+    const tool = createContinueTool(gitContext(context(sends, 'running')))
+    await assert.rejects(
+      tool.execute({ taskId: id, task: 'More work' }, { agent: { id: 'router' }, signal: new AbortController().signal }),
+      /The worker branch for task .* was deleted; dispatch new work instead of resuming it/,
+    )
+    assert.equal(sends.length, 0)
+    const task = await readTask(id)
+    assert.equal(task.status, 'running')
+    assert.deepEqual(task.followUps ?? [], [])
+    assert.equal(task.branchDeletedAt, undefined)
+  } finally {
+    await rm(repo.root, { recursive: true, force: true })
+  }
+})
+
+test('continue_worker refuses a settled task whose branch was merged without an approved review', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const { readTask } = await import('../src/task-store.js')
+  const repo = await repoFixture('continue-settled-merged-')
+  try {
+    await git(['switch', '-q', 'main'], repo.root)
+    await git(['merge', '--no-ff', '--no-edit', 'sl-test'], repo.root)
+    const id = 'a100000000000003'
+    await repoTask(id, repo, { status: 'review-required' })
+    const sends = []
+    const tool = createContinueTool(gitContext(context(sends)))
+    await assert.rejects(
+      tool.execute({ taskId: id, task: 'More work' }, { agent: { id: 'router' }, signal: new AbortController().signal }),
+      /is already merged into main; dispatch new work instead of resuming it/,
+    )
+    assert.equal(sends.length, 0)
+    const task = await readTask(id)
+    assert.equal(task.status, 'review-required')
+    assert.deepEqual(task.followUps ?? [], [])
+  } finally {
+    await rm(repo.root, { recursive: true, force: true })
+  }
+})
+
+test('continue_worker refuses a settled task whose branch was deleted by hand', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const { readTask } = await import('../src/task-store.js')
+  const repo = await repoFixture('continue-settled-deleted-')
+  try {
+    await git(['switch', '-q', 'main'], repo.root)
+    await git(['branch', '-D', 'sl-test'], repo.root)
+    const id = 'a100000000000004'
+    await repoTask(id, repo, { status: 'failed' })
+    const sends = []
+    const tool = createContinueTool(gitContext(context(sends)))
+    await assert.rejects(
+      tool.execute({ taskId: id, task: 'More work' }, { agent: { id: 'router' }, signal: new AbortController().signal }),
+      /The worker branch for task .* was deleted; dispatch new work instead of resuming it/,
+    )
+    assert.equal(sends.length, 0)
+    const task = await readTask(id)
+    assert.equal(task.status, 'failed')
+    assert.deepEqual(task.followUps ?? [], [])
+  } finally {
+    await rm(repo.root, { recursive: true, force: true })
+  }
+})
+
+test('continue_worker refuses a running worker whose deletion was recorded', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const { readTask, updateTask } = await import('../src/task-store.js')
+  const id = 'a100000000000005'
+  await taskFixture(id)
+  await updateTask(id, { branchDeletedAt: new Date().toISOString() })
+  const sends = []
+  const tool = createContinueTool(context(sends, 'running'))
+  await assert.rejects(
+    tool.execute({ taskId: id, task: 'More work' }, { agent: { id: 'router' }, signal: new AbortController().signal }),
+    /The worker branch for task .* was deleted; dispatch new work instead of resuming it/,
+  )
+  assert.equal(sends.length, 0)
+  const task = await readTask(id)
+  assert.equal(task.status, 'running')
+  assert.deepEqual(task.followUps ?? [], [])
+})
+
+test('continue_worker still steers a running worker whose branch exists and is unmerged', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const { readTask } = await import('../src/task-store.js')
+  const repo = await repoFixture('continue-running-unmerged-')
+  try {
+    const id = 'a100000000000006'
+    await repoTask(id, repo)
+    const sends = []
+    const tool = createContinueTool(gitContext(context(sends, 'running')))
+    const text = await tool.execute(
+      { taskId: id, task: 'New requirement' },
+      { agent: { id: 'router' }, signal: new AbortController().signal },
+    )
+    assert.match(text, /running worker/)
+    assert.equal(sends.length, 1)
+    assert.match(sends[0].text, /New requirement/)
+    const task = await readTask(id)
+    assert.equal(task.status, 'running')
+    assert.deepEqual(await followUpTexts(id), ['New requirement'])
+  } finally {
+    await rm(repo.root, { recursive: true, force: true })
+  }
+})
+
+test('continue_worker treats a branch with no commits as unmerged when the base advanced', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const { readTask } = await import('../src/task-store.js')
+  const root = await mkdtemp(join(tmp, 'continue-empty-branch-'))
+  try {
+    await git(['init', '-b', 'main'], root)
+    await writeFile(join(root, 'notes.txt'), 'original\n')
+    await git(['add', 'notes.txt'], root)
+    await git(['commit', '-m', 'initial'], root)
+    const baseCommit = await git(['rev-parse', 'HEAD'], root)
+    await git(['switch', '-q', '-c', 'sl-empty'], root)
+    await git(['switch', '-q', 'main'], root)
+    await writeFile(join(root, 'other.txt'), 'base advanced\n')
+    await git(['add', 'other.txt'], root)
+    await git(['commit', '-m', 'advance main'], root)
+    const id = 'a100000000000007'
+    await repoTask(id, { root, baseCommit }, { worktree: { path: root, branch: 'sl-empty', baseCommit } })
+    const sends = []
+    const tool = createContinueTool(gitContext(context(sends, 'running')))
+    const text = await tool.execute(
+      { taskId: id, task: 'New requirement' },
+      { agent: { id: 'router' }, signal: new AbortController().signal },
+    )
+    assert.match(text, /running worker/)
+    assert.equal(sends.length, 1)
+    assert.equal((await readTask(id)).status, 'running')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('continue_worker refuses delivery states that are no longer unpublished work', async () => {
