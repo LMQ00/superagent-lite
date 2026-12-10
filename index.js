@@ -25,6 +25,7 @@ import { createMemoryConsolidatorHandler } from './src/memory-consolidator-panel
 import { createBranchesPanelHandler } from './src/branches-panel.js'
 import { createWorkerSkillCatalogGuard } from './src/skill-catalog.js'
 import { pumpWorkers, reclaimStaleTasks } from './src/launch-queue.js'
+import { notifyWorkerStatus, workerFailureReason } from './src/worker-status.js'
 import { claimHelper, forgetHelper, registerReadOnlyGuard, registerReviewGuard } from './src/helper-guard.js'
 import { reconcileHostPatches } from './src/host-patch.js'
 import {
@@ -118,6 +119,10 @@ export async function apply(ctx) {
   })
   const dispatchGuard = createDispatchGuard(ctx)
   const workers = new Map()
+  // The last failed worker turn per live worker Session. `subagent/end` arrives
+  // after the worker Session is disposed, so its ending reason has to be read
+  // while the turn event is still delivered here.
+  const workerFailures = new Map()
   const jobs = new Set()
   const track = job => {
     const tracked = job.catch(error => { ctx.logger.warn(String(error)) })
@@ -395,6 +400,9 @@ export async function apply(ctx) {
       track(activate(agent))
     }
     if (event.type === 'turn/end' && !lifetime.signal.aborted && workers.get(session.id)?.session === session) {
+      const failure = workerFailureReason(event.data?.reason, undefined)
+      if (failure) workerFailures.set(session.id, failure)
+      else workerFailures.delete(session.id)
       track(archiveWorkerTurn(session, event, undefined, archiveTasks))
     }
   })
@@ -405,6 +413,8 @@ export async function apply(ctx) {
     if (lifetime.signal.aborted) return
     track((async () => {
       try {
+        const failure = workerFailures.get(info.id) ?? workerFailureReason(undefined, info.stopReason)
+        workerFailures.delete(info.id)
         const task = await taskForSession(undefined, info.id)
         if (!task || task.parentSessionId !== info.parentSessionId) return
         // A reviewed change task already moved to awaiting-merge when it reported;
@@ -412,6 +422,13 @@ export async function apply(ctx) {
         const reported = task.status === 'awaiting-merge' && task.finishedAt === undefined
         if (task.status !== 'running' && !reported) return
         const publish = changes => updateTask(task.id, changes)
+        // A failure has to reach the Router: the Host's settlement notice only
+        // says the worker failed, and the record is what the panel shows.
+        const fail = async changes => {
+          const saved = await publish(changes)
+          notifyWorkerStatus(ctx, saved, 'failed')
+          return saved
+        }
         const stopped = { stopReason: info.stopReason, finishedAt: new Date().toISOString() }
         // The delivered branch was deleted during the memory step; the read path
         // already settles that record, so only write the ending facts.
@@ -420,12 +437,15 @@ export async function apply(ctx) {
           return
         }
         if (task.mode === 'report') {
-          await publish({ ...stopped, status: 'failed', failure: 'Report-only task ended without report_task' })
+          const detail = info.stopReason === 'completed'
+            ? 'Report-only task ended without report_task'
+            : `${failure ?? 'The worker failed before it finished'}; the report task ended without report_task`
+          await fail({ ...stopped, status: 'failed', failure: detail })
           return
         }
         if (task.git === false) {
           if (info.stopReason !== 'completed') {
-            await publish({ ...stopped, status: 'failed' })
+            await fail({ ...stopped, status: 'failed', failure: failure })
             return
           }
           await publish(task.review?.approved === true
@@ -437,8 +457,16 @@ export async function apply(ctx) {
         // worktree or its own review; the plugin verifies each target branch's
         // approved review and opens one pull request per branch.
         const pullRequestDelivery = task.mode === 'merge' && task.deliveryIntent === 'pull-request' && task.land === true
-        if (info.stopReason !== 'completed' || (!task.worktree && !pullRequestDelivery)) {
-          await publish({ ...stopped, status: 'failed' })
+        if (info.stopReason !== 'completed') {
+          await fail({ ...stopped, status: 'failed', failure: failure })
+          return
+        }
+        if (!task.worktree && !pullRequestDelivery) {
+          await fail({
+            ...stopped,
+            status: 'failed',
+            failure: 'The worker ended without creating its assigned worktree; no changes were delivered',
+          })
           return
         }
         if (reviewedHead(task) === undefined && !pullRequestDelivery) {
@@ -455,7 +483,7 @@ export async function apply(ctx) {
           current = await publish({ ...stopped, status: 'awaiting-merge' })
           await runRecordedDelivery(ctx, current, signal)
         } catch (error) {
-          await publish({ ...stopped, status: 'delivery-blocked', failure: error.message })
+          await fail({ ...stopped, status: 'delivery-blocked', failure: error.message })
         }
       } finally {
         await pumpWorkers(ctx)

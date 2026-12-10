@@ -28,11 +28,44 @@ function oneLine(value) {
   return String(value ?? '').replace(/\s+/g, ' ').trim()
 }
 
+// The worker Session's ending reason is the only readable failure detail a
+// failed run has: the terminal stopReason alone says what happened, not why.
+export function workerFailureReason(reason, stopReason) {
+  if (reason?.kind === 'error') {
+    const detail = oneLine(reason.error?.message)
+    if (detail) {
+      const code = oneLine(reason.error?.code)
+      return `The worker failed: ${detail}${code && code !== 'UNKNOWN' ? ` (${code})` : ''}`
+    }
+  }
+  if (reason?.kind === 'max-tokens') return 'The worker ran out of output tokens before it finished'
+  if (reason?.kind === 'aborted') return 'The worker was stopped before it finished'
+  if (reason?.kind === 'blocked') return 'The worker was blocked before it could continue the task'
+  if (reason?.kind === 'interrupted') return 'The worker Session was interrupted before its turn finished'
+  switch (stopReason) {
+    case undefined:
+    case 'completed':
+      return undefined
+    case 'aborted':
+      return 'The worker was stopped before it finished'
+    case 'max-tokens':
+      return 'The worker ran out of output tokens before it finished'
+    case 'refusal':
+      return 'The worker declined the task'
+    case 'error':
+      return 'The worker failed before it finished without reporting a reason'
+    default:
+      return `The worker ended abnormally (${String(stopReason)}) before it finished`
+  }
+}
+
 function statusLine(task) {
   const fields = [`- ${task.id} [${task.status}] "${oneLine(task.title) || 'untitled'}"`]
   if (task.projectRoot) fields.push(`project ${task.projectRoot}`)
   if (task.mode) fields.push(`mode ${task.mode}`)
   if (task.workerSessionId) fields.push(`worker ${task.workerSessionId}`)
+  const failure = oneLine(task.failure)
+  if (failure && workerCategory(task) === 'failed') fields.push(`failure: ${failure}`)
   const updated = task.updatedAt ?? task.cancelledAt ?? task.createdAt
   if (updated) fields.push(`updated ${updated}`)
   return fields.join('; ')
@@ -68,7 +101,7 @@ export function workerStatusReport(tasks, cancelled = []) {
 export function createWorkerStatusTool() {
   return {
     name: 'worker_status',
-    description: 'Report the workers and tasks dispatched by this Router Session across the projects it manages. It groups queued, running, delivered, cancelled, and failed tasks by project, with each task\'s ID, title, project, mode, worker Session, and lifecycle status; pass taskId to inspect one task.\n\nUse it for a worker or task status question instead of dispatching, and call branch_status separately for the worker branches and worktrees of a project. A task stopped from the panel and a queued worker that starts also arrive as background worker-status notices.',
+    description: 'Report the workers and tasks dispatched by this Router Session across the projects it manages. It groups queued, running, delivered, cancelled, and failed tasks by project, with each task\'s ID, title, project, mode, worker Session, lifecycle status, and the stored failure reason for a failed task; pass taskId to inspect one task.\n\nUse it for a worker or task status question instead of dispatching, and call branch_status separately for the worker branches and worktrees of a project. A task stopped from the panel, a queued worker that starts, and a worker that fails also arrive as background worker-status notices.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -106,7 +139,9 @@ export function notifyWorkerStatus(ctx, task, status) {
   const title = oneLine(task.title) || 'untitled'
   const outcome = status === 'cancelled'
     ? `task ${task.id} ("${title}") was cancelled; its worker was stopped and its concurrency slot is free`
-    : `queued task ${task.id} ("${title}") started and is no longer waiting for a slot`
+    : status === 'failed'
+      ? `task ${task.id} ("${title}") failed: ${oneLine(task.failure) || 'no failure reason was recorded'}`
+      : `queued task ${task.id} ("${title}") started and is no longer waiting for a slot`
   const text = [
     `[superagent-lite] Worker status notice: ${outcome}.`,
     'This is background status, not a new user request; call worker_status for the current task state.',
