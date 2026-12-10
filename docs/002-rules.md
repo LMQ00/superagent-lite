@@ -4,17 +4,17 @@
 
 ## 两条路径
 
-新工作与已有工作走不同入口，互不接管；只询问 worker 或任务状态时走 `worker_status`，只询问项目 worker 分支和 worktree 时走 `branch_status`，用户明确要求删除 worker 分支和 worktree 时走独立的 `remove_worker_branches`，这些都不创建也不延续工作。
+新工作与已有工作走不同入口，互不接管。Router 先判断输入是否是一个任务：只有明确要求做某件事的输入才是任务；顾虑、评论、提问或信息性说明不是任务，不派 worker，只直接回答、必要时追问一个澄清问题或按问题用 `worker_status` / `branch_status`，没有状态工具可用时用 `mode=answer` 记录这个决定。只询问 worker 或任务状态时走 `worker_status`，只询问项目 worker 分支和 worktree 时走 `branch_status`，用户明确要求删除 worker 分支和 worktree 时走独立的 `remove_worker_branches`，这些都不创建也不延续工作。
 
 ### 新工作
 
-把用户输入拆成几个任务，每个新任务各得到一次路由决定：新任务用 `dispatch_worker`，与正在工作的 worker 重合或属于补充的任务用 `continue_worker`。这个调用在 Router 回答前记录该任务的派发决定。 输入里的每个独立任务各一次调用，同一轮可以并行发出多个，每个调用启动自己的 worker。
+确认输入里有任务后，把用户输入拆成几个任务，每个新任务各得到一次路由决定：新任务用 `dispatch_worker`，与正在工作的 worker 重合或属于补充的任务用 `continue_worker`。这个调用在 Router 回答前记录该任务的派发决定。 输入里的每个独立任务各一次调用，同一轮可以并行发出多个，每个调用启动自己的 worker；只有顾虑、评论、提问或信息性说明的输入不拆任务、不派 worker，用 `mode=answer` 记录一次即可。
 
 - `mode` 必填，取值 `change`、`report`、`answer` 或 `merge`；删除 worker 分支和 worktree 不是 mode，由独立工具 `remove_worker_branches` 处理（`src/validation.js:1-101`）。
-- 把用户输入拆成几个任务：每个新任务需要自己的 `dispatch_worker` 调用和 worker，有两个任务就派两个 worker；和正在工作的 worker 有重合，或只是补充、修正它的任务时，用 `continue_worker` 交给同一个 worker（`src/router-prompt.js:1-46`、`src/dispatch.js:238-413`、`src/continue.js:349`）。
-- 只有需要改项目文件时才走 `mode=change`；查询、诊断、查证、编译、构建，或只靠命令执行就能完成或获知的任务作为一个新任务时走 `mode=report`，为它单独派一个 report worker，只可写 `./tmp` 临时文件，不直接回答，也不要把这个任务写进另一个 worker 的整体提示词。
-- 给 worker 的 `task` 是一段整体提示词，`dispatch_worker` 和 `continue_worker` 都一样：先原样复制用户的原始请求，再补充一个没有上下文的 worker 理解它所需的信息（请求指代什么、本任务覆盖输入的哪一部分、已经确定的决策）；不改正、不概括、不改写原文，也不增加用户未提到的功能、计划或验收标准（`src/dispatch.js:241-251`、`src/continue.js:349`、`src/router-prompt.js:6`、`src/router-prompt.js:10`）。
-- `mode=answer` 不派 worker：输入只需直接回答、无需项目工作或查证时，Router 直接回答，不建 Worktree、不建 Task、不写 Task 记录，也不接受 `project`（`src/validation.js:61-64`、`src/dispatch.js:286-289`）。
+- 把用户输入拆成几个任务：每个新任务需要自己的 `dispatch_worker` 调用和 worker，有两个任务就派两个 worker；和正在工作的 worker 有重合，或只是补充、修正它的任务时，用 `continue_worker` 交给同一个 worker（`src/router-prompt.js:1-48`、`src/dispatch.js:238-413`、`src/continue.js:349`）。
+- 只有需要改项目文件时才走 `mode=change`；用户明确要求查询、诊断、查证、编译、构建，或只靠命令执行就能完成或获知的任务作为一个新任务时走 `mode=report`，为它单独派一个 report worker，只可写 `./tmp` 临时文件，不直接回答，也不要把这个任务写进另一个 worker 的整体提示词。
+- 给 worker 的 `task` 是一段整体提示词，`dispatch_worker` 和 `continue_worker` 都一样：先原样复制用户的原始请求，再补充一个没有上下文的 worker 理解它所需的信息（请求指代什么、本任务覆盖输入的哪一部分、已经确定的决策）；不改正、不概括、不改写原文，也不增加用户未提到的功能、计划或验收标准（`src/dispatch.js:241-251`、`src/continue.js:349`、`src/router-prompt.js:8`、`src/router-prompt.js:12`）。
+- `mode=answer` 不派 worker：输入不是任务（顾虑、评论、提问或信息性说明），或只需直接回答、无需项目工作或查证时，Router 直接回答、必要时只追问一个澄清问题，不建 Worktree、不建 Task、不写 Task 记录，也不接受 `project`（`src/validation.js:61-64`、`src/dispatch.js:286-289`、`src/router-prompt.js:4-5`、`cordis.patch.yml:34-36`）。
 - `mode=change`、`mode=report` 或 `mode=merge` 创建一个 Task 和一个 Worker Session。`mode=answer` 不创建 Task 或 Worker；`remove_worker_branches` 是独立的管理工具，也不创建 Task 或 Worker。`title` 1–120 字符，`task` 1–20,000 字符；`project` 必填为项目绝对路径，它就是面板项目筛选使用的项目根，可以指向 Router 当前目录之外的项目（`src/validation.js:30-38`、`src/validation.js:58-94`）。
 - `mode=change` 和 `mode=merge` 还要求 `worktreeName`：1–4 个英文小写 kebab-case 短词，最多 32 字符，如 `fix-plan-color`；中文标题要翻译成英文，不能用中文、拼音或通用名。Git 项目用它决定新 Task 的 Worktree 和 worker 分支名，非 Git 项目只记录该字段、不创建 Worktree（`src/validation.js:13-24`、`src/worktree-tool.js:43-47`、`src/dispatch.js`）。
 - Task ID 是 `[agent.id, callId]` 的 SHA-256 前 16 位十六进制（`src/dispatch.js:292`）。
@@ -90,16 +90,16 @@
 
 Router Session 运行 `superagent-lite` 预设。派发守卫只对该预设生效（`src/turn-guard.js:89-93`）。
 
-- 每个用户输入至少需要当前回合内一次成功的 `dispatch_worker`、`continue_worker`、`stop_worker`、`worker_status`、`branch_status` 或 `remove_worker_branches` 结果；输入里有多个独立任务时，每个任务各一次成功的 `dispatch_worker`，同一轮的多个调用并行执行、各自启动 worker。失败的工具结果不算；`mode=answer`、`branch_status` 和 `remove_worker_branches` 的成功结果算（`src/turn-guard.js:56-135`）。
+- 每个用户输入至少需要当前回合内一次成功的 `dispatch_worker`、`continue_worker`、`stop_worker`、`worker_status`、`branch_status` 或 `remove_worker_branches` 结果；输入里有多个独立任务时，每个任务各一次成功的 `dispatch_worker`，同一轮的多个调用并行执行、各自启动 worker；不是任务的输入用一次成功的 `mode=answer` 记录，它不派 worker。失败的工具结果不算；`mode=answer`、`branch_status` 和 `remove_worker_branches` 的成功结果算（`src/turn-guard.js:56-135`）。
 - 完成回合没有决定时，等 agent 空闲后插入提醒。提醒是 `source.kind = superagent-lite-reminder` 的用户角色消息，不是新输入（`src/turn-guard.js:8`、`src/turn-guard.js:35-53`）。
 - 每个输入最多提醒 2 次；新的用户输入重置预算（`src/turn-guard.js:3-7`、`src/turn-guard.js:56-70`）。
 - Router 从输入本身判断，不检查仓库、不运行项目命令；项目工作交给 Worker。
-- 用户要求停止已派发任务的 worker 时调用 `stop_worker`；它和 `continue_worker` 都是管理已有 worker 的工具，管理动作本身就是该任务的路由决定，不为同一任务额外派发；同一轮仍可并行处理其他独立任务（`src/worker-stop.js:39-74`、`src/router-prompt.js:1-46`）。
+- 用户要求停止已派发任务的 worker 时调用 `stop_worker`；它和 `continue_worker` 都是管理已有 worker 的工具，管理动作本身就是该任务的路由决定，不为同一任务额外派发；同一轮仍可并行处理其他独立任务（`src/worker-stop.js:39-74`、`src/router-prompt.js:1-48`）。
 
 - Router 只在派发、续派、停止 worker、只查询 worker 状态或用户要求加载 skill 时调用别的工具；全局记忆由运行时上下文注入，没有模型侧记忆工具。
 - 任务停止、排队 worker 开始执行和 worker 回合失败会以 `source.kind = superagent-lite-worker-status` 的用户角色消息注入 Router 的下一模型步；失败通知带 Task 里保存的 `failure`。它不唤醒新回合、不算新输入，Router 需要当前全量状态时调用 `worker_status`（`src/worker-status.js:136-161`、`src/launch-queue.js`、`index.js:402-407`、`index.js:427-431`）。
 - 派发参数在碰文件前完成校验：`mode` 必填，`project` 为绝对路径，`title` 1–120 字符，`task` 1–20,000 字符；change 和 merge 还要求英文 `worktreeName`（`src/dispatch.js:238-413`、`src/validation.js:1-101`）。
-- 合并、回退或开 PR 只在用户明确授权后执行：直接指示或面板的对应操作。直接指示的合并、回退或 PR 请求默认派发 `mode=merge` 的新 worker，不续派分支所属的 Task（`cordis.patch.yml:49-53`、`src/dispatch.js:51-91`）。
+- 合并、回退或开 PR 只在用户明确授权后执行：直接指示或面板的对应操作。直接指示的合并、回退或 PR 请求默认派发 `mode=merge` 的新 worker，不续派分支所属的 Task（`cordis.patch.yml:50-54`、`src/dispatch.js:51-91`）。
 
 ## Worker 规则
 
@@ -181,7 +181,7 @@ Reviewer 可以查看任意文件、运行命令和测试；只有两条限制�
 
 ## Git 操作规则
 
-合并或开 PR 只在用户明确授权后执行：直接指示或面板任务行的对应操作。worker 默认不推送、不合并；只有任务记录里的 `land` 授权才允许推送、开 PR 或合并 reviewed commit。用户需要 CI/CD 时，change worker 通过把 reviewed commit 推送到远端的指派分支来触发 CI/CD，仍受同一条 `land` 授权限制。直接指示的合并、回退或 PR 请求走 `mode=merge`：默认派发新 merge worker，已有运行中的 merge worker 时把目标追加给它；回退必须带 `operation=revert` 并点名已合入的分支；change worker 的 `land` 授权只覆盖推送和 PR。merge worker 用 `request_merge` / `request_pull_request` 记录要做什么，审查通过且 worker 结束后由插件执行；未授权时 Router 和 Worker 都不落地，Worker 停在审查过的 commit（`cordis.patch.yml:49-53`、`src/worker-prompt.js:128-172`、`src/worker-prompt.js:197-223`、`src/landing.js:65-72`、`src/delivery-runner.js:9-21`）。
+合并或开 PR 只在用户明确授权后执行：直接指示或面板任务行的对应操作。worker 默认不推送、不合并；只有任务记录里的 `land` 授权才允许推送、开 PR 或合并 reviewed commit。用户需要 CI/CD 时，change worker 通过把 reviewed commit 推送到远端的指派分支来触发 CI/CD，仍受同一条 `land` 授权限制。直接指示的合并、回退或 PR 请求走 `mode=merge`：默认派发新 merge worker，已有运行中的 merge worker 时把目标追加给它；回退必须带 `operation=revert` 并点名已合入的分支；change worker 的 `land` 授权只覆盖推送和 PR。merge worker 用 `request_merge` / `request_pull_request` 记录要做什么，审查通过且 worker 结束后由插件执行；未授权时 Router 和 Worker 都不落地，Worker 停在审查过的 commit（`cordis.patch.yml:50-54`、`src/worker-prompt.js:128-172`、`src/worker-prompt.js:197-223`、`src/landing.js:65-72`、`src/delivery-runner.js:9-21`）。
 
 ### 合并与发送 PR 的共同前提
 

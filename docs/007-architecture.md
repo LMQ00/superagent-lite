@@ -60,7 +60,7 @@ Host 生命周期入口。注册主体是幂等的 `activate`：`agent/created`�
 
 ### `router.js`
 
-装载时先刷新并注册全局记忆上下文，再注册 `dispatch_worker`、`continue_worker`、`stop_worker`、`worker_status`、`branch_status` 和 `remove_worker_branches`；`continue_worker` 与 `stop_worker` 是已有 worker 的管理工具，前者追加要求，后者直接终止当前执行并把 Task 写成 `cancelled`，走后端与面板相同的停止路径（`src/worker-stop.js:39-74`）。它还把路由提醒注册为 order `175` 的必需运行时上下文：短提醒写明每个任务一次路由调用、同轮并行、同任务才续派、按需选 mode、派发和续派都原样复制请求并只补上下文、报告与状态通知不是输入；完整模式语义在工具描述里，提醒只保留一句选择原则。提醒在每轮首次装配时写入本轮时间标记并缓存到该轮结束，使运行时上下文快照每轮变化、在 GUI 中每轮可见（`src/router-prompt.js:1-46`、`router.js:22`）。Router 只读取全局记忆；Router 预设的 skill 根也只保留全局 skill 根。`worker_status` 查询本 Router Session 派发的任务（可跨项目），按项目分组，返回 Task ID、标题、项目路径、模式、Worker Session 和存储状态；`branch_status` 为任务所在的每个 Git 项目只读列出 worker 分支和 worktree（分支名、对应 Task ID、tip、worktree 路径、是否已合入 base、worktree 是否干净）；两者都不派发工作（`src/worker-status.js`、`src/branch-status.js`、`src/project-scope.js`）。`dispatch_worker` 的 `mode=merge` 把合并目标分支解析后写入 Task 的 `mergeBranches`；`operation=revert` 时改为解析已合入 base 的分支并写入 `revertBranches`。合并时 `branches` 省略取项目里所有未合并的 worker 分支，点名时只解析这些目标；回退必须点名目标且每个目标都要能在 base 上找到 merge commit。同一 Router Session 和 Project 没有运行中的 merge worker 时启动一个新的；有则把合并或回退目标追加到该 Task 并给 worker 发送 follow-up（`src/dispatch.js:153-217`、`src/dispatch.js:93-152`）。`remove_worker_branches` 不创建 Task 或 Worker，直接用 `branches` 里的 Task ID 或分支名调用 `src/merge.js` 的删除函数；可用可选的 `project` 指定项目，省略时用 Router 当前目录（`src/remove-tool.js:27-145`）。它不持有 Task 记录。
+装载时先刷新并注册全局记忆上下文，再注册 `dispatch_worker`、`continue_worker`、`stop_worker`、`worker_status`、`branch_status` 和 `remove_worker_branches`；`continue_worker` 与 `stop_worker` 是已有 worker 的管理工具，前者追加要求，后者直接终止当前执行并把 Task 写成 `cancelled`，走后端与面板相同的停止路径（`src/worker-stop.js:39-74`）。它还把路由提醒注册为 order `175` 的必需运行时上下文：短提醒先判定输入是否有任务、只有明确请求才是任务、非任务用 mode=answer 且不派 worker、每个任务一次路由调用、同轮并行、同任务才续派、按需选 mode、派发和续派都原样复制请求并只补上下文、报告与状态通知不是输入；完整模式语义在工具描述里，提醒只保留一句选择原则。提醒在每轮首次装配时写入本轮时间标记并缓存到该轮结束，使运行时上下文快照每轮变化、在 GUI 中每轮可见（`src/router-prompt.js:1-48`、`router.js:22`）。Router 只读取全局记忆；Router 预设的 skill 根也只保留全局 skill 根。`worker_status` 查询本 Router Session 派发的任务（可跨项目），按项目分组，返回 Task ID、标题、项目路径、模式、Worker Session 和存储状态；`branch_status` 为任务所在的每个 Git 项目只读列出 worker 分支和 worktree（分支名、对应 Task ID、tip、worktree 路径、是否已合入 base、worktree 是否干净）；两者都不派发工作（`src/worker-status.js`、`src/branch-status.js`、`src/project-scope.js`）。`dispatch_worker` 的 `mode=merge` 把合并目标分支解析后写入 Task 的 `mergeBranches`；`operation=revert` 时改为解析已合入 base 的分支并写入 `revertBranches`。合并时 `branches` 省略取项目里所有未合并的 worker 分支，点名时只解析这些目标；回退必须点名目标且每个目标都要能在 base 上找到 merge commit。同一 Router Session 和 Project 没有运行中的 merge worker 时启动一个新的；有则把合并或回退目标追加到该 Task 并给 worker 发送 follow-up（`src/dispatch.js:153-217`、`src/dispatch.js:93-152`）。`remove_worker_branches` 不创建 Task 或 Worker，直接用 `branches` 里的 Task ID 或分支名调用 `src/merge.js` 的删除函数；可用可选的 `project` 指定项目，省略时用 Router 当前目录（`src/remove-tool.js:27-145`）。它不持有 Task 记录。
 
 
 
@@ -78,7 +78,7 @@ Task JSON 的唯一存储模块。默认根目录 `~/.dsh/superagent-lite`，创
 
 ### `src/dispatch.js`
 
-校验参数；`mode=answer` 直接返回未委派，不建 Worktree、不建 Task、不写 Task 记录，也不接受 `project`。查询、诊断、编译、构建或命令执行等不改项目文件的新任务用 `mode=report` 创建独立 Task，只有需要改项目文件时才用 `mode=change`；删除 worker 分支和 worktree 不是 mode，由独立工具 `remove_worker_branches` 处理（`src/remove-tool.js`）。其余模式从 Router agent 与 call ID 派生 Task ID，读取 `project` 参数指定的项目根和工作区状态：Git 项目要求基础 commit、基础分支和干净工作区（`./tmp` 下的未跟踪临时文件不算脏）；非 Git 目录把该项目路径作为项目根并写入 `git: false`，不要求 commit、分支或干净工作区。同一轮可以并行调用多次，每次用不同的 call ID 创建独立 Task 并启动自己的 worker；`dispatch_worker` 声明为并发安全，DSH 的原生执行器会让这些调用并行执行。随后写 `queued` 记录，建立 Session 映射，交给启动队列在插件名额内启动；Host 报 `ACTIVATION_LIMIT_REACHED` 时记录退回 `queued` 并返回排队结果，只有真正无法启动的异常才把 Task 标为 `failed`。非 Git 项目拒绝 `mode=merge` 和 `land=true`；删除工具也只适用于 Git 项目。`mode=merge` 先按 Router 和 Project 串行，找到有活 Worker Session 的运行中 merge Task 时把目标追加到 `mergeBranches` 或 `revertBranches`、把请求记入 `followUps` 并发送 follow-up；没有才创建新 Task。合并时 `branches` 省略先取项目里所有未合并的 worker 分支；回退时校验目标已合入；没有目标时拒绝派发。派发时插件从 Router 当前回合的用户消息自动提取本地文件路径、粘贴图片和上传文件，路径与附件引用写进 Task 的 `attachmentPaths`、`files`、`images`，worker 启动时附在首条消息后（`src/dispatch.js:286-413`、`src/launch-queue.js:155-178`）。
+校验参数；`mode=answer` 直接返回未委派，不建 Worktree、不建 Task、不写 Task 记录，也不接受 `project`。用户明确要求查证、诊断、编译、构建或命令执行等不改项目文件的新任务用 `mode=report` 创建独立 Task，只有需要改项目文件时才用 `mode=change`；删除 worker 分支和 worktree 不是 mode，由独立工具 `remove_worker_branches` 处理（`src/remove-tool.js`）。其余模式从 Router agent 与 call ID 派生 Task ID，读取 `project` 参数指定的项目根和工作区状态：Git 项目要求基础 commit、基础分支和干净工作区（`./tmp` 下的未跟踪临时文件不算脏）；非 Git 目录把该项目路径作为项目根并写入 `git: false`，不要求 commit、分支或干净工作区。同一轮可以并行调用多次，每次用不同的 call ID 创建独立 Task 并启动自己的 worker；`dispatch_worker` 声明为并发安全，DSH 的原生执行器会让这些调用并行执行。随后写 `queued` 记录，建立 Session 映射，交给启动队列在插件名额内启动；Host 报 `ACTIVATION_LIMIT_REACHED` 时记录退回 `queued` 并返回排队结果，只有真正无法启动的异常才把 Task 标为 `failed`。非 Git 项目拒绝 `mode=merge` 和 `land=true`；删除工具也只适用于 Git 项目。`mode=merge` 先按 Router 和 Project 串行，找到有活 Worker Session 的运行中 merge Task 时把目标追加到 `mergeBranches` 或 `revertBranches`、把请求记入 `followUps` 并发送 follow-up；没有才创建新 Task。合并时 `branches` 省略先取项目里所有未合并的 worker 分支；回退时校验目标已合入；没有目标时拒绝派发。派发时插件从 Router 当前回合的用户消息自动提取本地文件路径、粘贴图片和上传文件，路径与附件引用写进 Task 的 `attachmentPaths`、`files`、`images`，worker 启动时附在首条消息后（`src/dispatch.js:286-413`、`src/launch-queue.js:155-178`）。
 
 
 
@@ -110,7 +110,7 @@ Router 的只读分支与 worktree 查询模块。`createBranchStatusTool` 提�
 
 ### `src/turn-guard.js`
 
-按 Session 和回合统计用户输入与成功的路由决定（派发、续派、停止或状态查询）；同一轮的多个决定都计入，输入里有多个独立任务时各自需要一次 `dispatch_worker`。完成回合没有决定时，在 idle 后插入英文短提醒（本轮还没有路由决定、列出工具、每个任务先决定，不重复模式语义）；每个输入最多 2 次；只对 `superagent-lite` 预设生效（`src/turn-guard.js:1-135`）。
+按 Session 和回合统计用户输入与成功的路由决定（派发、续派、停止或状态查询）；同一轮的多个决定都计入，输入里有多个独立任务时各自需要一次 `dispatch_worker`，不是任务的输入用 `mode=answer` 记录一次不派 worker 的决定。完成回合没有决定时，在 idle 后插入英文短提醒（本轮还没有路由决定、列出工具、每个任务先决定、没有任务用 mode=answer，不重复模式语义）；每个输入最多 2 次；只对 `superagent-lite` 预设生效（`src/turn-guard.js:1-135`）。
 
 ### `src/worktree-tool.js`
 
@@ -241,7 +241,7 @@ merge worker 的 `request_pull_request` 工具和 PR 投递。工具只接受用
 | `src/status.js` | 推导六个面板状态（非 Git 任务审查通过即完成，被 follow-up 重新打开的 report 任务显示运行中），并按 Project 与 commit 索引通过的审查。 |
 | `src/continue.js` | 把 follow-up 送给运行中或空闲 Worker，处理恢复记录和发送失败回滚；已经交付报告的 report 任务可恢复，追加后解冻 worker 并重新打开任务；项目后来成为 Git 仓库的非 Git 任务先切换为 Git 模式。 |
 | `src/delivery.js` | 所有交付入口共用的状态分类（可交付/可修复）与「已批准审查的 head 是否就是当前 HEAD」判定；面板按钮与动作、merge 任务落地、worker 落地守卫和 PR 投递都读这里。 |
-| `src/dispatch.js` | 校验派发并识别 Git/非 Git 项目；`mode=answer` 直接回答，`change`/`report` 创建 Task 记录并启动 Worker Session（不改项目文件的查询/编译/命令任务作为新任务时走 `report`）；非 Git 项目拒绝 `merge`/`land`；`mode=merge` 把新请求追加给运行中的 merge worker，没有才新派发。 |
+| `src/dispatch.js` | 校验派发并识别 Git/非 Git 项目；`mode=answer` 直接回答，`change`/`report` 创建 Task 记录并启动 Worker Session（明确要求的不改项目文件查证/编译/命令任务作为新任务时走 `report`）；非 Git 项目拒绝 `merge`/`land`；`mode=merge` 把新请求追加给运行中的 merge worker，没有才新派发。 |
 | `src/git-actions.js` | 构建面板视图（非 Git 任务不调用 git/gh），执行合并、发送 PR、审查和删除分支动作；为「分支 / worktree」标签页推导本插件创建的 Worktree 与 `sl-*` 分支，并执行只删 Worktree、一步删除 Worktree 和分支或只删分支的动作。 |
 | `src/git-mode.js` | 重新识别项目根是否已成为 Git 仓库；把记录为 `git: false` 的 change 任务切到 Git 模式，清掉标记并写入当前基础分支和基础 commit，同时让当前进程里的 Worker 由直接改目录切到 Worktree 守卫。 |
 | `src/github.js` | 把 reviewed commit 交付到所选 GitHub remote 的 Pull request。 |
@@ -260,7 +260,7 @@ merge worker 的 `request_pull_request` 工具和 PR 投递。工具只接受用
 | `src/memory-consolidator-panel.js` | 提供 owner-only `/superagent-lite/memory-consolidator`：GET 返回全局模式与自动间隔、各项目名单归属、运行中的项目根列表、最近整理日志、模式/间隔选项和预算，带绝对 `projectRoot` 时返回项目运行状态与上次摘要；POST 保存 `{mode, autoIntervalDays, projects:[{projectRoot, listed}]}`，或启动一次手动整理并返回 202；非法模式/项目根/间隔/名单/动作返回 400，没有 live Router 返回 409。 |
 | `src/branches-panel.js` | 提供 owner-only 分支 / Worktree 端点：GET 返回本插件创建的 Worktree 与 `sl-*` 分支；DELETE 按 `kind` 删除 Worktree（保留分支）、一步删除 Worktree 和分支，或删除没有 Worktree 检出的分支。 |
 | `src/message-router.js` | 把 Worker 的最终结论发给 Router。 |
-| `src/router-prompt.js` | 定义并注册每个 Router 请求注入的短路由提醒：每个任务一次路由调用、同轮并行、同任务才续派、按需选 mode、派发和续派都原样复制请求并只补上下文、报告与状态通知不是输入；模式语义不在这里重复；每轮首次装配写入本轮时间标记并缓存到该轮结束，使运行时上下文快照每轮变化、GUI 每轮可见；以 order `175` 的必需运行时上下文注册，由 `router.js` 装在 Router 预设上。 |
+| `src/router-prompt.js` | 定义并注册每个 Router 请求注入的短路由提醒：先判定输入是否有任务、只有明确请求才是任务、非任务用 mode=answer 且不派 worker、每个任务一次路由调用、同轮并行、同任务才续派、按需选 mode、派发和续派都原样复制请求并只补上下文、报告与状态通知不是输入；模式语义不在这里重复；每轮首次装配写入本轮时间标记并缓存到该轮结束，使运行时上下文快照每轮变化、GUI 每轮可见；以 order `175` 的必需运行时上下文注册，由 `router.js` 装在 Router 预设上。 |
 
 | `src/process.js` | 以过滤环境和有界输出运行 git 与 gh。 |
 | `src/report-tool.js` | 以结论和证据结束 report 任务；Git 项目校验 HEAD 和 checkout（忽略 `./tmp` 下的未跟踪临时文件），非 Git 项目直接交付。 |
@@ -274,7 +274,7 @@ merge worker 的 `request_pull_request` 工具和 PR 投递。工具只接受用
 | `src/skill-catalog.js` | 稳定已运行 Worker/Reviewer 会话的 skill catalog，按 skill 文件的 `author: memory` 拦截由 memory skill 新增、修改或删除构成的 catalog 更新；以 `prepend` 注册在预设 catalog 监听器外层，才能看到并过滤它们在 `next()` 之后追加的 catalog；作者缺失按普通 skill 处理。 |
 | `src/subagent-capacity.js` | 读取 Host 的 `maxActiveSubagents`，与面板 worker 上限比较并只做容量缺口告警；提供 Host 限额错误判别，不改写官方设置。 |
 | `src/subagent-start.js` | 按已安装 subagent 服务选择启动请求形状：`0.2.2-rc.1` 把任务嵌套在 `request` 下，`0.2.2-rc.2` 到 `0.2.3-alpha.1` 使用平铺 spec。 |
-| `src/turn-guard.js` | 要求 Router 每个输入至少一个派发、续派或状态查询决定，同一轮多个决定（多个独立任务并行派发）也接受，并发送提醒。 |
+| `src/turn-guard.js` | 要求 Router 每个输入至少一个派发、续派、状态查询或非任务 answer 决定，同一轮多个决定（多个独立任务并行派发）也接受，并发送提醒。 |
 | `src/validation.js` | 校验派发参数。 |
 | `src/worker-settings.js` | 保存 worker 模型、并发上限和存档占用上限，校验字段与固定档位并返回 `agentOptions`。 |
 | `src/worker-prompt.js` | 生成 change、report 和 merge 任务消息，并为非 Git 项目生成直接工作区路径；共享 `REPORTING` / `DATA_RULES` / `SCOPE_RULES` / `REVIEW_RULES` / `KNOWLEDGE_RULE` 常量，每条规则只出现一次。 |
@@ -371,7 +371,7 @@ Task 文件在 `~/.dsh/superagent-lite/`，Worktree 在各项目下。
 
 | 工具 | 调用方 | 用途 |
 | --- | --- | --- |
-| `dispatch_worker` | Router | 记录派发决定；`answer` 直接回答，`change`/`report`/`merge` 启动独立 Worker（不改项目文件的查询/编译/命令任务作为新任务时走 `report`）；change/merge 必须给出英文 `worktreeName` |
+| `dispatch_worker` | Router | 记录派发决定；只有明确要求做某件事的输入才是任务，非任务用 `answer` 直接回答或只追问一个澄清问题、不启动 Worker；`change`/`report`/`merge` 启动独立 Worker（明确要求的不改项目文件查询/编译/命令任务作为新任务时走 `report`）；change/merge 必须给出英文 `worktreeName` |
 | `continue_worker` | Router | 给同一 Task 发 follow-up；已有 worker 的管理工具之一；已交付报告的 report 任务也可以追加，送达后解冻 worker，follow-up 的下一个 step 把任务重新打开 |
 | `stop_worker` | Router | 直接终止已有 Task 的 worker 当前执行：写 `cancelled`、中断 worker、释放名额，面板按失败显示；不删除分支或 Worktree；与 `continue_worker` 一并属于管理工具 |
 | `worker_status` | Router | 查询本 Router Session 的排队、运行、已交付、已取消和失败任务（可跨项目，按项目分组），失败任务带保存的 `failure` 原因；不派发 |
