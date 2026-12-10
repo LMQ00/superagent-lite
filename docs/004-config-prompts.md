@@ -156,7 +156,7 @@ Host 拼装系统提示，再在模型调用前附上运行时上下文。插件
 
 6. 会话消息：`buildWorkerPrompt` 生成的任务消息、`continue_worker` 的更新或恢复消息、`message_router` 的报告、reviewer 的审查请求、memory 的蒸馏请求、派发守卫的提醒、任务停止/排队开始的 `worker-status` 后台通知。任务消息和续派消息会附带代码从用户输入提取的文件路径与附件块，审查请求自动带上 Task 记录的附件；报告和审查请求仍可通过 `images` 附加 worker 自己生成的本地截图。
 
-两个预设都挂载 `@deepseek-ai/dsh-agent-instructions`，因此 Router 和 Worker 都读取 `AGENTS.md`。对 Router 来说它是仓库约定，不是任务；注入的指令本身不能授权推送或合并。Worker 任务消息（包括 report 只读任务）明确要求按这些约定执行，但约定不能扩大任务授权，也不能放宽 report 的只读边界（`cordis.patch.yml:33-34`、`cordis.patch.yml:66-69`、`cordis.patch.yml:119-122`、`src/worker-prompt.js:24-27`、`src/worker-prompt.js:99-127`）。
+两个预设都挂载 `@deepseek-ai/dsh-agent-instructions`，因此 Router 和 Worker 都读取 `AGENTS.md`。对 Router 来说它是仓库约定，不是任务；注入的指令本身不能授权推送或合并。Worker 任务消息（包括 report 只读任务）明确要求按这些约定执行，但约定不能扩大任务授权，也不能放宽 report 的只读边界（`cordis.patch.yml:33-34`、`cordis.patch.yml:66-69`、`cordis.patch.yml:118-121`、`src/worker-prompt.js:24-27`、`src/worker-prompt.js:99-127`）。
 
 ## 优先级
 
