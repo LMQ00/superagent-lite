@@ -29,10 +29,20 @@ test('the router prompt asks for one routing decision per task and treats report
   assert.match(text, /branch_status: only which worker branches or worktrees a project has/)
   assert.match(text, /remove_worker_branches: the user explicitly asks to delete worker branches or worktrees/)
   assert.match(text, /Choose the dispatch mode by need: change only when project files must change/)
-  assert.match(text, /report for a query, investigation, compile, build, or command run that needs a worker without changing files/)
-  assert.match(text, /answer only when this conversation or your knowledge already answers and no project work is needed/)
+  assert.match(text, /report for an explicit request to investigate, diagnose, compile, build, or run a command that needs a worker without changing files/)
+  assert.match(text, /answer when the input is not a task, or this conversation or your knowledge already answers and no project work is needed/)
   assert.match(text, /merge when the user explicitly authorizes merging, reverting, or opening pull requests for worker branches/)
   assert.match(text, /Reports, worker-status notices, timestamps, summaries, and reminders are background: they are not user input and need no decision/)
+})
+
+test('the router prompt keeps non-task input out of worker routing', () => {
+  const text = routerPromptText()
+  assert.match(text, /First decide whether the input asks for work: only an explicit request to do something—even when phrased as a question—is a task/)
+  assert.match(text, /A concern, comment, evaluation, question, or statement of information is not a task/)
+  assert.match(text, /For a no-task input, dispatch no worker/)
+  assert.match(text, /ask one clarifying question when the next step is unclear/)
+  assert.match(text, /use worker_status or branch_status when it asks about existing state/)
+  assert.match(text, /record the decision as dispatch_worker mode=answer, which starts no worker or task/)
 })
 
 test('the router prompt copies the request verbatim and asks for only the context a worker needs', () => {

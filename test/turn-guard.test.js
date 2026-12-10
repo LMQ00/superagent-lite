@@ -30,6 +30,18 @@ test('a user input followed by a successful dispatch decision is accepted', () =
   assert.equal(followups.length, 0)
 })
 
+test('an answer-mode decision records a no-task input without a worker', () => {
+  const { guard, session, followups, event } = fixture()
+  guard.onEvent(session, input)
+  guard.onEvent(session, event('tool/call', { turn: 1, step: 1, callId: 'answer-1', name: 'dispatch_worker', arguments: '{"mode":"answer"}' }))
+  guard.onEvent(session, event('tool/result', {
+    turn: 1, step: 1, message: { role: 'tool', toolCallId: 'answer-1', isError: false },
+  }))
+  guard.onEvent(session, end(1))
+  guard.onIdle(session.id)
+  assert.equal(followups.length, 0)
+})
+
 test('a follow-up continued on an existing task is a decision too', () => {
   const { guard, session, followups } = fixture()
   guard.onEvent(session, input)
@@ -108,7 +120,8 @@ test('a completed turn without a decision is reopened once the agent is idle', (
   assert.match(followups[0].content[0].text, /branch_status/)
   assert.match(followups[0].content[0].text, /remove_worker_branches/)
   assert.doesNotMatch(followups[0].content[0].text, /mode=remove/)
-  assert.match(followups[0].content[0].text, /one call per task/)
+  assert.match(followups[0].content[0].text, /dispatch_worker once per task/)
+  assert.match(followups[0].content[0].text, /No task: dispatch_worker mode=answer starts no worker/)
   assert.ok(followups[0].content[0].text.length <= 300, 'the reminder stays short')
   assert.doesNotMatch(followups[0].content[0].text, /[\u4e00-\u9fff]/, 'the reminder matches the English prompts')
   assert.equal(followups[0].source.kind, 'superagent-lite-reminder')
