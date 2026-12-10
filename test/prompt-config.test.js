@@ -37,10 +37,13 @@ test('merge authorization policy is consistent across the router prompt, worker 
     assert.doesNotMatch(text, /Never merge|merges nothing|router 与 worker 都不推送、不合并/, name)
   }
   assert.match(texts.config, /Set dispatch_worker or continue_worker land=true only when this user input explicitly authorizes/)
+  assert.match(texts.config, /including to trigger GitHub CI\/CD/)
+  assert.match(texts.config, /The dispatch already records the user's decision, so do not ask for landing authorization again/)
   assert.match(texts.config, /Merge or open a pull request only after the user explicitly authorizes it/)
   assert.match(texts.rules, /worker 默认不推送、不合并；只有任务记录里的 `land` 授权才允许/)
   assert.match(texts.prompts, /router 只在用户明确授权后合并/)
   assert.match(texts.prompts, /派发或续派发只在用户本轮明确授权落地时才传 `land=true`/)
+  assert.match(texts.prompts, /worker 不再请示，任务描述没有时只做本地验证、不推送也不询问/)
   assert.match(texts.worker, /landingRule\(land, baseBranch\)/)
   assert.match(texts.worker, /landingAuthorizationRule\(\)/)
   assert.match(texts.readme, /worker 默认不推送、不合并；只有任务记录里的 `land` 授权才允许/)
