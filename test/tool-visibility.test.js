@@ -103,7 +103,7 @@ test('merge and review tools appear before the worktree and refuse the call expl
     const request = tools.find(entry => entry.tool.name === 'request_pull_request').tool
     assert.match(await request.execute({ repository: 'owner/repo' }, exec(agent)), /Recorded pull requests/)
     const review = tools.find(entry => entry.tool.name === 'review_worker_commit').tool
-    await assert.rejects(review.execute({}, exec(agent)), /No active worker worktree/)
+    await assert.rejects(review.execute({}, exec(agent)), /This task has no worker worktree; create it before requesting review/)
 
     const message = tools.find(entry => entry.tool.name === 'message_router').tool
     const reported = await message.execute({ message: 'BLOCKED: worktree creation failed' }, exec(agent))

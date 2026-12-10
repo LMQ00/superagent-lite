@@ -241,6 +241,9 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | `The merge target branch "<name>" was not found` | 在合并弹窗里选择一个存在的本地分支 |
 | `The selected remote is not a single GitHub fetch/push repository` | 选择一个 fetch 和 push URL 指向同一 GitHub 仓库的 remote |
 | `The worker Session is not running; open its conversation to review the commit there` | 审查动作需要活着的 Worker Session；恢复或重新派发该 Task |
+| `This Session is not the worker assigned to this task; restart the task before requesting review` | 当前 Session 不是该 Task 的 Worker；让 Router 重启/重新派发该任务后再送审，不要复用别的 Session |
+| `Task status is <status>, not running; restart the task before requesting review` | Task 不在 `running`，错误里会报出实际状态（报告后的 `awaiting-merge`、`review-required`、`failed` 等）；先让 Router 重启该任务，确认状态为 `running` 后再送审 |
+| `This task has no worker worktree; create it before requesting review` | Git 项目的 Task 没有 Worker Worktree 记录；先调用 `create_worktree`，再送审 |
 | `The task is still running; stop its worker before deleting the branch` | 等 Task 结束工作、分支不再被运行中的 Worker 占用后再删除分支 |
 | `The task is still running; stop its worker before deleting the worktree and branch` | 等 Task 结束工作后再从「分支 / worktree」标签页一步删除 Worktree 和分支 |
 | `The worktree at <path> was removed, but the worker branch <branch> could not be deleted and still exists: ...` | 一步删除中 Worktree 已移除但分支删除失败；按错误信息处理分支占用或权限问题，再从该页「删除分支」重试 |

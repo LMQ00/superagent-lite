@@ -76,7 +76,7 @@ Host 的消息内容支持图片块 `{ type: 'image', attachment }` 和文件块
 
 | worker → router 报告 | `message_router.images` | 追加到报告文本之后（`src/message-router.js:26-27`） | router 模型声明图片输入 |
 | worker → router report 结论 | `report_task.images` | 追加到报告文本之后（`src/report-tool.js:47-48`） | router 模型声明图片输入 |
-| worker → review | `review_worker_commit.images` | 追加到审查提示词文本之后（`src/review.js:233-252`） | reviewer 模型声明图片输入 |
+| worker → review | `review_worker_commit.images` | 追加到审查提示词文本之后（`src/review.js:233-254`） | reviewer 模型声明图片输入 |
 
 附件块跟在提示词文本之后；图片块累计受 Host 的 `imageLimits` 限制。文本路径没有图片输入要求；图片块要求接收方模型声明图片输入。任务记录的 `images`、`files` 和 `attachmentPaths` 会被 `review_worker_commit` 自动附加到审查提示词和审查消息，worker 不需要重发。worker → router 和 worker → review 的 `images` 参数仍保留，用于 worker 自己生成的截图或图表（`src/input-attachments.js:108-205`、`src/dispatch.js:324-326`、`src/continue.js:313-344`、`src/launch-queue.js:168-184`、`src/review.js:177-203`、`src/message-images.js:54-102`）。
 
