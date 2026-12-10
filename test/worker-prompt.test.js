@@ -52,9 +52,11 @@ test('an explicitly authorized change task may push but must not merge', () => {
 test('change tasks verify before review and trigger CI/CD by pushing the current branch', () => {
   const text = prompt()
 
-  assert.match(text, /When the user explicitly allows pushing to GitHub for CI\/CD, push the current branch directly to trigger the pipeline/)
-  assert.match(text, /CI\/CD is verification, so wait for its result before review/)
-  assert.match(text, /Only push when the landing rule below authorizes it/)
+  assert.match(text, /If the requirements already say the user allows pushing to GitHub for CI\/CD, push the current branch directly to trigger the pipeline/)
+  assert.match(text, /the dispatch already carries that authorization, so do not ask for it again/)
+  assert.match(text, /If the requirements do not say it, run local verification and do not push or ask/)
+  assert.match(text, /do not ask for landing authorization/)
+  assert.doesNotMatch(text, /Only push when the landing rule below authorizes it/)
   assert.doesNotMatch(text, /pushing the reviewed commit on the assigned branch to the remote triggers it/)
 })
 
@@ -67,8 +69,9 @@ test('an authorized change task may push its branch before review for CI/CD', ()
     land: true,
   })
 
-  assert.match(text, /Before review, you may push the assigned branch to trigger CI\/CD/)
-  assert.match(text, /a pull request or merge still needs the reviewed commit/)
+  assert.match(text, /push the assigned branch before review to trigger it directly/)
+  assert.match(text, /the dispatch already carries that authorization, so do not ask for it again/)
+  assert.match(text, /A pull request or merge still needs the reviewed commit/)
   assert.match(text, /the assigned branch push before review for CI\/CD is the only exception/)
 })
 

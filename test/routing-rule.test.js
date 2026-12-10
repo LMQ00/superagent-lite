@@ -21,6 +21,8 @@ test('continue_worker keeps a different goal out of the task', () => {
   assert.match(followUp.description, /just adds to or corrects it/)
   assert.match(followUp.description, /different goal/)
   assert.match(followUp.description, /looks related/)
+  assert.match(followUp.description, /including pushing it to trigger GitHub CI\/CD/)
+  assert.match(followUp.parameters.properties.land.description, /including pushing it to trigger GitHub CI\/CD/)
   assert.match(dispatch.description, /A merge or revert request is new work/)
 })
 
@@ -82,6 +84,7 @@ test('dispatch_worker makes answer, report, change, and merge first-class modes'
   assert.doesNotMatch(dispatch.description, /mode=remove/)
   assert.doesNotMatch(dispatch.parameters.properties.mode.description, /remove:/)
   assert.match(dispatch.parameters.properties.branches.description, /For mode=merge: optional/)
+  assert.match(dispatch.parameters.properties.land.description, /including pushing it to trigger GitHub CI\/CD/)
   assert.doesNotMatch(dispatch.parameters.properties.branches.description, /mode=remove/)
   assert.equal(dispatch.parameters.properties.delegate, undefined)
   assert.equal(dispatch.parameters.properties.reason, undefined)

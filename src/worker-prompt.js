@@ -214,7 +214,7 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
     '',
     'After:',
     '- Commit on the assigned branch.',
-    '- When the user explicitly allows pushing to GitHub for CI/CD, push the current branch directly to trigger the pipeline; CI/CD is verification, so wait for its result before review. Only push when the landing rule below authorizes it.',
+    '- If the requirements already say the user allows pushing to GitHub for CI/CD, push the current branch directly to trigger the pipeline and wait for its result before review; the dispatch already carries that authorization, so do not ask for it again. If the requirements do not say it, run local verification and do not push or ask.',
     '- Then call review_worker_commit; a separate reviewer that may only edit files under ./tmp and cannot change branches reviews that commit. Commit each change before requesting review again.',
     REVIEW_ATTACH_LINE,
     ...REVIEW_RULES,
