@@ -30,7 +30,7 @@ npm i @lmq00/superagent-lite
 
 在「Superagent 轻量版」会话里直接说清要改什么。router 用一句话回复是否已派工和下一步：结果回到当前对话，不让人去任务面板找；不转发 worker 报告，只从结果重写，路径、提交哈希、测试数量和实现细节留在 worker 报告里，同一结果只说一次。worker 的报告是内部工程记录，即使面向用户的回复只有一句也保持完整证据。
 
-- 同一个未发布任务需要补充或修改时，继续在 router 会话里说；`continue_worker` 先原样复制你的要求，再补上 worker 需要的上下文，送给同一个 worker。任务 BLOCKED 后会恢复同一个 worker（即使它还没创建 worktree）；任务还在排队时，`continue_worker` 也会把要求记录下来，Worker 启动时按顺序在 dispatch 消息之后送达。report 任务用 `report_task` 交付结论后会冻结；再追加指令时 `continue_worker` 会解冻同一个 worker，follow-up 开始的新 step 把已交付（`completed`）的任务重新打开，Worker 完成补充后再次调用 `report_task` 交付更新后的报告。
+- 同一个未发布任务需要补充或修改时，继续在 router 会话里说；`continue_worker` 先原样复制你的要求，再补上 worker 需要的上下文，送给同一个 worker。任务 BLOCKED 后会恢复同一个 worker（即使它还没创建 worktree）；任务还在排队时，`continue_worker` 也会把要求记录下来，Worker 启动时按顺序在 dispatch 消息之后送达。每次投递前都会核对任务记录里的 worker 分支：分支已合入 base、已被删除（包括手工 `git branch -D`、插件没写 `branchDeletedAt`，以及记录里 worktree 路径还在的情况）时直接报错，不投递消息也不改任务记录；worker 仍在运行或任务还没有 approved review 也照样核对。恢复已结束的任务时，登记的 Worktree 已不存在同样拒绝。report 任务用 `report_task` 交付结论后会冻结；再追加指令时 `continue_worker` 会解冻同一个 worker，follow-up 开始的新 step 把已交付（`completed`）的任务重新打开，Worker 完成补充后再次调用 `report_task` 交付更新后的报告。
 - 要让 router 停止某个任务正在执行的 worker，直接说停掉它；`stop_worker` 直接终止当前执行，任务记录保留为已取消，面板按失败显示，worker 分支和 worktree 不删除。
 - 查询、诊断、分析、查找、编译或构建可以直接问；router 用 report 模式派工（不改项目文件，只可写 `./tmp` 临时文件），worker 可以联网检索和读取网页做调研，任务结束后不留分支和提交。
 - 用户输入里的文件和图片由代码自动转交：用户直接发送的本地文件路径，以及粘贴进 DSH 输入框的图片或上传的文件，插件从 Router 当前回合的用户消息里提取，解析成本地绝对路径和 Host 附件块后发给 worker，并记入 Task 的 `images`、`files`、`attachmentPaths`；审查请求自动带上这些附件，不需要 Router 手动传。Router 工具不再有 `images` 参数；worker 仍可在 `message_router`、`report_task`、`review_worker_commit` 的 `images` 里传本地截图。图片块要求接收方模型声明支持图片输入，路径文本没有这个限制。
