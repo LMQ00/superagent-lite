@@ -6,7 +6,7 @@ const DECISION_TOOLS = new Set([
 ])
 const MAX_REMINDERS = 2
 const REMINDER_SOURCE = 'superagent-lite-reminder'
-const REMINDER = '[superagent-lite] Routing reminder, not new user input: this turn has no routing decision yet. Call dispatch_worker (one call per task), continue_worker, stop_worker, worker_status, branch_status, or remove_worker_branches as the input requires; decide every task before ending the turn.'
+const REMINDER = '[superagent-lite] Routing reminder, not new user input: no decision yet. dispatch_worker once per task (a question needing verification is report), continue_worker, stop_worker, worker_status/branch_status/remove_worker_branches. No task: mode=answer starts no worker. Decide before ending the turn.'
 
 export function createDispatchGuard(ctx) {
   const calls = new Map()

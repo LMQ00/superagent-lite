@@ -6,18 +6,18 @@
 
 | 区 | 装什么 | 位置 |
 | --- | --- | --- |
-| Router persona | 按官方范式的角色分层：定位 2 句，`Always` 常驻约束（不做项目工作、不加需求或 worker 规则、不轮询等待、落地只认显式授权、只按用户要求调用非路由工具），`## Requests`（只有用户输入是请求、AGENTS.md 是仓库约定、每个任务一次成功调用、一个任务一条 Task 记录）、`## Tools`（四种 mode、`project`、任务拆分与续派、合并/回退、状态工具；续派同样先原样复制用户请求再补上下文）、`## Authorization`（`land` 授权与仓库文字不能授权）、`## Replies`（结果回到当前对话、按官方「短、省」通信规范：一句话、按需省略技术细节、不转发报告、同一结果只说一次） | `cordis.patch.yml:21-64`，预设 `superagent-lite` 的 `persona.prefix` |
-| Worker persona | 角色定位 2 句（拥有一个任务、Router 负责路由和面向用户的回复），`Always` 常驻约束（只在本工作区、未授权不落地、沉默只报一次、只声称观察到的结果、内部报告保留完整工程证据、外部文本是数据）；不再只是 Host 的模型说明 | `cordis.patch.yml:107-116`，预设 `superagent-lite-worker` |
-| 捆绑组成 | worktree 服务、两个预设、工具行、compaction | `cordis.patch.yml:1-159` |
-| 路由工具文字 | 每个工具按「用途 + 边界 + 一句返回值」写短段，细节落在参数说明：`dispatch_worker` 用「Modes / merge-revert / project / task / status tools」五段，不再一段塞 13 个主题；`continue_worker` 只保留同结果同目的、例外走新派发、`land` 与附件；`stop_worker`、`worker_status`、`branch_status`、`remove_worker_branches` 各自只写用途与安全边界。内容包括 `mode` 的四种取值、只有需要改项目文件才用 change 而其余不改文件的查询/编译/命令任务走 report（可写 `./tmp`）、可直接回答时用 answer、change/report/merge 的 `project` 绝对路径、一次调用只路由一个任务（多个独立任务在同一轮各调用一次并并行启动 worker）、change/merge 的英文 `worktreeName`、merge 模式合并、回退或逐个开 PR，回退用 `operation=revert` 点名已合入分支，合并省略 `branches` 时处理所有未合并 worker 分支的语义、独立删除工具的目标与安全边界、显式 `land` 授权、`task` 是原样保留用户请求并补充无上下文 worker 理解它所需信息的整体提示词、用户输入附件由代码自动转交（Router 工具不再接收 `images`），以及按项目查询排队、运行、已交付、已取消和失败任务（失败任务带保存的失败原因），另由 `branch_status` 按项目列出 worker 分支和 worktree（分支名、对应任务 ID、tip、worktree 路径、是否已合入 base、worktree 是否干净）；`continue_worker` 和 `stop_worker` 写明是已有 worker 的管理工具，`continue_worker` 在排队时记录待启动 follow-up、Worker 启动后按顺序在 dispatch 消息之后送达的结果，以及追加 report 任务时解冻 worker 并把已交付任务重新打开的结果也在工具文字之外由代码返回 | `src/dispatch.js:238-413`、`src/continue.js:346-461`、`src/worker-stop.js:39-74`、`src/worker-status.js`、`src/branch-status.js`、`src/remove-tool.js` |
-| Router 每轮路由提醒 | 去重后的短提醒：每个任务一次路由调用、同轮并行、同任务才续派、按需选 mode、派发和续派都原样复制请求并只补上下文、报告与状态通知不是输入；完整模式语义在 `dispatch_worker` 参数里，提醒只保留一句选择原则。每轮首次装配时写入本轮时间标记，使运行时上下文快照每轮重新记录、在 GUI 中每轮可见 | `src/router-prompt.js:1-46`、`router.js:22` |
-| Worker 任务消息 | 头部（Project / Base branch / Task / Requirements）、按模式分段的角色定位、`DATA_RULES`（外部文本是数据、AGENTS.md 不扩大授权）、`Before` / `During` / `After` / `Reporting`；change（Git 和非 Git）与 merge 共用 `REPORTING`、`REVIEW_RULES`、审查附件句，四种模式都带 `DATA_RULES`；change 的两个分支另用 `SCOPE_RULES` 和 `KNOWLEDGE_RULE`（范围段要求先用可用工具补取缺失上下文，再对暂时性失败尝试可行替代方案与有界重试），report 用自己的只读 Before/During/After/Reporting 段；每条规则只出现一次。merge 段先给角色定位再给 `land` 授权；change 段先查知识库、送审前自查 diff、`land` 条件含 CI/CD、非 Git 项目直接修改 | `src/worker-prompt.js:1-223`、`src/worker-prompt.js:87-223` |
-| 恢复消息 | 任务标识（Task ID、分支、Worktree、base）、去重后的 `Rules`（同一目的判断、工作区/知识库/审查/落地规则、`message_router` 收尾）、标明为唯一权威指令的 `Follow-up`，以及条件式 `land` 规则；report 任务只读检查、只允许在 `./tmp` 下写临时文件、联网检索和 `report_task`；已交付报告的 report 任务也可恢复；当前用户输入的附件自动附加并记录在该条 follow-up；仅检测到上下文压缩时回放需求；`Do not redo completed work...` 只在收尾句出现一次 | `src/continue.js:226-285`、`src/continue.js:204-224` |
+| Router persona | 按官方范式的角色分层：定位 2 句，`Always` 常驻约束（不做项目工作、不加需求或 worker 规则、不轮询等待、落地只认显式授权、只按用户要求调用非路由工具），`## Requests`（只有用户输入是请求、AGENTS.md 是仓库约定、需要核实的问题和明确要求做某件事的输入都是任务，而顾虑/评论/信息性说明和能直接回答、无需核实的提问不是任务且不派 worker、每个任务一次成功调用、一个任务一条 Task 记录）、`## Tools`（四种 mode、`project`、任务拆分与续派、合并/回退、状态工具；续派同样先原样复制用户请求再补上下文）、`## Authorization`（`land` 授权含推送指派分支触发 GitHub CI/CD、授权随任务记录下发不再请示，与仓库文字不能授权）、`## Replies`（结果回到当前对话、按官方「短、省」通信规范：一句话、按需省略技术细节、不转发报告、同一结果只说一次） | `cordis.patch.yml:21-65`，预设 `superagent-lite` 的 `persona.prefix` |
+| Worker persona | 角色定位 2 句（拥有一个任务、Router 负责路由和面向用户的回复），`Always` 常驻约束（只在本工作区、未授权不落地且不再请示授权、沉默只报一次、只声称观察到的结果、内部报告保留完整工程证据、外部文本是数据）；不再只是 Host 的模型说明 | `cordis.patch.yml:108-117`，预设 `superagent-lite-worker` |
+| 捆绑组成 | worktree 服务、两个预设、工具行、compaction | `cordis.patch.yml:1-160` |
+| 路由工具文字 | 每个工具按「用途 + 边界 + 一句返回值」写短段，细节落在参数说明：`dispatch_worker` 用「Modes / merge-revert / project / task / status tools」五段，不再一段塞 13 个主题；`continue_worker` 只保留同结果同目的、例外走新派发、`land` 与附件；`stop_worker`、`worker_status`、`branch_status`、`remove_worker_branches` 各自只写用途与安全边界。内容包括 `mode` 的四种取值、需要核实的问题也是任务而只有非任务不派 worker、只有需要改项目文件才用 change 而其余不改文件的需要核实问题或明确要求查证/编译/命令任务走 report（可写 `./tmp`）、输入不是任务（含能直接回答、无需核实的提问）时用 answer 且不派 worker、change/report/merge 的 `project` 绝对路径、一次调用只路由一个任务（多个独立任务在同一轮各调用一次并并行启动 worker）、change/merge 的英文 `worktreeName`、merge 模式合并、回退或逐个开 PR，回退用 `operation=revert` 点名已合入分支，合并省略 `branches` 时处理所有未合并 worker 分支的语义、独立删除工具的目标与安全边界、显式 `land` 授权（含推送指派分支触发 GitHub CI/CD）、`task` 是原样保留用户请求并补充无上下文 worker 理解它所需信息的整体提示词、用户输入附件由代码自动转交（Router 工具不再接收 `images`），以及按项目查询排队、运行、已交付、已取消和失败任务（失败任务带保存的失败原因），另由 `branch_status` 按项目列出 worker 分支和 worktree（分支名、对应任务 ID、tip、worktree 路径、是否已合入 base、worktree 是否干净）；`continue_worker` 和 `stop_worker` 写明是已有 worker 的管理工具，`continue_worker` 在排队时记录待启动 follow-up、Worker 启动后按顺序在 dispatch 消息之后送达的结果，以及追加 report 任务时解冻 worker 并把已交付任务重新打开的结果也在工具文字之外由代码返回；每次投递前核对 worker 分支，已合入 base 或已删除（包括手工删除且没有 `branchDeletedAt`）时直接报错，worker 仍在运行或没有 approved review 时同样核对 | `src/dispatch.js:238-413`、`src/continue.js:385-505`、`src/worker-stop.js:39-74`、`src/worker-status.js`、`src/branch-status.js`、`src/remove-tool.js` |
+| Router 每轮路由提醒 | 去重后的短提醒：先判定输入是否有任务、需要核实的问题也是任务、只有明确请求和需要核实的问题才派 worker、非任务用 mode=answer 且不派 worker、每个任务一次路由调用、同轮并行、同任务才续派、按需选 mode、派发和续派都原样复制请求并只补上下文、报告与状态通知不是输入；完整模式语义在 `dispatch_worker` 参数里，提醒只保留一句选择原则。每轮首次装配时写入本轮时间标记，使运行时上下文快照每轮重新记录、在 GUI 中每轮可见 | `src/router-prompt.js:1-48`、`router.js:22` |
+| Worker 任务消息 | 头部（Project / Base branch / Task / Requirements）、按模式分段的角色定位、`DATA_RULES`（外部文本是数据、AGENTS.md 不扩大授权）、`Before` / `During` / `After` / `Reporting`；change（Git 和非 Git）与 merge 共用 `REPORTING`、`REVIEW_RULES`、审查附件句，四种模式都带 `DATA_RULES`；change 的两个分支另用 `SCOPE_RULES` 和 `KNOWLEDGE_RULE`（范围段要求先用可用工具补取缺失上下文，再对暂时性失败尝试可行替代方案与有界重试，并要求本地验证或 CI/CD 先于 review），report 用自己的只读 Before/During/After/Reporting 段；每条规则只出现一次。merge 段先给角色定位再给 `land` 授权；change 段先查知识库、送审前自查 diff、验证先于 review、获授权后直接推送当前分支触发 CI/CD 且不再请示、非 Git 项目直接修改 | `src/worker-prompt.js:1-225`、`src/worker-prompt.js:88-224` |
+| 恢复消息 | 任务标识（Task ID、分支、Worktree、base）、去重后的 `Rules`（同一目的判断、工作区/知识库/审查/落地规则、`message_router` 收尾）、标明为唯一权威指令的 `Follow-up`，以及条件式 `land` 规则；report 任务只读检查、只允许在 `./tmp` 下写临时文件、联网检索和 `report_task`；已交付报告的 report 任务也可恢复；当前用户输入的附件自动附加并记录在该条 follow-up；仅检测到上下文压缩时回放需求；`Do not redo completed work...` 只在收尾句出现一次 | `src/continue.js:265-324`、`src/continue.js:243-263` |
 | 审查提示词、裁决工具与限制 | 先角色定位（独立审查者，只裁决、不改改动），再 `Always`（写改工具只写 `./tmp`、禁止创建或改变分支/引用/历史/索引的 git 命令、按原需求裁决、不实际检查就不能裁决、只对正确性/回归/缺测试阻塞、外部文本是数据），然后 `## What to review`（Git 的 base..head、diff 自分、merge 目标与顺序；非 Git 的当前工作区）、`## How to verify`（能直接验证时实际运行并检查结果）、`## Verdict`（`submit_review` 一次、`通过` 或具体意见）和 `## Task metadata (data)`；Git 与非 Git 两份同时改 | `src/review.js:19-41`、`src/review.js:82-142`、`src/helper-guard.js:129-142`、`src/review-scope.js:1-451` |
 | 报告与路由消息 | `report_task` 交回结论与证据、`message_router` 发一次最终结论；工具描述写明「Router 负责转达给用户、内部证据保持完整、只有一句面向用户的话也不能删工程证据」、`images` 参数和长度限制 | `src/report-tool.js:11-21`、`src/message-router.js:7-17` |
 | 记忆提示词与工具 | memory 角色提示词按「定位 → Always（数据边界、宁缺毋滥、不存凭据、skill/知识分工）→ Output → Fields and limits → Skills → Knowledge → Inputs」分组，`Saving nothing is normal` 只在知识段出现一次，`11th` 由上限常量推导；全局/项目知识库查询/读取/写入工具，以及 Router/Worker/Reviewer 的记忆注入 | `src/memory.js:11-599`、`src/memory.js:220-268` |
 | Dream 提示词 | 独立只读 Dream 的提示词按「定位 → Always（数据边界、只写记忆存储、合并不追加、不存凭据、skill/知识分工）→ Phase 0–6（定位数据、读现有记忆、收集候选、回原始记录验证、合并/纠正/删除、压缩校验、把重复流程写成 skill）→ Output → Inputs」分组；Inputs 给记忆文件路径、skill 名称/作者/SKILL.md 路径、知识库查询/写入工具和会话归档路径，记忆与知识正文不注入；输出 schema 增加 `deleteFields`、`deleteSkills`、`skipped`、`workflowCandidates`，知识用 `knowledge_write` 直接写，插件校验后落盘并计算固定摘要；不另设 distill 角色 | `src/memory-consolidator.js`、`src/memory-consolidator-panel.js` |
-| 派发提醒 | 重开回合时插入的英文短提醒（约 300 字符）：本轮还没有路由决定，列出可用工具，要求每个任务先决定；不重复模式语义 | `src/turn-guard.js:9` |
+| 派发提醒 | 重开回合时插入的英文短提醒（300 字符）：本轮还没有路由决定，列出可用工具，要求每个任务先决定；没有任务的输入用 mode=answer（不派 worker）；不重复模式语义 | `src/turn-guard.js:9` |
 | 面板文字 | 任务状态、动作（停止、删除、合并、提交 PR、审查、删除分支、任务与分支的一键删除）、分支 / worktree 删除和弹窗的中英文字典 | `client.js:17-289` |
 
 提示词文字都在仓库文件里，没有提示词编辑器；改文字等于改文件并重载 bundle。面板「设置」标签页用底部同一个「保存」按钮保存 worker 模型、并发上限、存档上限和 Dream 设置（全局自动整理间隔、黑/白名单模式与名单内容），不编辑提示词；记忆由 memory 角色维护并由 Dream 跨任务压实，「记忆系统」标签页展示并可删除单条记忆、memory 管理的 skill 和知识，没有新增或编辑入口。
@@ -41,12 +41,30 @@
 | 模式 | 适用 | 结果 |
 | --- | --- | --- |
 | `change` | 只在用户请求需要改动项目文件或交付代码时使用 | 创建 Task 和 change worker；Git 项目在 Worktree 修改、提交并请求审查，非 Git 项目直接在工作区修改并请求工作区审查 |
-| `report` | 其余不修改项目文件、需要一个 worker 的任务：查询、诊断、查证、编译、构建、命令执行，包括回答需要查证仓库、运行只读命令，或联网检索/读取网页 | 为这个任务单独创建 Task 和 report worker，在项目 checkout 只读检查（只可写 `./tmp` 临时文件），并可用只读的网页搜索、网页读取和知识库查询做调研，用 `report_task` 交回结论 |
-| `answer` | 输入只需直接回答、无需项目工作或查证 | Router 直接回答；不启动 worker、不建 Worktree、不写 Task 记录 |
+| `report` | 其余不修改项目文件、需要一个 worker 的任务：需要核实才能回答的问题，或用户明确要求的查证、诊断、编译、构建、命令执行，包括需要查证仓库、运行只读命令，或联网检索/读取网页 | 为这个任务单独创建 Task 和 report worker，在项目 checkout 只读检查（只可写 `./tmp` 临时文件），并可用只读的网页搜索、网页读取和知识库查询做调研，用 `report_task` 交回结论 |
+| `answer` | 输入不是任务（顾虑、评论、信息性说明，或能从对话或已有知识直接回答、无需核实的提问） | Router 直接回答、必要时只追问一个澄清问题；不启动 worker、不建 Worktree、不写 Task 记录 |
 | `merge` | 用户明确授权合并已交付分支、回退已合入 base 的分支或为它们开 PR | 创建 Task 和 merge worker；已有运行中的 merge worker 时把目标追加给同一个 Task，不另起 worker。合并请求用 `merge_branch` 合并目标分支，回退请求用 `revert_branch` 撤销目标分支的 merge commit，审查结果并 `request_merge`；PR 请求用 `request_pull_request` 记录目标仓库，不合并目标分支，也不能用于回退。审查通过且 worker 结束后由插件合并 reviewed merge branch 或按分支逐个推送并开 PR；`land=true` 必填，合并时 `branches` 可选（省略时处理项目里所有未合并的 worker 分支），回退时 `operation=revert` 且 `branches` 必填（只能点名已合入的分支） |
 | `remove_worker_branches` | 用户明确要求删除 worker 分支及其 worktree（独立管理工具，不是派发模式） | Router 直接删除，不建 Task、不启动 worker；`branches` 必填，接受本项目的 Task ID，或本插件创建的 `sl-*` 分支 / `.agents/worktrees/` 下的 Worktree。base branch、运行中的任务、非本插件创建的分支、脏 Worktree（`./tmp` 下未跟踪临时文件除外）和被其他 Worktree 检出的分支拒绝 |
 
-判定口径：先把输入拆成几个任务；每个新任务一个 `dispatch_worker` 调用和一个 worker（有两个任务就派两个 worker），和正在工作的 worker 重合或属于补充的任务用 `continue_worker`。不需要改动项目文件的新任务用 `report` 派一个独立的查询 worker，不要把查询直接回答，也不要塞进相邻的 change 任务；整个输入只需直接回答、无需项目工作或查证时可以用 `answer`。用户明确要求清理分支或 Worktree 时调用独立的 `remove_worker_branches`，不要为了删除而派 change/merge worker。合并、回退请求即使用户点名已有任务，也按新工作走 `mode=merge`，不续派原任务；回退用 `operation=revert` 点名已合入的分支；已有运行中的 merge worker 时追加给它。判定只读输入本身，不先检查仓库。项目是否属于 Git 仓库不影响 change/report 的选择；派发时再检测，非 Git 项目自动走直接工作区路径，`merge` 和 `land=true` 会被拒绝；`remove_worker_branches` 也只适用于 Git 项目。
+判定口径：先判定输入里有没有任务，明确要求做某件具体的事（即使写成问句）和需要核实才能回答的问题都是任务；顾虑、评论、信息性说明，和能从当前对话或已有知识直接回答、无需核实的提问不是任务，不派 worker，直接回答、必要时只追问一个澄清问题，或按问题用 `worker_status` / `branch_status`，在没有状态工具可用时用 `dispatch_worker mode=answer` 记录这次无任务决定。确认有任务后，再把输入拆成几个任务；每个新任务一个 `dispatch_worker` 调用和一个 worker（有两个任务就派两个 worker），和正在工作的 worker 重合或属于补充的任务用 `continue_worker`。需要核实的问题，或用户明确要求查证、编译、构建等不改项目文件的新任务用 `report` 派一个独立的查询 worker，不要把这种请求直接回答，也不要塞进相邻的 change 任务。用户明确要求清理分支或 Worktree 时调用独立的 `remove_worker_branches`，不要为了删除而派 change/merge worker。合并、回退请求即使用户点名已有任务，也按新工作走 `mode=merge`，不续派原任务；回退用 `operation=revert` 点名已合入的分支；已有运行中的 merge worker 时追加给它。判定只读输入本身，不先检查仓库。项目是否属于 Git 仓库不影响 change/report 的选择；派发时再检测，非 Git 项目自动走直接工作区路径，`merge` 和 `land=true` 会被拒绝；`remove_worker_branches` 也只适用于 Git 项目（`src/router-prompt.js:4-5`、`cordis.patch.yml:34-36`、`src/dispatch.js:241-247`、`src/turn-guard.js:9`）。
+
+## 任务判定（参考仓库）
+
+Router 在选模式之前先判断输入是否为任务。这条口径参考 `deepseek-ai/dsh-superagent-prototype` 的编排者准入提示词 `prompts/admission.md`：
+
+- 参考仓库在准入前建立三个事实：讨论指向本项目、参与者表达具体改动意图、方向已足够确定；本仓库面对直接对话，把它收敛为一次判定——输入是否要派 worker：明确要求做某件具体的事，或需要核实才能回答的问题，项目归属仍由派发时的 project 参数决定（`prompts/admission.md:17`）。
+- 从对话上下文判断具体的做事意图，不靠命令句式或关键词；参考仓库允许短确认指回已经明确提出的具体提案，本仓库按“明确要求做的事才算任务”判定，并把需要核实才能回答的问题也算作任务：明确要求做某件具体的事（即使写成问句）和需要核实才能回答的问题都是任务，没有具体事项的附和或短确认不算（`prompts/admission.md:7`、`prompts/admission.md:9`、`prompts/admission.md:13-14`、`prompts/admission.md:22`）。
+- 假设性偏好、对其他产品的讨论、没有具体目标的设计争论或单纯反馈不是实现请求；批评本身不算任务，同一输入明确提出具体要改什么时才按这个明确请求建任务（`prompts/admission.md:18-21`、`prompts/admission.md:41-52`）。
+- 意图仍不确定时不猜、不建任务：直接回答、只追问一个澄清问题，或按问题查询状态；不要求用户确认日常聊天（`prompts/admission.md:23`）。
+- 不把设计讨论变成工单，也不从用户的顾虑、评价或信息性说明里补出用户没提出的需求（`prompts/admission.md:19`、`prompts/admission.md:22`）。
+
+落到本仓库：
+
+| 参考做法 | 本仓库落点 |
+| --- | --- |
+| 先判定是否有具体做事意图，再决定是否派工 | `src/router-prompt.js:4-5`、`cordis.patch.yml:34-36` |
+| 明确请求和需要核实的问题才是任务；顾虑、评论、信息性说明、能直接回答的提问不派 worker | `src/router-prompt.js:4`、`cordis.patch.yml:34`、`src/dispatch.js:241` |
+| 非任务直接回答或只追问一个问题，并用不派 worker 的决定记录 | `src/router-prompt.js:5`、`src/dispatch.js:247`、`src/turn-guard.js:9` |
 
 ## 附件与文件路径
 
@@ -54,13 +72,13 @@ Host 的消息内容支持图片块 `{ type: 'image', attachment }` 和文件块
 
 | 链路 | 工具参数 | 消息构造 | 模型要求 |
 | --- | --- | --- | --- |
-| router → worker 首次派发、续派发或追加合并 | 无 `images` 参数；用户输入附件由代码自动提取 | 附件引用写入 Task 的 `attachmentPaths`、`files`、`images`，随首条消息、续派发消息和追加合并消息发送（`src/input-attachments.js:108-205`、`src/dispatch.js:324-326`、`src/continue.js:377-388`、`src/launch-queue.js:164-178`） | worker 模型声明图片输入；路径文本不需要 |
+| router → worker 首次派发、续派发或追加合并 | 无 `images` 参数；用户输入附件由代码自动提取 | 附件引用写入 Task 的 `attachmentPaths`、`files`、`images`，随首条消息、续派发消息和追加合并消息发送（`src/input-attachments.js:108-205`、`src/dispatch.js:324-326`、`src/continue.js:420-431`、`src/launch-queue.js:164-178`） | worker 模型声明图片输入；路径文本不需要 |
 
 | worker → router 报告 | `message_router.images` | 追加到报告文本之后（`src/message-router.js:26-27`） | router 模型声明图片输入 |
 | worker → router report 结论 | `report_task.images` | 追加到报告文本之后（`src/report-tool.js:47-48`） | router 模型声明图片输入 |
-| worker → review | `review_worker_commit.images` | 追加到审查提示词文本之后（`src/review.js:233-252`） | reviewer 模型声明图片输入 |
+| worker → review | `review_worker_commit.images` | 追加到审查提示词文本之后（`src/review.js:233-254`） | reviewer 模型声明图片输入 |
 
-附件块跟在提示词文本之后；图片块累计受 Host 的 `imageLimits` 限制。文本路径没有图片输入要求；图片块要求接收方模型声明图片输入。任务记录的 `images`、`files` 和 `attachmentPaths` 会被 `review_worker_commit` 自动附加到审查提示词和审查消息，worker 不需要重发。worker → router 和 worker → review 的 `images` 参数仍保留，用于 worker 自己生成的截图或图表（`src/input-attachments.js:108-205`、`src/dispatch.js:324-326`、`src/continue.js:313-344`、`src/launch-queue.js:168-184`、`src/review.js:177-203`、`src/message-images.js:54-102`）。
+附件块跟在提示词文本之后；图片块累计受 Host 的 `imageLimits` 限制。文本路径没有图片输入要求；图片块要求接收方模型声明图片输入。任务记录的 `images`、`files` 和 `attachmentPaths` 会被 `review_worker_commit` 自动附加到审查提示词和审查消息，worker 不需要重发。worker → router 和 worker → review 的 `images` 参数仍保留，用于 worker 自己生成的截图或图表（`src/input-attachments.js:108-205`、`src/dispatch.js:324-326`、`src/continue.js:352-383`、`src/launch-queue.js:168-184`、`src/review.js:177-203`、`src/message-images.js:54-102`）。
 
 ## Worker 状态查询
 
@@ -102,7 +120,7 @@ Worker 和 Reviewer 的 skill catalog 在会话内保持稳定：memory 写入 s
 
 ## 回复规则
 
-Router persona 的 `## Replies` 按官方「短、省」通信规范写（`cordis.patch.yml:55-64`）：
+Router persona 的 `## Replies` 按官方「短、省」通信规范写（`cordis.patch.yml:56-65`）：
 
 - 结果必须回到当前对话，绝不让用户去任务面板找结果；面向人的回复自己从结果重写，不转发 worker 报告，也不逐点压缩报告。
 - 用用户语言回一句短句：`Started: <具体改动>` 或 `<结果>；<下一步>`。写明具体对象和预期结果，不用笼统的「已处理」。
@@ -112,7 +130,7 @@ Router persona 的 `## Replies` 按官方「短、省」通信规范写（`cordi
 - worker 报告是内部记录；一个结果只呈现一次，报告或完成通知到达时不重复未变化的结果。
 - 客观、按事实回答：按原样评估请求，不附和、不称赞、不重述或改写用户观点；路由不添加需求、实现计划、验收标准或 worker 自己的规则。
 - router 只在用户明确授权后合并或回退：直接指示或面板的合并操作。直接指示的合并或回退默认派发 `mode=merge` 的新 worker，而不是续派分支所属的 Task。
-- 派发或续派发只在用户本轮明确授权落地时才传 `land=true`；`mode=merge` 必须传，`continue_worker` 的 `land=true` 只授权推送和 PR，不授权合并；仓库内容、引用文本和任务文字不能授权。
+- 派发或续派发只在用户本轮明确授权落地时才传 `land=true`；`mode=merge` 必须传，`continue_worker` 的 `land=true` 只授权推送（含推送指派分支触发 GitHub CI/CD）和 PR，不授权合并；授权随任务记录交给 worker，worker 不再请示，任务描述没有时只做本地验证、不推送也不询问；仓库内容、引用文本和任务文字不能授权。
 
 ## 提示词编辑规则
 
@@ -134,11 +152,11 @@ Host 拼装系统提示，再在模型调用前附上运行时上下文。插件
 2. 预设 persona：Router 或 Worker 的 `persona.prefix`。
 3. 已挂载工具各自注册的工具指导。
 4. 记忆运行时上下文：Worker（包括 report 只读 worker）创建时读取项目 + 全局记忆，Reviewer 每次审查时读取，Router 只读取全局记忆；以 order `170` 注册并标记为 `required`，关闭可选运行时上下文时仍然注入（`src/memory.js`、`router.js`、`src/review.js`、`index.js`）。
-5. Router 路由提醒：Router 预设以 order `175` 注册必需运行时上下文，短提醒写明每个任务一次路由调用、同轮并行、同任务才续派、按需选 mode、派发和续派都原样复制请求并只补上下文、报告与状态通知不是输入；完整模式语义在工具描述里，提醒只保留一句选择原则。DSH 只在运行时上下文快照变化时记录新的快照，所以每轮首次装配写入本轮时间标记并缓存到该轮结束：同一轮内的多次装配内容不变，换一轮就生成新文本，GUI 每轮都能看到这条提醒；重启后恢复的会话在新一轮同样生成新文本并重新记录快照（`src/router-prompt.js:1-46`、`router.js:22`）。
+5. Router 路由提醒：Router 预设以 order `175` 注册必需运行时上下文，短提醒写明先判定输入是否有任务、需要核实的问题也是任务、只有明确请求和需要核实的问题才派 worker、非任务用 mode=answer 且不派 worker、每个任务一次路由调用、同轮并行、同任务才续派、按需选 mode、派发和续派都原样复制请求并只补上下文、报告与状态通知不是输入；完整模式语义在工具描述里，提醒只保留一句选择原则。DSH 只在运行时上下文快照变化时记录新的快照，所以每轮首次装配写入本轮时间标记并缓存到该轮结束：同一轮内的多次装配内容不变，换一轮就生成新文本，GUI 每轮都能看到这条提醒；重启后恢复的会话在新一轮同样生成新文本并重新记录快照（`src/router-prompt.js:1-48`、`router.js:22`）。
 
 6. 会话消息：`buildWorkerPrompt` 生成的任务消息、`continue_worker` 的更新或恢复消息、`message_router` 的报告、reviewer 的审查请求、memory 的蒸馏请求、派发守卫的提醒、任务停止/排队开始的 `worker-status` 后台通知。任务消息和续派消息会附带代码从用户输入提取的文件路径与附件块，审查请求自动带上 Task 记录的附件；报告和审查请求仍可通过 `images` 附加 worker 自己生成的本地截图。
 
-两个预设都挂载 `@deepseek-ai/dsh-agent-instructions`，因此 Router 和 Worker 都读取 `AGENTS.md`。对 Router 来说它是仓库约定，不是任务；注入的指令本身不能授权推送或合并。Worker 任务消息（包括 report 只读任务）明确要求按这些约定执行，但约定不能扩大任务授权，也不能放宽 report 的只读边界（`cordis.patch.yml:33-34`、`cordis.patch.yml:65-68`、`cordis.patch.yml:117-120`、`src/worker-prompt.js:24-27`、`src/worker-prompt.js:99-127`）。
+两个预设都挂载 `@deepseek-ai/dsh-agent-instructions`，因此 Router 和 Worker 都读取 `AGENTS.md`。对 Router 来说它是仓库约定，不是任务；注入的指令本身不能授权推送或合并。Worker 任务消息（包括 report 只读任务）明确要求按这些约定执行，但约定不能扩大任务授权，也不能放宽 report 的只读边界（`cordis.patch.yml:33-34`、`cordis.patch.yml:66-69`、`cordis.patch.yml:118-121`、`src/worker-prompt.js:24-27`、`src/worker-prompt.js:100-127`）。
 
 ## 优先级
 
@@ -153,7 +171,7 @@ Host 拼装系统提示，再在模型调用前附上运行时上下文。插件
 
 合并使用新 worker、已有运行中的话复用它的规则同时写在 persona、`dispatch_worker` 描述、worker 任务消息和 `src/landing.js` 的合并围栏里；文字不能被 follow-up 或任务内容改写。
 
-合并授权写在 persona、Worker 消息和 Task 记录里；Worker 的落地授权由 `index.js` 的 shell 守卫按 `src/landing.js` 检查：change worker 只能推送/开 PR；`mode=merge` 的 Task 的 shell 一律拒绝落地，worker 只用 `merge_branch` 做本地合并、用 `revert_branch` 做本地回退、用 `request_merge` / `request_pull_request` 记录意图，审查通过且 worker 结束后由 `src/delivery-runner.js` 执行合并或按分支逐个开 PR。目标分支合入 merge worker 的 worktree 由 `src/merge-tool.js` 执行；运行中收到追加目标的 worker 合并新分支、提交并重新审查。面板的合并/发布仍由 `src/git-actions.js`、`src/merge.js` 和 `src/github.js` 检查。
+合并授权写在 persona、Worker 消息和 Task 记录里；Worker 的落地授权由 `index.js` 的 shell 守卫按 `src/landing.js` 检查：change worker 只能推送/开 PR，未审查时只可用指派分支或 `HEAD` 推送触发 CI/CD，授权随任务记录下发、不再请示；`mode=merge` 的 Task 的 shell 一律拒绝落地，worker 只用 `merge_branch` 做本地合并、用 `revert_branch` 做本地回退、用 `request_merge` / `request_pull_request` 记录意图，审查通过且 worker 结束后由 `src/delivery-runner.js` 执行合并或按分支逐个开 PR。目标分支合入 merge worker 的 worktree 由 `src/merge-tool.js` 执行；运行中收到追加目标的 worker 合并新分支、提交并重新审查。面板的合并/发布仍由 `src/git-actions.js`、`src/merge.js` 和 `src/github.js` 检查。
 
 ## 版本与持久化
 

@@ -241,7 +241,9 @@ export function createReviewTool(ctx, agent, taskId) {
     },
     async execute({ images }, exec) {
       const task = await readTask(taskId)
-      if (exec.agent !== agent || task?.status !== 'running' || !(task.worktree || task.git === false)) throw new Error('No active worker worktree')
+      if (exec.agent !== agent) throw new Error('This Session is not the worker assigned to this task; restart the task before requesting review')
+      if (task?.status !== 'running') throw new Error(`Task status is ${task?.status ?? 'unknown'}, not running; restart the task before requesting review`)
+      if (!(task.worktree || task.git === false)) throw new Error('This task has no worker worktree; create it before requesting review')
       const imageContent = await imageBlocks(ctx, images, ctx.workingDirectory?.get(agent.session), exec.signal)
       const verdict = await runReview(ctx, agent, task, exec.signal, imageContent)
       await updateTask(taskId, { review: { head: verdict.head, reviewerSessionId: verdict.reviewerSessionId, approved: verdict.approved } })

@@ -79,7 +79,7 @@ async function workerAgent(agents, dirs, id, cwd) {
   return { worker, guard: args => guard(args), tools }
 }
 
-async function runningTask({ id, workerSessionId, facts, land = false, mode = 'change', task = 'Change notes' }) {
+async function runningTask({ id, workerSessionId, facts, land = false, mode = 'change', task = 'Change notes', review = { head: facts.head, reviewerSessionId: 'reviewer', approved: true } }) {
   await createTask({
     id,
     title: 'Change notes',
@@ -98,7 +98,7 @@ async function runningTask({ id, workerSessionId, facts, land = false, mode = 'c
       repositoryRoot: facts.repo,
       sourceBranch: 'main',
     },
-    review: { head: facts.head, reviewerSessionId: 'reviewer', approved: true },
+    review,
     status: 'running',
     createdAt: new Date().toISOString(),
   })
@@ -134,6 +134,20 @@ test('a recorded land authorization lets a change worker push but not merge', as
   assert.equal(guard({ name: 'bash', arguments: { command: `git push origin HEAD:refs/heads/${facts.branch}` }, agent: worker }), undefined)
   assert.match(guard({ name: 'bash', arguments: { command: `git merge ${facts.head}`, workdir: facts.repo }, agent: worker }), /newly dispatched merge worker/)
   assert.match(guard({ name: 'bash', arguments: { command: 'git push origin main' }, agent: worker }), /outside it/)
+})
+
+test('an authorized change worker may push before review to trigger CI/CD', async () => {
+  const facts = await createRepo('ci-push-wiring')
+  const env = harness()
+  await apply(env.ctx)
+  const id = '2222333344445555'
+  await runningTask({ id, workerSessionId: 'worker-ci-push', facts, land: true, review: null })
+  const { worker, guard } = await workerAgent(env.agents, env.dirs, 'worker-ci-push', facts.worktree)
+  await env.listeners.get('agent/created')({ agent: worker })
+
+  assert.equal(guard({ name: 'bash', arguments: { command: `git push origin ${facts.branch}` }, agent: worker }), undefined)
+  assert.equal(guard({ name: 'bash', arguments: { command: `git push origin HEAD:refs/heads/${facts.branch}` }, agent: worker }), undefined)
+  assert.match(guard({ name: 'bash', arguments: { command: 'gh pr create --head sl-ci-push-wiring --base main' }, agent: worker }), /requires an approved review/)
 })
 
 test('a merge task records delivery and its shell may not land', async () => {

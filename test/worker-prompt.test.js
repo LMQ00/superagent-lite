@@ -19,7 +19,9 @@ test('change tasks are told to work in a worktree, commit and request independen
   assert.match(text, /Mode: change/)
   assert.match(text, /call create_worktree once/)
   assert.match(text, /Query the knowledge base with knowledge_query before changing anything/)
-  assert.match(text, /Commit on the assigned branch, then call review_worker_commit/)
+  assert.match(text, /Verify before review: run the relevant build, lint, and tests before calling review_worker_commit/)
+  assert.match(text, /Commit on the assigned branch/)
+  assert.match(text, /Then call review_worker_commit/)
   assert.match(text, /separate reviewer that may only edit files under \.\/tmp and cannot change branches/)
   assert.match(text, /Landing is not authorized for this task/)
   assert.match(text, /do not push, open a pull request, or merge/)
@@ -47,11 +49,30 @@ test('an explicitly authorized change task may push but must not merge', () => {
   assert.doesNotMatch(text, /Landing is not authorized/)
 })
 
-test('change tasks that need CI/CD trigger it by pushing the reviewed branch', () => {
+test('change tasks verify before review and trigger CI/CD by pushing the current branch', () => {
   const text = prompt()
 
-  assert.match(text, /When the requirements need CI\/CD, pushing the reviewed commit on the assigned branch to the remote triggers it/)
-  assert.match(text, /push only when the landing rule above authorizes it/)
+  assert.match(text, /If the requirements already say the user allows pushing to GitHub for CI\/CD, push the current branch directly to trigger the pipeline/)
+  assert.match(text, /the dispatch already carries that authorization, so do not ask for it again/)
+  assert.match(text, /If the requirements do not say it, run local verification and do not push or ask/)
+  assert.match(text, /do not ask for landing authorization/)
+  assert.doesNotMatch(text, /Only push when the landing rule below authorizes it/)
+  assert.doesNotMatch(text, /pushing the reviewed commit on the assigned branch to the remote triggers it/)
+})
+
+test('an authorized change task may push its branch before review for CI/CD', () => {
+  const text = buildWorkerPrompt({
+    title: 'Trigger CI before review',
+    project: '/projects/alpha',
+    baseBranch: 'main',
+    task: 'Implement it and trigger CI/CD.',
+    land: true,
+  })
+
+  assert.match(text, /push the assigned branch before review to trigger it directly/)
+  assert.match(text, /the dispatch already carries that authorization, so do not ask for it again/)
+  assert.match(text, /A pull request or merge still needs the reviewed commit/)
+  assert.match(text, /the assigned branch push before review for CI\/CD is the only exception/)
 })
 
 test('merge tasks get their targets, merge tool, review, and recorded delivery order', () => {
@@ -73,6 +94,7 @@ test('merge tasks get their targets, merge tool, review, and recorded delivery o
   assert.match(text, /Do not merge the target branches into the base branch directly/)
   assert.match(text, /commit the merged worktree, then call review_worker_commit/i)
   assert.match(text, /call request_merge once/)
+  assert.match(text, /Do not call review_worker_commit until those tests pass/)
   assert.match(text, /takes no branch argument because a merge always lands the current branch/)
   assert.match(text, /the plugin performs it after review/)
   assert.match(text, /Do not run git push, gh, or git merge yourself/)
