@@ -21,7 +21,7 @@ after(async () => {
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01])
 
-const { createTask, readTask } = await import('../src/task-store.js')
+const { createTask, readTask, updateTask } = await import('../src/task-store.js')
 const { createReviewResultTool, createReviewTool } = await import('../src/review.js')
 const { claimHelper, registerReviewGuard } = await import('../src/helper-guard.js')
 
@@ -172,6 +172,33 @@ test('the reviewer prompt carries scope and the worktree instead of the diff', a
   assert.equal((await readTask(id)).review.head, head)
   assert.equal((await readTask(id)).review.reviewerSessionId, 'reviewer')
   assert.equal((await readTask(id)).review.approved, true)
+})
+
+test('review refuses a call from another Session with a mismatch message', async () => {
+  const { worker, review } = await fixture({})
+  const other = { id: 'other-worker', session: { id: 'other-worker' } }
+  await assert.rejects(
+    review.execute({}, { agent: other, signal: new AbortController().signal }),
+    /This Session is not the worker assigned to this task; restart the task before requesting review/,
+  )
+})
+
+test('review reports the task status when it is not running', async () => {
+  const { id, worker, review } = await fixture({})
+  await updateTask(id, { status: 'awaiting-merge' })
+  await assert.rejects(
+    review.execute({}, { agent: worker, signal: new AbortController().signal }),
+    /Task status is awaiting-merge, not running; restart the task before requesting review/,
+  )
+})
+
+test('review reports a missing worker worktree separately from the task status', async () => {
+  const { id, worker, review } = await fixture({})
+  await updateTask(id, { worktree: undefined })
+  await assert.rejects(
+    review.execute({}, { agent: worker, signal: new AbortController().signal }),
+    /This task has no worker worktree; create it before requesting review/,
+  )
 })
 
 test('a reviewer may leave scratch files under ./tmp without failing the head check', async () => {
