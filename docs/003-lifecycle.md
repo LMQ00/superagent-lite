@@ -161,7 +161,7 @@ change 和 merge 任务的 Worker 回合按以下顺序落定（`index.js:410-49
 
 `awaiting-merge` 表示 reviewed 工作已经交给 Router，不是 Task 的结束；change 任务在报告时就进入，随后的 memory 收尾仍在该 Worker 回合内。merge worker 自己把 reviewed merge commit 合入 base branch 后，目标分支的提交就成为 base branch 的祖先；面板读取这些原任务时按「已包含在基础分支」收尾。Task 到 `merged` 的路径有三种：
 
-- 用户明确授权后由 merge worker（没有运行中的就新派发，已有则追加目标）把 reviewed merge commit 合入 base branch；回退请求的 reviewed 分支包含撤销目标分支 merge commit 的 revert 提交，合入后 base branch 得到回退结果（`src/merge-tool.js:19-78`、`src/landing.js:380-397`）；也可以由面板行内合并执行本地 `git merge --no-ff --log`，合并提交带上分支的功能性 commit 信息（`src/merge.js:73-152`、`src/git-actions.js:500-524`）。
+- 用户明确授权后由 merge worker（没有运行中的就新派发，已有则追加目标）把 reviewed merge commit 合入 base branch；回退请求的 reviewed 分支包含撤销目标分支 merge commit 的 revert 提交，合入后 base branch 得到回退结果（`src/merge-tool.js:19-78`、`src/landing.js:386-402`）；也可以由面板行内合并执行本地 `git merge --no-ff --log`，合并提交带上分支的功能性 commit 信息（`src/merge.js:73-152`、`src/git-actions.js:500-524`）。
 - 精确匹配的 PR 在 GitHub 上被合并，面板读取时只在显示层显示为 `merged`，不写回存储状态；发送 PR 动作遇到这种 PR 时仍会落盘为 `merged`（`src/git-actions.js:204-239`、`src/git-actions.js:544-553`）。
 - 面板读取时发现 worker HEAD 不是基础 commit，且已包含在基础分支中，只在显示层按已完成展示；worktree 已不在时改用记录的 reviewed HEAD 核对。存储状态属于 `review-required`、`awaiting-merge`、`awaiting-ci`、`merge-queued`、`publishing`、`merging`、`delivery-blocked` 时也不会因读取而回写 `merged`；`continue_worker` 会在恢复前核对已合入事实并拒绝，归档清理按推导出的已完成状态释放存档。没有自有提交的分支不算合并（`src/git-actions.js:372-385`、`src/continue.js:159-196`、`src/archive-cleanup.js:8-18`）。
 

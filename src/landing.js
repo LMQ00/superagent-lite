@@ -67,7 +67,7 @@ export function landingRule(authorized, baseBranch = 'the base branch', mode = '
     return `Landing is authorized for this task, and the plugin performs it after review: request_merge merges only this task's reviewed merge branch into ${baseBranch}, while request_pull_request pushes each recorded target branch separately and opens one pull request per branch in the recorded repository with gh and the machine's existing git credentials. Do not run git push, gh, or git merge yourself; commands are refused. Do not combine target branches into one branch for a pull request.`
   }
   if (authorized) {
-    return `Landing is authorized for this task: you may push the assigned branch and open a pull request for it. Do not merge; a merge request gets a newly dispatched merge worker. Never push or open a pull request for another branch, another task's commit, or an unreviewed commit. Commands outside that scope are refused.`
+    return `Landing is authorized for this task: you may push the assigned branch and open a pull request for it. Before review, you may push the assigned branch to trigger CI/CD when the requirements need it; a pull request or merge still needs the reviewed commit. Do not merge; a merge request gets a newly dispatched merge worker. Never push or open a pull request for another branch, another task's commit, or an unreviewed commit; the assigned branch push before review for CI/CD is the only exception. Commands outside that scope are refused.`
   }
   return 'Landing is not authorized for this task: do not push, open a pull request, or merge; stop after the reviewed commit. The landing guard refuses those commands.'
 }
@@ -333,10 +333,12 @@ export function inspectLandingCommand(command) {
   return command.split(SHELL_SEGMENTS).flatMap(inspectSegment)
 }
 
-function reviewedScope(state, facts) {
+function reviewedScope(state, facts, { allowUnreviewed = false } = {}) {
   if (!facts) return 'Landing cannot verify the checkout; run the command from the task\'s worktree or project checkout.'
   const head = reviewedHead(state)
-  if (!head) return 'Landing requires an approved review of this task; commit, call review_worker_commit, and retry.'
+  if (!head) {
+    return allowUnreviewed ? undefined : 'Landing requires an approved review of this task; commit, call review_worker_commit, and retry.'
+  }
   if (facts.head !== head) {
     return `Landing is limited to the task's reviewed commit ${head}; the checkout HEAD is ${facts.head}.`
   }
@@ -348,14 +350,16 @@ function checkPush(state, action, facts) {
     return `Landing refuses push flags that send other branches or tags (${action.flag}).`
   }
   if (typeof state.branch !== 'string' || !state.branch) return 'Landing has no assigned worker branch.'
-  const scope = reviewedScope(state, facts)
+  // A user-authorized push is also how a change worker triggers CI/CD before
+  // review; pull requests and merges still require the reviewed commit.
+  const scope = reviewedScope(state, facts, { allowUnreviewed: true })
   if (scope) return scope
   if (facts.branch !== state.branch) {
     return `Landing is limited to the task's assigned branch ${state.branch}; the checkout is on ${facts.branch}.`
   }
   const head = reviewedHead(state)
   for (const refspec of action.refspecs) {
-    if (refspec.source === '') return 'Landing may not delete a ref; push only the reviewed commit to the assigned branch.'
+    if (refspec.source === '') return 'Landing may not delete a ref; push only the assigned branch or its reviewed commit.'
     if (!refspec.destination || !normalizeRef(refspec.destination) || refspec.destination === 'HEAD') {
       return 'Landing may push only the task\'s assigned branch; deleting a ref or pushing HEAD is outside it.'
     }
@@ -370,7 +374,9 @@ function checkPush(state, action, facts) {
         refspec.source === 'HEAD' ||
         refspec.source === head
       if (!allowed) {
-        return `Landing may push only the reviewed commit ${head}; ${refspec.source} is outside it.`
+        return head
+          ? `Landing may push only the reviewed commit ${head}; ${refspec.source} is outside it.`
+          : `Landing may push only the assigned branch ${state.branch} or HEAD; ${refspec.source} is outside it.`
       }
     }
   }
@@ -432,7 +438,10 @@ export function landingDenial(actions, state, facts) {
     return 'This merge task records delivery with request_merge or request_pull_request; the plugin performs the merge, push, or pull request after review. Landing commands are refused.'
   }
   if (!state?.authorized) return 'Landing is not authorized for this task: push, pull request, and merge commands are refused.'
-  if (!reviewedHead(state)) return 'Landing requires an approved review of this task; commit, call review_worker_commit, and retry.'
+  // An authorized worker may push its assigned branch before review to trigger
+  // CI/CD. Any other landing command still needs the approved review.
+  const onlyPush = actions.every(action => action.kind === 'push')
+  if (!reviewedHead(state) && !onlyPush) return 'Landing requires an approved review of this task; commit, call review_worker_commit, and retry.'
   for (const action of actions) {
     if (action.kind === 'unsupported') {
       return `Landing command is not supported: ${action.reason}.`

@@ -77,6 +77,21 @@ test('an authorized change worker may push and open a pull request but not merge
   assert.match(checkLandingCommand(`git merge --no-ff ${facts.head}`, state, facts.repo), /newly dispatched merge worker/)
 })
 
+test('an authorized change worker may push its current branch before review for CI/CD', async () => {
+  const facts = await fixture('ci-push')
+  const state = stateFor({ ...facts, head: undefined, land: true })
+  for (const command of [
+    `git push origin ${facts.branch}`,
+    'git push origin HEAD:refs/heads/' + facts.branch,
+  ]) {
+    assert.equal(checkLandingCommand(command, state, facts.worktree), undefined, command)
+  }
+  assert.match(checkLandingCommand('git push origin main', state, facts.worktree), /only refs\/heads\/sl-ci-push; main is outside it/)
+  assert.match(checkLandingCommand(`git push origin ${facts.base}:refs/heads/${facts.branch}`, state, facts.worktree), /assigned branch|reviewed commit/)
+  assert.match(checkLandingCommand('gh pr create --head ' + facts.branch + ' --base main', state, facts.worktree), /requires an approved review/)
+  assert.match(checkLandingCommand(`git merge ${facts.head}`, state, facts.repo), /requires an approved review/)
+})
+
 test('a merge task records delivery and never runs landing commands itself', async () => {
   const facts = await fixture('merge-worker')
   const state = stateFor({ ...facts, land: true, mode: 'merge' })
