@@ -677,6 +677,30 @@ test('continue_worker refuses a running worker whose branch was merged without a
   }
 })
 
+test('continue_worker refuses a running worker whose branch was fast-forward merged', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const { readTask } = await import('../src/task-store.js')
+  const repo = await repoFixture('continue-running-ff-merged-')
+  try {
+    await git(['switch', '-q', 'main'], repo.root)
+    await git(['merge', '--ff-only', 'sl-test'], repo.root)
+    const id = 'a100000000000008'
+    await repoTask(id, repo)
+    const sends = []
+    const tool = createContinueTool(gitContext(context(sends, 'running')))
+    await assert.rejects(
+      tool.execute({ taskId: id, task: 'More work' }, { agent: { id: 'router' }, signal: new AbortController().signal }),
+      /is already merged into main; dispatch new work instead of resuming it/,
+    )
+    assert.equal(sends.length, 0)
+    const task = await readTask(id)
+    assert.equal(task.status, 'running')
+    assert.deepEqual(task.followUps ?? [], [])
+  } finally {
+    await rm(repo.root, { recursive: true, force: true })
+  }
+})
+
 test('continue_worker refuses a running worker whose branch was deleted by hand', async () => {
   const { createContinueTool } = await import('../src/continue.js')
   const { readTask } = await import('../src/task-store.js')

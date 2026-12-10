@@ -189,7 +189,7 @@ async function branchRefusal(ctx, task, signal) {
   if (typeof base !== 'string' || !base || base === branch || tip === baseCommit) return undefined
   const baseTip = await runCommand(ctx, ['rev-parse', '--verify', `refs/heads/${base}^{commit}`], root, signal)
     .catch(() => undefined)
-  if (!baseTip || tip === baseTip) return undefined
+  if (!baseTip) return undefined
   const merged = await runCommand(ctx, ['merge-base', '--is-ancestor', tip, baseTip], root, signal)
     .then(() => true, () => false)
   return merged ? `Task ${task.id} is already merged into ${base}; dispatch new work instead of resuming it` : undefined
