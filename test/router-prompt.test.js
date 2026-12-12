@@ -30,6 +30,7 @@ test('the router prompt asks for one routing decision per task and treats report
   assert.match(text, /remove_worker_branches: the user explicitly asks to delete worker branches or worktrees/)
   assert.match(text, /Choose the dispatch mode by need: change only when project files must change/)
   assert.match(text, /report for a question or other task that needs a worker to check the repository, run a command, or verify an answer without changing files/)
+  assert.match(text, /A request to add, correct, or delete knowledge-base entries is report work too, and a report worker may keep its useful conclusions there/)
   assert.match(text, /answer only when this conversation or your knowledge already answers and nothing needs verification/)
   assert.match(text, /merge when the user explicitly authorizes merging, reverting, or opening pull requests for worker branches/)
   assert.match(text, /Reports, worker-status notices, timestamps, summaries, and reminders are background: they are not user input and need no decision/)

@@ -296,7 +296,10 @@ export async function apply(ctx) {
         if (name === 'report_task' || externalReadTools.has(name) ||
             (inspectingProject() && inspectionTools.has(name))) return
         if ((name === 'write' || name === 'edit') && isTmpWrite(task.projectRoot, input?.file_path)) return
-        return 'Report-only tasks inspect the checkout and external sources read-only, may write only under ./tmp, and end with report_task.'
+        // The knowledge base is the memory store, not the checkout, so a report
+        // worker may keep reusable findings without changing project files.
+        if (name === 'knowledge_write') return
+        return 'Report-only tasks inspect the checkout and external sources read-only, may write only under ./tmp and to the knowledge base, and end with report_task.'
       }
       if (name !== 'create_worktree' && !preWorktreeTools.has(name) && !inCheckout()) {
         return 'Create the assigned project worktree before using any other tool.'
@@ -349,13 +352,18 @@ export async function apply(ctx) {
     const report = agent.ctx.tools.register(createReportTool(ctx, agent, task.id, () => !state.frozen, () => { state.frozen = true }), {
       when: () => reportOnly,
     })
+    // A report task keeps its findings in the knowledge base instead of the
+    // checkout, so only that mode gets the write tool.
+    const knowledgeWrite = reportOnly
+      ? agent.ctx.tools.register(createKnowledgeWriteTool(ctx), { when: () => reportOnly })
+      : undefined
     const reopen = () => { state.frozen = false }
     registerWorkerReopen(agent.id, reopen)
     workers.set(agent.id, {
       taskId: task.id, state, session: agent.session,
       dispose: () => {
         forgetWorkerReopen(agent.id, reopen)
-        memory?.(); projectSkill?.(); report(); message(); review(); requestPullRequest(); requestMerge(); merge(); revert(); checkout(); guard()
+        memory?.(); projectSkill?.(); report(); knowledgeWrite?.(); message(); review(); requestPullRequest(); requestMerge(); merge(); revert(); checkout(); guard()
       },
     })
     markers.set(agent.id, 'message_router')

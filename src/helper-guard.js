@@ -133,7 +133,7 @@ export function registerReviewGuard(agent, reviewScope) {
       return `Reviewers may only write files under ./tmp; the "${name}" tool is unavailable here.`
     }
     if (name === 'knowledge_write') {
-      return 'Only the memory role and Dream may write knowledge.'
+      return 'Only the memory role, report-only workers, and Dream may write knowledge.'
     }
     if (!SHELL_TOOLS.includes(name)) return undefined
     return reviewScope.checkCommand(input?.command)

@@ -122,7 +122,7 @@ test('the memory role describes both scopes, their fields and the storage rules'
   assert.match(prompt, /A skill is only a reusable fixed procedure or method/)
   assert.match(prompt, /Saving nothing is normal and preferred/)
   assert.match(prompt, /Do not use the number of written entries as a goal/)
-  assert.match(prompt, /Only this role may write knowledge/)
+  assert.match(prompt, /Only this role, report-only workers, and Dream may write knowledge/)
   assert.doesNotMatch(prompt, /The knowledge base is global/)
   assert.match(prompt, /Prefer less over more/)
   assert.match(prompt, /Return the complete updated text for each field you change/)
