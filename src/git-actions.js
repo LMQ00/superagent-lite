@@ -8,6 +8,7 @@ import {
   deliveryStatusReason, isDeliverableStatus, isReviewedHead, reviewedHead,
 } from './delivery.js'
 import { runReview, worktreeHead } from './review.js'
+import { listProjects } from './project-store.js'
 import { panelStatus, reviewIndex, reviewKey } from './status.js'
 
 export { pullRequestUrl }
@@ -116,6 +117,7 @@ export function createGitManager(ctx, dependencies = {}) {
   const reviewer = dependencies.review ?? ((agent, task, signal) => runReview(ctx, agent, task, signal))
   const gh = dependencies.gh ?? ((args, cwd, signal) => runProcess(ctx, 'gh', args, cwd, signal))
   const checkedHead = dependencies.checkedHead ?? ((task, signal) => worktreeHead(ctx, task, signal))
+  const projects = dependencies.projects ?? listProjects
   const policy = dependencies.policy
   const now = dependencies.now ?? (() => Date.now())
 
@@ -677,14 +679,21 @@ export function createGitManager(ctx, dependencies = {}) {
   // facts as the task list, but this view never writes a task status.
   async function branches(signal) {
     const records = store.listTasks ? await store.listTasks() : []
-    return inventory(records, signal)
+    return inventory(records, await projects(), signal)
   }
 
-  async function inventory(records, signal) {
+  async function inventory(records, remembered, signal) {
     const rows = []
-    const roots = [...new Set(records
-      .filter(record => record.git !== false && typeof record.projectRoot === 'string' && record.projectRoot)
-      .map(record => record.projectRoot))]
+    // A Project root outlives its Task records: deleting every Task of a
+    // Project must not hide the Worktrees and worker branches still on disk.
+    const roots = [...new Set([
+      ...records
+        .filter(record => record.git !== false && typeof record.projectRoot === 'string' && record.projectRoot)
+        .map(record => record.projectRoot),
+      ...(Array.isArray(remembered)
+        ? remembered.filter(root => typeof root === 'string' && root)
+        : []),
+    ])]
     for (const root of roots) {
       const [listing, refs] = await Promise.all([
         git(['worktree', 'list', '--porcelain'], root, signal).catch(() => ''),
