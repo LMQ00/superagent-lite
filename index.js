@@ -23,6 +23,7 @@ import { createMemoryPanelHandler } from './src/memory-panel.js'
 import { createMemoryConsolidator } from './src/memory-consolidator.js'
 import { createMemoryConsolidatorHandler } from './src/memory-consolidator-panel.js'
 import { createBranchesPanelHandler } from './src/branches-panel.js'
+import { rememberProject } from './src/project-store.js'
 import { createWorkerSkillCatalogGuard } from './src/skill-catalog.js'
 import { pumpWorkers, reclaimStaleTasks } from './src/launch-queue.js'
 import { notifyWorkerStatus, workerFailureReason } from './src/worker-status.js'
@@ -74,7 +75,7 @@ export async function apply(ctx) {
     web.effect(() => web.webServer.register({
       kind: 'exact', path: '/superagent-lite/tasks',
       handler: createBoardHandler(connection, ctx.agents, undefined, gitManager, undefined,
-        (taskId, options) => stopWorker(ctx, taskId, options), hostPatch),
+        (taskId, options) => stopWorker(ctx, taskId, options), hostPatch, rememberProject),
     }))
     web.effect(() => web.webServer.register({
       kind: 'exact', path: '/superagent-lite/git',

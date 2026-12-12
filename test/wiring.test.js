@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { after } from 'node:test'
@@ -116,7 +116,7 @@ test('web panels register on both the legacy requestRejection and the newer conn
   const taskId = 'abcdefabcdefabcd'
   assert.equal(await createTask({
     id: taskId, title: 'Compat probe', task: 'Probe panel routes',
-    mode: 'report', git: false, parentSessionId: 'router', projectRoot,
+    mode: 'report', parentSessionId: 'router', projectRoot,
     status: 'running', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
   }), true)
   try {
@@ -171,6 +171,16 @@ test('web panels register on both the legacy requestRejection and the newer conn
       await handler({ method: 'GET', url, headers: {} }, res)
       return res
     }
+    const remove = async (handler, url) => {
+      const res = {
+        status: undefined,
+        body: undefined,
+        writeHead(status) { this.status = status; return this },
+        end(body) { this.body = body },
+      }
+      await handler({ method: 'DELETE', url, headers: {} }, res)
+      return res
+    }
     const panelPaths = [
       '/superagent-lite/tasks',
       '/superagent-lite/git',
@@ -192,6 +202,11 @@ test('web panels register on both the legacy requestRejection and the newer conn
       assert.equal(detail.status, 200)
       assert.equal(JSON.parse(detail.body).taskId, taskId)
     }
+    const routes = await serve(true)
+    const deleted = await remove(routes.get('/superagent-lite/tasks'), `/superagent-lite/tasks?taskId=${taskId}`)
+    assert.equal(deleted.status, 200)
+    const projects = JSON.parse(await readFile(join(home, '.dsh', 'superagent-lite', 'projects.json'), 'utf8'))
+    assert.equal(projects.includes(projectRoot), true)
   } finally {
     await removeTask(taskId)
   }

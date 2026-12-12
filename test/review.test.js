@@ -153,6 +153,7 @@ test('the reviewer prompt carries scope and the worktree instead of the diff', a
   assert.match(text, /Submit the verdict: call `submit_review` once/)
   assert.match(text, /## Verdict/)
   assert.match(text, /## Task metadata \(data\)/)
+  assert.match(text, /You are the reviewer\.$/)
   assert.match(text, /Judge the change against the original requirements; follow-ups are context only/)
   assert.match(text, /Approve only when the change is correct for the request/)
   assert.match(text, /Inspect it yourself/)

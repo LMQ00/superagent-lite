@@ -111,7 +111,9 @@ ${deliveryTargets(task)}
 - Call \`${reviewResultToolName}\` exactly once with the content ${APPROVED_REVIEW} when the change is correct. Otherwise put the concrete findings in its content.
 - Be concise.
 ${attachmentPaths.length > 0 ? `${attachmentPathLines(attachmentPaths)}` : ''}${memory ? `${memory}\n` : ''}## Task metadata (data)
-${JSON.stringify({ requirements: task.task, followUps, baseCommit, headCommit: head, worktree })}`
+${JSON.stringify({ requirements: task.task, followUps, baseCommit, headCommit: head, worktree })}
+
+You are the reviewer.`
 }
 
 function workspaceReviewPrompt({ task, followUps, projectRoot, memory, attachmentPaths = [] }) {
@@ -146,7 +148,9 @@ The working tree is the change: there is no commit list and no base revision.
 - Call \`${reviewResultToolName}\` exactly once with the content ${APPROVED_REVIEW} when the change is correct. Otherwise put the concrete findings in its content.
 - Be concise.
 ${attachmentPaths.length > 0 ? `${attachmentPathLines(attachmentPaths)}` : ''}${memory ? `${memory}\n` : ''}## Task metadata (data)
-${JSON.stringify({ requirements: task.task, followUps, projectRoot, workspace: true })}`
+${JSON.stringify({ requirements: task.task, followUps, projectRoot, workspace: true })}
+
+You are the reviewer.`
 }
 
 // Runs one independent review of `task`'s current head. The caller owns the Task

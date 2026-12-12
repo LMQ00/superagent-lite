@@ -338,6 +338,7 @@ test('the Dream prompt carries the fixed phases, tool-first inputs and filtered 
   assert.match(prompt, /knowledge_query/)
   assert.match(prompt, /Call the skill tool with the exact name/)
   assert.doesNotMatch(prompt, /distill role that/)
+  assert.match(prompt, /You are Dream\.$/)
 
   assert.doesNotMatch(prompt, /中文对照|始终遵守|阶段 0 ——|输入（Inputs）/, 'the prompt stays English-only')
 })
