@@ -540,6 +540,8 @@ export function memoryConsolidationPrompt({
     `- Session archive: ${sessionArchiveRoot}. Read only the candidate session record paths below, and only when a fact needs verification.`,
     'Candidate tasks (data):',
     candidateListing(candidates),
+    '',
+    'You are Dream.',
   ]
   return lines.join('\n')
 }

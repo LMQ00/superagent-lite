@@ -383,6 +383,7 @@ test('a non-git review inspects the project files and records a workspace verdic
   assert.match(text, /render a page or UI and inspect a screenshot/)
   assert.match(text, /put generated files under \.\/tmp or remove them/)
   assert.match(text, /workspace":true/)
+  assert.match(text, /You are the reviewer\.$/)
   assert.doesNotMatch(text, /git diff/)
   assert.doesNotMatch(text, /baseCommit/)
 })

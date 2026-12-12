@@ -265,6 +265,7 @@ function followUpTail({ text, replayRequirements, attachmentSection }) {
 function resumingPrompt(record, text, replayRequirements, land, git = record.git !== false, mode = record.mode, attachments = []) {
   const attachmentSection = attachmentPathLines(attachments)
   const tail = followUpTail({ text, replayRequirements, attachmentSection })
+  const role = mode === 'report' ? 'report worker' : mode === 'merge' ? 'merge worker' : 'change worker'
   if (record.mode === 'report') {
     return [
       `Task ID: ${record.id}`,
@@ -280,6 +281,8 @@ function resumingPrompt(record, text, replayRequirements, land, git = record.git
       '',
       ...replayedRequirements(record, replayRequirements),
       ...tail,
+      '',
+      `You are the ${role}.`,
     ].join('\n')
   }
   if (!git) {
@@ -298,6 +301,8 @@ function resumingPrompt(record, text, replayRequirements, land, git = record.git
       '',
       ...replayedRequirements(record, replayRequirements),
       ...tail,
+      '',
+      `You are the ${role}.`,
     ].join('\n')
   }
   const { path, branch, baseCommit, sourceBranch } = record.worktree ?? {}
@@ -321,6 +326,8 @@ function resumingPrompt(record, text, replayRequirements, land, git = record.git
     '',
     ...replayedRequirements(record, replayRequirements),
     ...tail,
+    '',
+    `You are the ${role}.`,
   ].join('\n')
 }
 

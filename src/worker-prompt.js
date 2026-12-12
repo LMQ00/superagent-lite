@@ -48,6 +48,18 @@ const KNOWLEDGE_RULE = '- Query the knowledge base with knowledge_query before c
 
 const REVIEW_ATTACH_LINE = '- To attach a local screenshot or diagram to the review request, pass its PNG/JPEG/WebP/GIF path in review_worker_commit\'s images; the reviewer model must accept image input.'
 
+// The worker preset persona lists every role; each trigger message ends with
+// the role it is so a subagent applies only its own duties and tools.
+const ROLE_DECLARATION = {
+  change: 'You are the change worker.',
+  report: 'You are the report worker.',
+  merge: 'You are the merge worker.',
+}
+
+function roleDeclaration(mode) {
+  return ROLE_DECLARATION[mode] ?? ROLE_DECLARATION.change
+}
+
 // A follow-up that reaches a worker during its active turn carries only the
 // update and the rules that still apply; it must not repeat the dispatch setup.
 export function buildFollowUpUpdate({ text, record, land, switchedToGit = false, attachmentPaths = [] }) {
@@ -73,6 +85,7 @@ export function buildFollowUpUpdate({ text, record, land, switchedToGit = false,
     rules.join('\n'),
     ...(attachmentSection ? [attachmentSection.trimEnd()] : []),
     `Update:\n${text}`,
+    roleDeclaration(record.mode),
   ].join('\n\n')
 }
 
@@ -123,8 +136,9 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
       '- Call report_task with the conclusion and evidence: task id, findings, checks actually run, and remaining risk.',
       '- Keep the evidence complete even when the conclusion is one sentence; the router relays it to the user.',
       '- To attach a local screenshot or diagram to the conclusion, pass its PNG/JPEG/WebP/GIF path in report_task\'s images; the router model must accept image input.',
-      '- If a requirement blocks progress, call message_router with a concrete BLOCKED report instead of guessing.',
       '- Claim only results you observed. Stay in this project.',
+      '',
+      roleDeclaration('report'),
     ].join('\n')
   }
   if (mode === 'merge') {
@@ -170,6 +184,8 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
       `- ${landingRule(land, baseBranch, 'merge')}`,
       '',
       ...REPORTING,
+      '',
+      roleDeclaration('merge'),
     ].join('\n')
   }
   if (!git) {
@@ -194,6 +210,8 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
       ...REVIEW_RULES,
       '',
       ...REPORTING,
+      '',
+      roleDeclaration('change'),
     ].join('\n')
   }
   return [
@@ -222,5 +240,7 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
     `- ${landingRule(land, baseBranch)}`,
     '',
     ...REPORTING,
+    '',
+    roleDeclaration('change'),
   ].join('\n')
 }
