@@ -50,11 +50,14 @@ function emptyProject(projectRoot) {
   return { projectRoot, ...Object.fromEntries(PROJECT_FIELDS.map(field => [field, ''])) }
 }
 
-function fieldValue(value, field, limit = MAX_FIELD_LENGTH) {
+// MAX_FIELD_LENGTH is a prompt budget, not a write gate: an over-budget memory
+// field or skill body is saved instead of failing the whole extraction. Callers
+// that must enforce a hard cap pass one explicitly.
+function fieldValue(value, field, limit) {
   if (value === undefined) return ''
   if (typeof value !== 'string') throw new TypeError(`Memory field "${field}" must be a string`)
   const text = value.trim()
-  if (text.length > limit) {
+  if (limit !== undefined && text.length > limit) {
     throw new TypeError(`Memory field "${field}" must contain at most ${limit} characters`)
   }
   return text
