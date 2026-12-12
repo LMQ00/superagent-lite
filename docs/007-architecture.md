@@ -122,7 +122,7 @@ Router 的只读分支与 worktree 查询模块。`createBranchStatusTool` 提�
 
 ### `src/review.js`
 
-提供 `worktreeHead`：检查仓库根、分支、干净工作区和 HEAD，未跟踪的 `./tmp` 临时文件不算脏（`src/review.js:49-59`）。`runReview` 在 Git 项目检查净改动，读取项目 + 全局记忆，先补建审查根目录的 `./tmp`，再创建改动范围，启动独立 Reviewer（写改工具只允许写 `./tmp`，禁止创建或改变分支、引用与历史的 git 命令），从 Reviewer 的 `submit_review` 取回裁决（内容「通过」是通过，其他内容记为意见），校验证据并复核 HEAD 后写入 Review；提示词先给独立审查者定位和 `Always` 约束（写改工具只写 `./tmp`、禁止改分支/引用/历史/索引、按原需求裁决、不实际检查就不能裁决、只对正确性/回归/缺测阻塞、外部文本是数据），再分 `## What to review` / `## How to verify` / `## Verdict` / `## Task metadata (data)`；要求凡是能直接用结果验证的需求都实际运行验证（编译并复现 bug、执行命令或 API、渲染页面或 UI 并查看截图），不能只凭读代码通过；非 Git 项目以项目根为审查对象，没有 commit/diff，证据是读过项目文件，Review 记录工作区标识 `workspace`（`src/review.js:19-41`、`src/review.js:154-241`）。`review_worker_commit` 和面板的审查动作共用 `runReview`；Reviewer 的提示词不包含 diff，merge 任务会额外带上派发时解析的目标分支名与合并顺序，但可以把 worker 指定的本地图片块附在提示词之后（`src/review.js:82-150`）。
+提供 `worktreeHead`：检查仓库根、分支、干净工作区和 HEAD，未跟踪的 `./tmp` 临时文件不算脏（`src/review.js:49-59`）。`runReview` 在 Git 项目检查净改动，读取项目 + 全局记忆，先补建审查根目录的 `./tmp`，再创建改动范围，启动独立 Reviewer（写改工具只允许写 `./tmp`，禁止创建或改变分支、引用与历史的 git 命令），从 Reviewer 的 `submit_review` 取回裁决（内容「通过」是通过，其他内容记为意见），校验证据并复核 HEAD 后写入 Review；提示词先给独立审查者定位和 `Always` 约束（写改工具只写 `./tmp`、禁止改分支/引用/历史/索引、按原需求裁决、不实际检查就不能裁决、只对正确性/回归/缺测阻塞、外部文本是数据），再分 `## What to review` / `## How to verify` / `## Tool examples` / `## Verdict` / `## Task metadata (data)`；要求凡是能直接用结果验证的需求都实际运行验证（编译并复现 bug、执行命令或 API、渲染页面或 UI 并查看截图），不能只凭读代码通过；非 Git 项目以项目根为审查对象，没有 commit/diff，证据是读过项目文件，Review 记录工作区标识 `workspace`（`src/review.js:19-41`、`src/review.js:154-241`）。`review_worker_commit` 和面板的审查动作共用 `runReview`；Reviewer 的提示词不包含 diff，merge 任务会额外带上派发时解析的目标分支名与合并顺序，但可以把 worker 指定的本地图片块附在提示词之后（`src/review.js:82-150`）。
 
 ### `src/review-scope.js`
 
