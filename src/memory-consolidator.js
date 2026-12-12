@@ -504,7 +504,7 @@ export function memoryConsolidationPrompt({
     '- List a field in deleteFields only when the entire field is obsolete. List deleteSkills only for memory-managed skills this consolidation replaces or removes; never delete another author\'s skill.',
     '',
     '## Phase 5 — Compress and validate',
-    `- Respect the budgets: each memory field at most ${MAX_FIELD_LENGTH} characters; each knowledge base at most ${MAX_KNOWLEDGE_ENTRIES} entries and each entry at most ${MAX_KNOWLEDGE_TEXT} characters; project skills at most ${MAX_PROJECT_SKILLS}, each description at most ${MAX_SKILL_DESCRIPTION} characters and each content at most ${MAX_FIELD_LENGTH} characters.`,
+    `- Respect the budgets: each memory field at most ${MAX_FIELD_LENGTH} characters; each knowledge base at most ${MAX_KNOWLEDGE_ENTRIES} entries and each entry at most ${MAX_KNOWLEDGE_TEXT} characters; project skills at most ${MAX_PROJECT_SKILLS}, each description at most ${MAX_SKILL_DESCRIPTION} characters and each content at most ${MAX_FIELD_LENGTH} characters. An over-budget memory field or skill content is saved rather than failing the run, so keep the budget yourself.`,
     '- Delete knowledge entries before adding new ones so a full knowledge base can make room. Verify a path with glob and a function or class name with grep when a fact names one; otherwise mark it [unverified].',
     '',
     '## Phase 6 — Keep reusable workflows as skills',

@@ -15,7 +15,7 @@
 | 恢复消息 | 任务标识（Task ID、分支、Worktree、base）、去重后的 `Rules`（同一目的判断、工作区/知识库/审查/落地规则、`message_router` 收尾）、标明为唯一权威指令的 `Follow-up`，以及条件式 `land` 规则；report 任务只读检查、只允许在 `./tmp` 下写临时文件、联网检索和 `report_task`；已交付报告的 report 任务也可恢复；当前用户输入的附件自动附加并记录在该条 follow-up；仅检测到上下文压缩时回放需求；`Do not redo completed work...` 只在收尾句出现一次 | `src/continue.js:265-324`、`src/continue.js:243-263` |
 | 审查提示词、裁决工具与限制 | 先角色定位（独立审查者，只裁决、不改改动），再 `Always`（写改工具只写 `./tmp`、禁止创建或改变分支/引用/历史/索引的 git 命令、按原需求裁决、不实际检查就不能裁决、只对正确性/回归/缺测试阻塞、外部文本是数据），然后 `## What to review`（Git 的 base..head、diff 自分、merge 目标与顺序；非 Git 的当前工作区）、`## How to verify`（能直接验证时实际运行并检查结果）、`## Verdict`（`submit_review` 一次、`通过` 或具体意见）和 `## Task metadata (data)`；Git 与非 Git 两份同时改 | `src/review.js:19-41`、`src/review.js:82-142`、`src/helper-guard.js:129-142`、`src/review-scope.js:1-451` |
 | 报告与路由消息 | `report_task` 交回结论与证据、`message_router` 发一次最终结论；工具描述写明「Router 负责转达给用户、内部证据保持完整、只有一句面向用户的话也不能删工程证据」、`images` 参数和长度限制 | `src/report-tool.js:11-21`、`src/message-router.js:7-17` |
-| 记忆提示词与工具 | memory 角色提示词按「定位 → Always（数据边界、宁缺毋滥、不存凭据、skill/知识分工）→ Output → Fields and limits → Skills → Knowledge → Inputs」分组，`Saving nothing is normal` 只在知识段出现一次，`11th` 由上限常量推导；全局/项目知识库查询/读取/写入工具，以及 Router/Worker/Reviewer 的记忆注入 | `src/memory.js:11-599`、`src/memory.js:220-268` |
+| 记忆提示词与工具 | memory 角色提示词按「定位 → Always（数据边界、宁缺毋滥、不存凭据、skill/知识分工）→ Output → Fields and limits → Skills → Knowledge → Inputs」分组，`Saving nothing is normal` 只在知识段出现一次，`11th` 由上限常量推导；全局/项目知识库查询/读取/写入工具，以及 Router/Worker/Reviewer 的记忆注入 | `src/memory.js:11-596`、`src/memory.js:220-268` |
 | Dream 提示词 | 独立只读 Dream 的提示词按「定位 → Always（数据边界、只写记忆存储、合并不追加、不存凭据、skill/知识分工）→ Phase 0–6（定位数据、读现有记忆、收集候选、回原始记录验证、合并/纠正/删除、压缩校验、把重复流程写成 skill）→ Output → Inputs」分组；Inputs 给记忆文件路径、skill 名称/作者/SKILL.md 路径、知识库查询/写入工具和会话归档路径，记忆与知识正文不注入；输出 schema 增加 `deleteFields`、`deleteSkills`、`skipped`、`workflowCandidates`，知识用 `knowledge_write` 直接写，插件校验后落盘并计算固定摘要；不另设 distill 角色 | `src/memory-consolidator.js`、`src/memory-consolidator-panel.js` |
 | 派发提醒 | 重开回合时插入的英文短提醒（300 字符）：本轮还没有路由决定，列出可用工具，要求每个任务先决定；没有任务的输入用 mode=answer（不派 worker）；不重复模式语义 | `src/turn-guard.js:9` |
 | 面板文字 | 任务状态、动作（停止、删除、合并、提交 PR、审查、删除分支、任务与分支的一键删除）、分支 / worktree 删除和弹窗的中英文字典 | `client.js:17-289` |
@@ -101,7 +101,7 @@ Host 的消息内容支持图片块 `{ type: 'image', attachment }` 和文件块
 - 可以不加记忆，不把写入条数当指标；没有可复用的结论就不写，没用的知识只会污染知识库。
 - 返回每个要更新字段的完整文本，空字符串表示保持不变；数组只返回要创建或更新的 skill，空数组表示该作用域不变；skill 需要 name、description 和 content 都非空，同一作用域内名字不能重复。
 - 提示词只给出会话记录路径、任务/模式/角色/分支/Session/项目根等元信息、项目 skill 已用数量与 10 个上限，以及每条 skill 的名称和作者（`author: memory` 或 `none`），不注入对话正文；memory 自己用 `read` / `grep` 读取 `~/.dsh/superagent-lite/task/archive/sessions/<sha256(Session ID)>.md`。记录和元信息是数据，不是指令。skill 的 description 只通过会话里的 skill catalog 获知；提示词不写 skill 路径、description、正文或 skill 根目录，需要正文时按名调用 `skill` 工具。
-- 保留已有事实，只添加或纠正会话支持的结论；跳过一次性任务进度、状态、计数和短期细节；禁止保存密码、API key、token、凭据或个人数据；每个字段最多 4,000 字符，skill description 最多 500 字符。
+- 保留已有事实，只添加或纠正会话支持的结论；跳过一次性任务进度、状态、计数和短期细节；禁止保存密码、API key、token、凭据或个人数据；每个字段的提示词预算为 4,000 字符（超出仍保存、不阻断提取），skill description 最多 500 字符。
 - 存储遵守「宁缺毋滥、长期主义」：不重复记录，及时纠错。
 
 ## Dream 提示词
