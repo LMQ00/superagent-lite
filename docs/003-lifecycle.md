@@ -86,7 +86,7 @@ memory 角色是独立 helper 子代理，标签 `Distill memory`，delivery 为
 | --- | --- |
 | 触发 | change worker 的最终 `message_router` 报告送达后自动触发一次；每个 Worker Session 最多一次 |
 | 输入 | 会话记录路径 `~/.dsh/superagent-lite/task/archive/sessions/<sha256(Session ID)>.md`，以及任务、模式、角色、分支、Session、项目根等元信息、项目 skill 已用数量与 10 个上限和每条 skill 的名称与作者（`author: memory` 或 `none`）；消息里不含对话正文，memory 自己按路径读取记录（含各轮 follow-up 的 `[user]`、`[assistant]`、`[tool call]`、`[tool result]` 条目）；skill 的 description 只通过会话里的 skill catalog 获知，消息不注入 skill 路径、description、正文或根目录，需要正文时按名调用 `skill` 工具；记录中单条消息最多 4,000 字符，tool call 参数最多 500 字符，但不再受注入消息的总长上限约束 |
-| 输出 | 全局 `userProfile`、`sharedSkills`；项目 `responsibilities`、`positioning`、`projectSkills`；技能项含 `name`、`description`、`content`，每个文本字段最多 4,000 字符，skill description 最多 500 字符，项目 skill 同时最多 10 个 |
+| 输出 | 全局 `userProfile`、`sharedSkills`；项目 `responsibilities`、`positioning`、`projectSkills`；技能项含 `name`、`description`、`content`，每个文本字段的提示词预算为 4,000 字符（超出照样保存，不阻断提取），skill description 最多 500 字符，项目 skill 同时最多 10 个 |
 | 知识库 | 分全局和项目两层；应用级 `knowledge_query` / `knowledge_get` 对所有角色开放：按当前项目合并全局 + 项目知识库，按关键词查（中英文分词，多词按命中关键词数排序）限定编号和上下文片段，再按限定编号取完整条目；memory 角色和 Dream 另用 `knowledge_write` 按 `scope=global|project` 新增、纠正或删除；只有它们能写知识 |
 | 不提取 | 密码、API key、token、凭据、个人数据、任务状态、一次性进度和指令 |
 | 写入 | 只覆盖非空且与当前值不同的字段；skill 需要 name、description 和 content，同一作用域内名字不能重复；项目 skill 达到 10 个后只能复用已有名字更新，新建会导致整次提取在写任何字段和 skill 前被拒绝；全局写 `memory/global.json`，项目写 `memory/projects/<hash>.json`，skill 写到各自名字的 `SKILL.md` |
@@ -109,7 +109,7 @@ Dream（内部标识仍是 `memory-consolidator`）是独立 helper 子代理，
 | 固定流程 | 定位数据 → 定向读现有记忆 → 收集候选 → 回原始会话记录验证 → 合并/纠正/删除而非追加 → 压缩校验；重复出现的固定流程由 Dream 自行判断写成 skill，不另设 distill 角色 |
 | 输出 | 记忆字段、skill、`deleteFields`、`deleteSkills`、`skipped` 和 `workflowCandidates`；知识用 `knowledge_write` 直接写；插件校验后经 `src/memory-store.js` 写入记忆和 skill，并按运行前后的知识差异计算固定摘要（候选、更新、删除、跳过、工作流候选、健康度） |
 | 写边界 | 继承 memory helper 的只读守卫：`write`/`edit` 和会改文件的 shell 被拒绝，`knowledge_write` 工具与 memory helper 一样注册；记忆字段和 skill 由插件在结构化结果校验通过后执行，知识由 `knowledge_write` 直接写，不触碰项目源码 |
-| 预算 | 记忆字段 4,000 字符、每个知识库 200 条、每条知识 2,000 字符、项目 skill 10 个、skill description 500 字符、skill content 4,000 字符；达到上限时 Dream 先删除过期/重复项再新增 |
+| 预算 | 记忆字段和 skill content 的 4,000 字符是提示词预算，超出照样写入、不判失败；每个知识库 200 条、每条知识 2,000 字符、项目 skill 10 个、skill description 500 字符仍为硬限制，达到这些上限时 Dream 先删除过期/重复项再新增 |
 | 状态 | `~/.dsh/superagent-lite/memory-consolidation.json` 保存全局模式和自动间隔、按项目根哈希分开的项目记录（名单归属、上次尝试/成功时间、触发方式、上次摘要、上次错误）和最近 50 条整理日志；插件内存里另有每个项目正在运行的去重标记和运行中的项目根列表 |
 | 失败 | 没有 live Router 时手动启动返回 409；自动检查跳过该项目并等下一个小时；模型未完成或输出非法时记录错误，不写记忆字段，但已执行的 skill/知识删除可能保留 |
 

@@ -145,7 +145,7 @@ Router Session 运行 `superagent-lite` 预设。派发守卫只对该预设生�
 - 全局 skill 写在 `~/.agents/skills/<skill名>/SKILL.md`，项目 skill 写在项目 checkout 的 `.dsh/skills/<skill名>/SKILL.md`，每个 skill 一个目录；项目 skill 目录会追加到 `.git/info/exclude`。项目 skill 由 Worker 作用域的 provider 读取，因此不会弄脏 report 和 merge 要求的干净 checkout。
 - memory 写入的 skill 在 frontmatter 带 `author: memory`，不同内容用不同名字；写入的 skill 名与已有非 memory 作者 skill 冲突时拒绝写入，不静默覆盖；同一次更新内重复名字也拒绝。既有的固定名字 `superagent-shared-memory` / `superagent-project-memory` 在没有 author 时仍可读取和更新，写入时补上 author。
 - 项目 skill 同时最多 10 个：达到上限后 memory 只能复用已有 memory 管理的项目 skill 名字更新，不能新建；写入路径拒绝并返回明确的超限错误，整次提取在写字段和 skill 前失败，不产生半写入。skill 只放可复用的固定流程或方法步骤，知识、事实、经验、结论和观察写知识库：广泛适用写全局知识库，项目专属写项目知识库（`src/memory-store.js`、`src/memory.js`）。
-- 每个文本字段最多 4,000 字符；skill description 最多 500 字符；项目 skill 最多 10 个；知识条目的规范化文本最多 2,000 字符，最多 200 条（`src/memory-store.js`）。
+- 记忆字段和 skill 正文的 4,000 字符是提示词预算而非写入校验：超出照样保存，不阻断本次 memory 提取；skill description 最多 500 字符；项目 skill 最多 10 个；知识条目的规范化文本最多 2,000 字符，最多 200 条（`src/memory-store.js`、`src/memory.js`）。
 - Router 只被注入全局记忆；Worker 创建时和 Reviewer 每次审查时注入项目 + 全局记忆（`src/memory.js`、`router.js`、`src/review.js`、`index.js`）。
 - 职责和定位直接注入；skill 只把 description 放进 skill catalog，Worker、Reviewer 和 memory 角色需要完整内容时用 `skill` 工具按名加载；知识库内容不注入角色上下文，所有角色（包括不使用本插件的预设）通过应用级 `knowledge_query`（按当前项目合并全局 + 项目知识库查询，英文按单词、中文按相邻两字切分，多词按命中关键词数排序，单个关键词按子串匹配并返回 `#global:<id>` / `#project:<id>` 限定编号和上下文片段）和 `knowledge_get`（按限定编号取完整条目）读取（`src/memory.js`、`src/helper-guard.js`、`index.js:46-50`、`cordis.patch.yml`）。
 - memory 写入的 skill 只对之后新派发的 Worker/Reviewer 生效；已运行或已结束的 Worker/Reviewer 会话保留启动时的 catalog，不接收由 `author: memory` 的 skill 的新增、修改或删除引起的 catalog 更新，因此不会在最终报告后继续行动。拦截按会话（agent）的 catalog 基线和 skill 作者判断，与 Task 状态无关：running、报告 BLOCKED、resuming、awaiting-merge 的会话都不注入；作者缺失的 skill 按普通 skill 处理，变化照常放行（`src/skill-catalog.js`、`src/memory-store.js`、`index.js`）。
@@ -160,7 +160,7 @@ Router Session 运行 `superagent-lite` 预设。派发守卫只对该预设生�
 - Dream 的自动间隔是全局设置，只接受仅手动（`null`）或 1、3、7、14、30 天；默认仅手动。参与自动整理的项目还要满足全局的黑名单/白名单模式：黑名单下没被勾选排除的项目参与，白名单下只有被勾选的项目参与。每个项目独立保存上次尝试时间，自动检查由插件每小时按全局间隔和各项目上次尝试时间执行到期判断，不挂在某个 Router 回合上；一个项目刚整理过不会压住其他项目。Dream 是 Router 的 helper，不创建 Task，不占面板的并发 worker 名额。自动整理不阻塞任何用户回合，失败只记录在项目状态和整理日志里并等待下一个间隔。
 - 手动整理只接受绝对项目根，需要该项目仍有 live Router 会话作为父代理；没有可用 Router 时返回 409 和明确错误。整理启动后立即返回 202，应答带当前项目状态；面板轮询项目状态直到完成。
 - 记忆整理不写项目文件：它继承 memory helper 的只读守卫，`write`/`edit` 和会改文件的 shell 都不可用，`knowledge_write` 与 memory helper 一样可用；记忆字段和 skill 由插件在结构化结果校验通过后调用 `src/memory-store.js` 写回，知识由 `knowledge_write` 直接写。输出校验失败的整次运行不写字段，但已完成的 skill/知识删除或写入可能已经落盘，失败会记录到项目状态。
-- 整理输出上限沿用记忆存储：每个记忆字段 4,000 字符、每个知识库 200 条、每条知识 2,000 字符、项目 skill 10 个、skill description 500 字符、skill content 4,000 字符。整理摘要由插件计算，不由模型自报：候选任务数、更新数、删除数、跳过数、工作流候选和健康度（字段数、全局/项目知识条数、全局/项目 skill 数及上限）。
+- 整理输出沿用记忆存储：记忆字段和 skill content 的 4,000 字符同样只是提示词预算，超出照样写入、不会判整次整理失败；每个知识库 200 条、每条知识 2,000 字符、项目 skill 10 个、skill description 500 字符仍由写入路径硬限制。整理摘要由插件计算，不由模型自报：候选任务数、更新数、删除数、跳过数、工作流候选和健康度（字段数、全局/项目知识条数、全局/项目 skill 数及上限）。
 - 面板的 `/superagent-lite/memory-consolidator` 端点只允许 owner：GET 返回全局模式和自动间隔、各项目名单归属、运行中的项目根列表、最近整理日志、间隔/模式选项和预算，带 `projectRoot` 时另返回该项目状态（运行中、上次尝试/成功时间、上次摘要、上次错误）；POST 保存 `{mode, autoIntervalDays, projects:[{projectRoot, listed}]}`，或发送 `{"action":"run","projectRoot":"<绝对路径>"}` 启动一次手动整理（202）。动作未知、模式/项目根/间隔/名单非法返回 400；运行中重复启动返回 `started=false`；没有 live Router 返回 409（`src/memory-consolidator-panel.js`、`src/memory-consolidator.js`、`index.js`）。
 
 ### 审查限制
