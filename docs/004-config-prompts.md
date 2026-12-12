@@ -142,7 +142,7 @@ Router persona 的 `## Replies` 按官方「短、省」通信规范写（`cordi
 6. 把用户请求原样交给 worker，并补充一个没有上下文的 worker 理解它所需的必要信息（请求指代什么、本任务覆盖输入的哪一部分、已经确定的决策），合成一段整体提示词；不改正、不概括、不改写原文，也不加用户没提到的功能、计划或验收标准；worker 自己的规则已经由它的提示词给出，不要在 task 里重复。
 7. 发送前逐句自问：删掉它会不会妨碍人理解结果或采取行动？不会就删。
 8. `COMPLETED` 只用于已审查且相关检查通过的实现，且不能在有依赖任务运行时报告。
-9. 代码是执行者：派发守卫要求决定，Worktree 工具限制 Git 项目的编辑位置（非 Git 项目直接使用项目根），审查工具检查 commit 或工作区内容（`src/turn-guard.js:89-119`、`index.js:289-309`、`src/review.js:154-241`）。
+9. 代码是执行者：派发守卫要求决定，Worktree 工具限制 Git 项目的编辑位置（非 Git 项目直接使用项目根），审查工具检查 commit 或工作区内容（`src/turn-guard.js:89-119`、`index.js:290-310`、`src/review.js:154-241`）。
 
 ## 装配顺序
 
@@ -162,7 +162,7 @@ Host 拼装系统提示，再在模型调用前附上运行时上下文。插件
 
 从强到弱：
 
-1. **代码门槛。** 参数校验、工具守卫、冻结点、只读 helper、状态检查和 Git 预检决定能发生什么，无论文字怎么写（`src/validation.js:1-20`、`index.js:289-312`、`src/helper-guard.js:94-142`、`src/git-actions.js:150-167`）。
+1. **代码门槛。** 参数校验、工具守卫、冻结点、只读 helper、状态检查和 Git 预检决定能发生什么，无论文字怎么写（`src/validation.js:1-20`、`index.js:290-313`、`src/helper-guard.js:94-142`、`src/git-actions.js:152-169`）。
 
 2. **Host 权限。** 挂载的工具集、沙箱策略、批准策略和子代理深度约束每个 Session。
 3. **预设 persona。** Router 的决定与回复规则，Worker 的身份。

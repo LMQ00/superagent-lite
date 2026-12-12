@@ -173,6 +173,7 @@ function managerFor(store, extra = {}) {
     gh: async () => { throw new Error('gh unavailable') },
     checkedHead: async task => git(['rev-parse', '--verify', 'HEAD^{commit}'], task.worktree.path),
     policy: () => ({ mode: 'danger-full-access' }),
+    projects: async () => [],
     ...extra,
   })
 }
@@ -1305,6 +1306,28 @@ test('the branch inventory lists only plugin Worktrees and sl-* branches with th
   assert.equal(rows.some(row => row.path === facts.userWorktree), false)
 })
 
+test('the branch inventory keeps a project whose last task record is gone', async () => {
+  const facts = await setupPluginRepo()
+  const rows = await managerFor(taskStore([]), { projects: async () => [facts.repo] }).branches(signal)
+  assert.deepEqual(rows.map(row => [row.branch, row.path ?? null, row.task?.id ?? null]), [
+    ['sl-feature', facts.worktree, null],
+    ['sl-orphan', null, null],
+  ])
+  assert.equal(rows.every(row => row.projectRoot === facts.repo), true)
+  assert.equal(rows[0].canDeleteBoth, true)
+  assert.equal(rows[1].canDeleteBranch, true)
+})
+
+test('the branch inventory lists a remembered project once when its tasks also exist', async () => {
+  const facts = await setupPluginRepo()
+  const record = pluginRecordFor(facts)
+  const rows = await managerFor(taskStore([record]), { projects: async () => [facts.repo] }).branches(signal)
+  assert.deepEqual(rows.map(row => [row.branch, row.task?.id ?? null]), [
+    ['sl-feature', taskId],
+    ['sl-orphan', null],
+  ])
+})
+
 test('a running task blocks deleting its Worktree and its branch', async () => {
   const facts = await setupPluginRepo()
   const store = taskStore([pluginRecordFor(facts, { status: 'running' })])
@@ -1476,6 +1499,20 @@ test('deleting a dirty plugin Worktree is refused and keeps its branch', async (
   )
   assert.ok((await git(['rev-parse', '--verify', 'refs/heads/sl-feature'], facts.repo)).length > 0)
   assert.equal((await git(['worktree', 'list', '--porcelain'], facts.repo)).includes(facts.worktree), true)
+})
+
+test('deleting a worker branch keeps the task record and its project', async () => {
+  const facts = await setupPluginRepo()
+  const store = taskStore([pluginRecordFor(facts)])
+  const manager = managerFor(store)
+  await manager.removeWorktree({ projectRoot: facts.repo, branch: 'sl-feature', path: facts.worktree }, signal)
+  await manager.removeBranch({ projectRoot: facts.repo, branch: 'sl-feature' }, signal)
+  const records = await store.listTasks()
+  assert.deepEqual(records.map(record => record.id), [taskId])
+  assert.equal(records[0].projectRoot, facts.repo)
+  assert.equal(records[0].status, 'awaiting-merge')
+  assert.equal(records[0].worktree, undefined)
+  assert.equal(typeof records[0].branchDeletedAt, 'string')
 })
 
 test('a plugin branch without a matching task record can still be deleted', async () => {

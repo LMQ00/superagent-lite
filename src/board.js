@@ -13,7 +13,7 @@ function jsonError(res, status, message) {
   res.writeHead(status, JSON_HEADERS).end(JSON.stringify({ error: message }))
 }
 
-export function createBoardHandler(connection, agents, tasks = listTasks, git, remove = removeTask, stop, host) {
+export function createBoardHandler(connection, agents, tasks = listTasks, git, remove = removeTask, stop, host, remember) {
   return async (req, res) => {
     const admission = connection.admit(req)
     if ('rejection' in admission || admission.peer.principal.kind !== 'owner') {
@@ -113,6 +113,9 @@ export function createBoardHandler(connection, agents, tasks = listTasks, git, r
         return
       }
       try {
+        // The branch tab lists a Project by its remembered root, not by a Task
+        // record, so deleting the last Task must leave that root behind.
+        if (typeof remember === 'function' && task.git !== false && task.projectRoot) await remember(task.projectRoot)
         if (!await remove(taskId)) {
           jsonError(res, 404, 'Task not found')
           return

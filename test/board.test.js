@@ -177,17 +177,22 @@ test('board shows a reported reviewed task as unmerged while its worker runs the
 test('board deletes a settled task for the owner and removes its session link', async () => {
   const taskId = 'a'.repeat(16)
   const removed = []
+  const remembered = []
   const handler = createBoardHandler(
     { admit: () => ({ peer: { principal: { kind: 'owner' } } }) },
     { get: () => undefined },
-    () => [{ id: taskId, status: 'completed', workerSessionId: 'worker' }],
+    () => [{ id: taskId, status: 'completed', workerSessionId: 'worker', projectRoot: '/repo' }],
     undefined,
     async id => { removed.push(id); return true },
+    undefined,
+    undefined,
+    async root => { remembered.push(root) },
   )
   const result = await request(handler, 'DELETE', `/superagent-lite/tasks?taskId=${taskId}`)
   assert.equal(result.status, 200)
   assert.equal(result.headers['cache-control'], 'no-store')
   assert.deepEqual(JSON.parse(result.body), { deleted: taskId })
+  assert.deepEqual(remembered, ['/repo'])
   assert.deepEqual(removed, [taskId])
 })
 
