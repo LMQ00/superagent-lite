@@ -90,6 +90,8 @@ function appendedMergeMessage({ task, operation, targets, added, baseBranch, lan
     `- ${landingAuthorizationRule()}`,
     '',
     'This appended request is the only authoritative instruction for applying it; the original requirements are in the earlier conversation. Do not redo completed work.',
+    '',
+    'You are the merge worker.',
   )
   return lines.join('\n')
 }

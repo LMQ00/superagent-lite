@@ -267,6 +267,8 @@ export function memoryPrompt({
     `Current project memory: ${JSON.stringify(project)}`,
     `Current global skills:\n${skillListing(skills?.global)}`,
     `Current project skills:\n${skillListing(skills?.project)}`,
+    '',
+    'You are the memory role.',
   ].join('\n')
 }
 

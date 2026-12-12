@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildWorkerPrompt } from '../src/worker-prompt.js'
+import { buildFollowUpUpdate, buildWorkerPrompt } from '../src/worker-prompt.js'
 
 function prompt() {
   return buildWorkerPrompt({
@@ -222,4 +222,46 @@ test('report-only tasks are told to inspect in place and end with report_task', 
   assert.match(text, /report_task's images/)
   assert.doesNotMatch(text, /Commit on the assigned branch/)
   assert.doesNotMatch(text, /call message_router with the final conclusion/)
+})
+
+test('every dispatched worker message ends by declaring the role it is', () => {
+  const lastLine = text => text.trimEnd().split('\n').at(-1)
+
+  assert.equal(lastLine(prompt()), 'You are the change worker.')
+  assert.equal(lastLine(buildWorkerPrompt({
+    title: 'Change without git',
+    project: '/projects/plain',
+    baseBranch: 'main',
+    task: 'Update the notes.',
+    git: false,
+  })), 'You are the change worker.')
+  assert.equal(lastLine(buildWorkerPrompt({
+    title: 'Diagnose the merge worker',
+    project: '/projects/alpha',
+    baseBranch: 'main',
+    task: '只做诊断，本轮不改代码。',
+    mode: 'report',
+  })), 'You are the report worker.')
+  assert.equal(lastLine(buildWorkerPrompt({
+    title: 'Merge delivered branches',
+    project: '/projects/alpha',
+    baseBranch: 'main',
+    task: 'Merge the delivered branches.',
+    mode: 'merge',
+    land: true,
+    branches: ['sl-one'],
+  })), 'You are the merge worker.')
+})
+
+test('a follow-up message declares the same role as its task', () => {
+  const lastLine = text => text.trimEnd().split('\n').at(-1)
+  const record = { mode: 'change', git: true, baseBranch: 'main' }
+
+  assert.equal(lastLine(buildFollowUpUpdate({ text: 'Add one more test.', record })), 'You are the change worker.')
+  assert.equal(lastLine(buildFollowUpUpdate({
+    text: 'Add one more test.', record: { ...record, mode: 'report' },
+  })), 'You are the report worker.')
+  assert.equal(lastLine(buildFollowUpUpdate({
+    text: 'Merge one more branch.', record: { ...record, mode: 'merge' }, land: true,
+  })), 'You are the merge worker.')
 })

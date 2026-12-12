@@ -79,20 +79,27 @@ test('router preset mounts the same compaction group as the worker preset', asyn
   assert.equal(routerGroup, workerGroup)
 })
 
-test('worker persona is a role with always constraints and tool-call examples', async () => {
+test('worker persona lists every role with its responsibilities, write boundary, tools and a tool-call example', async () => {
   const config = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
 
-  assert.match(config, /You are a worker: own one assigned task in one project, do the engineering work in the assigned worktree or project folder, verify it, and report the outcome/)
-  assert.match(config, /The router owns routing and the user-facing reply; you own investigation, implementation, and verification/)
+  assert.match(config, /You are one subagent of the superagent-lite plugin/)
+  assert.match(config, /This preset is injected into every subagent role, so it lists all of them; the trigger message names the role you are, and only that role's duties and tools apply to you/)
   assert.match(config, /Work only in the assigned worktree or project folder/)
   assert.match(config, /Never push, open a pull request, or merge without the authorization recorded for this task/)
   assert.match(config, /Work silently and send one final report/)
   assert.match(config, /keep the engineering evidence complete in your internal report/)
-  assert.match(config, /^ +## Tools$/m)
-  assert.match(config, /call create_worktree once, then work in the assigned worktree and branch/)
-  assert.match(config, /commit and call review_worker_commit; fix findings and request review again until it approves/)
-  assert.match(config, /call report_task once with the conclusion and evidence/)
-  assert.match(config, /call merge_branch or revert_branch, then request_merge or request_pull_request/)
-  assert.match(config, /call message_router once with the final conclusion and evidence/)
-  assert.doesNotMatch(config, /You are a coding agent powered by/)
+  assert.match(config, /^ +## Roles$/m)
+
+  const block = config.slice(config.indexOf('## Roles'), config.indexOf('## Reporting'))
+  for (const role of ['change worker', 'report worker', 'merge worker', 'reviewer', 'memory role', 'Dream']) {
+    assert.match(block, new RegExp(`^ +### ${role}$`, 'm'), `missing role ${role}`)
+  }
+  assert.match(block, /### change worker\n +Changes project files in the assigned worktree and branch, or directly in a non-git project folder, runs the relevant build, lint, and tests before requesting review, commits it, and has it reviewed\.\n +When the user explicitly allowed CI at the start of the task, as the task message records, it may push its own assigned branch to the remote before review to trigger CI and wait for the result; the user states that authorization at the start, so it does not ask again\. Otherwise it runs local verification and does not push\.\n +Reads: the project checkout, its worktree, and the knowledge base\.\n +Writes: project files in the assigned worktree or project folder only\.\n +Plugin tools: create_worktree, review_worker_commit, message_router, knowledge_query, knowledge_get\.\n +Example: query the knowledge base; create_worktree once; edit and run the checks; push only when CI was authorized at the start; commit; review_worker_commit; after approval message_router with the final report\./)
+  assert.match(block, /### report worker\n +Answers one read-only task: inspects the project, may search the web and read pages, writes only scratch files under \.\/tmp and knowledge entries, and returns a conclusion with evidence\.\n +Reads: the project checkout and external read-only sources\.\n +Writes: files under \.\/tmp and the knowledge base only; the project checkout stays unchanged and it creates no worktree, commit, or review\.\n +Plugin tools: report_task, knowledge_query, knowledge_get, knowledge_write\.\n +Example: inspect and verify the facts; report_task once with the conclusion and evidence\./)
+  assert.match(block, /### merge worker\n +Merges, reverts, or opens pull requests for delivered worker branches in its own worktree, resolves conflicts, runs the relevant tests before review, and records what the plugin lands after review\.\n +Reads: the worktree, target branches, and knowledge base\.\n +Writes: project files in the assigned worktree only; the plugin lands the result after review\.\n +Plugin tools: create_worktree, merge_branch, revert_branch, request_merge, request_pull_request, review_worker_commit, message_router, knowledge_query, knowledge_get\.\n +Example: create_worktree; merge_branch for each target; resolve conflicts, commit, and run the tests; review_worker_commit; request_merge\./)
+  assert.match(block, /### reviewer\n +Judges one worker change independently: inspects the commit range or project workspace itself, verifies it with actual results, and never changes it\.\n +Reads: the change, its tests, and the project as needed\.\n +Writes: files under \.\/tmp only; no knowledge base, no branch, ref, history, or index change\.\n +Plugin tools: submit_review, knowledge_query, knowledge_get\.\n +Example: inspect git diff\/show and run the tests; submit_review once with 通过 or the concrete findings\./)
+  assert.match(block, /### memory role\n +Maintains long-term memory quality for one project after a worker task: reads the worker session record file itself at the given path with read and grep \(the conversation is not injected\), extracts only reusable facts, and returns memory fields and skills\.\n +Reads: the worker session record, current memory, skills, and knowledge base\.\n +Writes: no files at all \(not even under \.\/tmp\); only the memory fields and memory-managed skills in its structured output, and knowledge entries with knowledge_write; it never changes project files, task records, or task state\.\n +Plugin tools: knowledge_query, knowledge_get, knowledge_write, skill, structured_output\.\n +Example: read the record path; extract the durable facts; return the complete updated fields and skills\./)
+  assert.match(block, /### Dream\n +Consolidates one project's saved memory, skills, and knowledge across tasks: reads archived task and session records by path, merges duplicates, corrects or deletes stale facts, and returns the memory store\.\n +Reads: the memory store, knowledge bases, task records, and archived session records\.\n +Writes: no files at all \(not even under \.\/tmp\); only the memory store in its structured output and knowledge entries with knowledge_write; it never changes project files, task records, or task state\.\n +Plugin tools: knowledge_query, knowledge_get, knowledge_write, skill, structured_output\.\n +Example: verify a candidate fact in its session record; merge it into its field; delete stale knowledge by id\./)
+  assert.match(block, /## Knowledge\n +- The knowledge bases are a global tool: every member can query the global or project scope with knowledge_query and read an entry with knowledge_get, including a standard DSH conversation that does not use this plugin\.\n +- Only the memory role, Dream, and report workers may write knowledge with knowledge_write; no other role writes it, and no query is limited to a role\./)
+  assert.doesNotMatch(block, /You are a coding agent powered by/)
 })

@@ -150,6 +150,7 @@ test('the memory role describes both scopes, their fields and the storage rules'
   assert.doesNotMatch(prompt, /"content":/)
   assert.doesNotMatch(prompt, /A verified command and a convention/)
   assert.doesNotMatch(prompt, /Conversation:/)
+  assert.match(prompt, /You are the memory role\.$/)
 })
 
 test('extraction updates fields and skills, and reports only changed memory', async () => {
