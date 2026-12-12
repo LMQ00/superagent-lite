@@ -18,6 +18,12 @@ test('remembered project roots survive without a Task record', async () => {
   assert.deepEqual(JSON.parse(await readFile(store.path, 'utf8')), ['/work/two', '/work/one'])
 })
 
+test('concurrent remembers keep every project root', async () => {
+  const store = createProjectStore(join(root, 'concurrent'))
+  await Promise.all([store.remember('/work/one'), store.remember('/work/two'), store.remember('/work/three')])
+  assert.deepEqual(new Set(await store.read()), new Set(['/work/one', '/work/two', '/work/three']))
+})
+
 test('a project root must be an absolute path', async () => {
   const store = createProjectStore(join(root, 'invalid'))
   for (const value of ['work/one', '', '.', '/work/\0one']) {

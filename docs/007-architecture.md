@@ -339,7 +339,7 @@ merge worker 的 `request_pull_request` 工具和 PR 投递。工具只接受用
 | `test/status.test.js` | 六个面板状态、优先级、非 Git 任务审查通过即完成、被 follow-up 重新打开的 report 任务显示运行中，以及审查索引。 |
 | `test/stop-tool.test.js` | `stop_worker` 的管理工具描述、停止运行中/排队中的 Task、中断 worker 并释放名额、面板按失败显示、重复停止幂等、已结束 Task 报错、跨 Router Session/项目和非法 ID 拒绝。 |
 | `test/task-store.test.js` | Task 记录私有写入、Session 反查、删除记录与映射、停止为 `cancelled` 终态与幂等、路径形 ID 拒绝。 |
-| `test/project-store.test.js` | 项目根去重并持久化到 `projects.json`、拒绝相对路径与空路径、缺失或损坏文件按空登记读取且下一次写入可恢复。 |
+| `test/project-store.test.js` | 项目根去重并持久化到 `projects.json`、并发写入不丢项目、拒绝相对路径与空路径、缺失或损坏文件按空登记读取且下一次写入可恢复。 |
 | `test/turn-guard.test.js` | 每个输入至少一个决定、同一轮多个派发决定也接受、多个任务多次、任务状态/分支状态/删除决定、状态通知不算输入、提醒预算、idle 投递和中止处理。 |
 
 | `test/validation.test.js` | `mode` 必填、`answer` 直接返回、删除参数校验，以及 change/report/merge 的参数规则和 `worktreeName` 校验。 |
