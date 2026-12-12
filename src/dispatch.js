@@ -12,18 +12,22 @@ import { isUntrackedTmpChange } from './tmp-write.js'
 const TASK_ID = /^[a-f0-9]{16}$/
 const ACTIVE_MERGE_STATUSES = new Set(['starting', 'running', 'resuming'])
 const RUNNING_STATUSES = new Set(['queued', 'starting', 'running', 'resuming', 'publishing', 'merging'])
+const PLUGIN_WORKTREE_DIR = '.agents/worktrees'
 
 // Two merge workers for one project would land into the same checkout at once, so
 // merge dispatches for a router and project queue behind each other. A request
 // that arrives while a merge task is active is appended to that worker instead.
 const mergeDispatchQueues = new Map()
+// Parallel dispatches to one project would otherwise check the checkout and
+// stash its changes at the same time.
+const stashQueues = new Map()
 
-function serializeMergeDispatch(key, operation) {
-  const previous = mergeDispatchQueues.get(key) ?? Promise.resolve()
+function serializeByKey(queues, key, operation) {
+  const previous = queues.get(key) ?? Promise.resolve()
   const current = previous.catch(() => {}).then(operation)
-  mergeDispatchQueues.set(key, current)
+  queues.set(key, current)
   return current.finally(() => {
-    if (mergeDispatchQueues.get(key) === current) mergeDispatchQueues.delete(key)
+    if (queues.get(key) === current) queues.delete(key)
   })
 }
 
@@ -228,17 +232,34 @@ async function projectFacts(ctx, projectRoot, git, signal) {
   if (!git) return { projectRoot, git: false }
   const baseCommit = await runCommand(ctx, ['rev-parse', '--verify', 'HEAD^{commit}'], projectRoot, signal)
   const baseBranch = await runCommand(ctx, ['symbolic-ref', '--quiet', '--short', 'HEAD'], projectRoot, signal)
-  const dirty = await runCommand(ctx, ['status', '--porcelain', '--untracked-files=all'], projectRoot, signal)
-  if (dirty.split('\n').some(line => line && line !== '?? .agents/worktrees/.gitignore' && !isUntrackedTmpChange(line))) {
-    throw new Error('Project checkout has uncommitted changes; commit or stash them before dispatching workers')
-  }
   return { projectRoot, git: true, baseCommit, baseBranch }
+}
+
+// A worker starts from its base commit in a separate worktree, so uncommitted
+// changes in the Router's project checkout do not travel with it. Stash them
+// instead of refusing the dispatch, and report the files so the Router can tell
+// the user what moved. The plugin's own worktrees are never stashed.
+async function stashCheckout(ctx, projectRoot, taskId, signal) {
+  return serializeByKey(stashQueues, projectRoot, async () => {
+    const dirty = await runCommand(ctx, ['status', '--porcelain', '--untracked-files=all'], projectRoot, signal)
+    const lines = dirty.split('\n').filter(Boolean)
+    const changes = lines.filter(line => !line.slice(3).startsWith(`${PLUGIN_WORKTREE_DIR}/`))
+    if (!changes.some(line => !isUntrackedTmpChange(line))) return undefined
+    await runCommand(ctx, [
+      'stash', 'push', '--include-untracked',
+      '-m', `superagent-lite dispatch ${taskId}`,
+      '--', '.', `:(exclude)${PLUGIN_WORKTREE_DIR}`,
+    ], projectRoot, signal).catch(error => {
+      throw new Error(`Could not stash uncommitted changes in the project checkout before dispatching: ${error.message}`)
+    })
+    return changes.map(line => line.slice(3))
+  })
 }
 
 export function createDispatchTool(ctx) {
   return {
     name: 'dispatch_worker',
-description: 'Route one task to one worker. Call it once per task; calls in the same turn run in parallel. A non-task input gets one mode=answer call instead, which starts no worker.\n\nModes:\n- change: the request needs project files changed or code delivered.\n- report: any other task that needs a worker without changing project files, such as a question that needs the repository checked, a command run, or a fact verified, or an explicit request to investigate, diagnose, compile, build, or run a command, or to add, correct, or delete knowledge-base entries; the worker returns a conclusion and may keep useful findings in the knowledge base.\n- answer: the input is not a task—a concern, comment, evaluation, statement of information, or a question this conversation or your knowledge already answers without verification; no worker, worktree, or task is created.\n- merge: the user explicitly authorizes merging delivered worker branches into the base branch, opening pull requests for them, or reverting a branch already merged into the base branch. A new merge worker records the operation; the plugin performs it after review.\n\nA merge or revert request is new work even when it names an existing task: use mode=merge instead of continuing the task that owns the branch. When a merge worker is already running for this project, dispatch appends the request to it instead of starting a second one; when the user names no branches, every unmerged worker branch is used, and a revert never guesses targets.\n\nA new task gets its own worker even when it touches files a running worker is changing; separate worktrees keep the edits apart and merge refuses conflicts.\n\nFor change, report, and merge, pass project as the absolute path of the target project; omit it for mode=answer. Files and images in the input are forwarded to the worker and reviewer automatically; do not pass them as tool arguments.\n\nDecide from the input alone; do not inspect the repository. Copy the user\'s original request into the task verbatim: do not correct, rewrite, summarize, or omit anything. Then add only the context a worker without this conversation needs to understand it—what the request refers to, which part of the input this task owns, and decisions already made—and combine both into one self-contained task prompt. Do not add features, requirements, a plan, or acceptance criteria the user did not state, and do not repeat the worker\'s own rules.',
+description: 'Route one task to one worker. Call it once per task; calls in the same turn run in parallel. A non-task input gets one mode=answer call instead, which starts no worker.\n\nModes:\n- change: the request needs project files changed or code delivered.\n- report: any other task that needs a worker without changing project files, such as a question that needs the repository checked, a command run, or a fact verified, or an explicit request to investigate, diagnose, compile, build, or run a command, or to add, correct, or delete knowledge-base entries; the worker returns a conclusion and may keep useful findings in the knowledge base.\n- answer: the input is not a task—a concern, comment, evaluation, statement of information, or a question this conversation or your knowledge already answers without verification; no worker, worktree, or task is created.\n- merge: the user explicitly authorizes merging delivered worker branches into the base branch, opening pull requests for them, or reverting a branch already merged into the base branch. A new merge worker records the operation; the plugin performs it after review.\n\nA merge or revert request is new work even when it names an existing task: use mode=merge instead of continuing the task that owns the branch. When a merge worker is already running for this project, dispatch appends the request to it instead of starting a second one; when the user names no branches, every unmerged worker branch is used, and a revert never guesses targets.\n\nA new task gets its own worker even when it touches files a running worker is changing; separate worktrees keep the edits apart and merge refuses conflicts.\n\nWhen the project checkout has uncommitted changes, dispatch stashes them with git stash (untracked files included; ignored files and .agents/worktrees stay in place) and returns the stashed file list in stashedFiles, so tell the user their changes are in the stash and can be restored with git stash pop.\n\nFor change, report, and merge, pass project as the absolute path of the target project; omit it for mode=answer. Files and images in the input are forwarded to the worker and reviewer automatically; do not pass them as tool arguments.\n\nDecide from the input alone; do not inspect the repository. Copy the user\'s original request into the task verbatim: do not correct, rewrite, summarize, or omit anything. Then add only the context a worker without this conversation needs to understand it—what the request refers to, which part of the input this task owns, and decisions already made—and combine both into one self-contained task prompt. Do not add features, requirements, a plan, or acceptance criteria the user did not state, and do not repeat the worker\'s own rules.',
 
     parameters: {
       type: 'object',
@@ -268,19 +289,25 @@ description: 'Route one task to one worker. Call it once per task; calls in the 
           project: { type: 'string' },
           appended: { type: 'boolean' },
           operation: { type: 'string' },
+          stashedFiles: { type: 'array', items: { type: 'string' } },
         },
         required: ['delegated', 'mode'],
       },
-      render: (_args, value) => [{
-        type: 'text',
-        text: !value.delegated
-          ? 'No worker started; answered this turn directly.'
-          : value.appended
-            ? `${value.operation === 'revert' ? 'Revert' : 'Merge'} request appended to the running merge worker ${value.workerSessionId} for task ${value.taskId}; status ${value.status}.`
-            : value.status === 'queued'
-              ? `Worker queued for ${value.project}; task ${value.taskId}; session ${value.workerSessionId}.`
-              : `Worker started for ${value.project}; task ${value.taskId}; session ${value.workerSessionId}.`,
-      }],
+      render: (_args, value) => {
+        const stashed = Array.isArray(value.stashedFiles) && value.stashedFiles.length > 0
+          ? ` Stashed uncommitted changes before dispatch: ${value.stashedFiles.join(', ')}. Restore them with git stash pop.`
+          : ''
+        return [{
+          type: 'text',
+          text: (!value.delegated
+            ? 'No worker started; answered this turn directly.'
+            : value.appended
+              ? `${value.operation === 'revert' ? 'Revert' : 'Merge'} request appended to the running merge worker ${value.workerSessionId} for task ${value.taskId}; status ${value.status}.`
+              : value.status === 'queued'
+                ? `Worker queued for ${value.project}; task ${value.taskId}; session ${value.workerSessionId}.`
+                : `Worker started for ${value.project}; task ${value.taskId}; session ${value.workerSessionId}.`) + stashed,
+        }]
+      },
     },
     isConcurrencySafe: () => true,
     async execute(args, exec) {
@@ -324,6 +351,7 @@ description: 'Route one task to one worker. Call it once per task; calls in the 
       const inputAttachments = await collectUserAttachments(ctx, exec.agent.session, {
         cwd, projectRoot, signal: exec.signal,
       })
+      const stashedFiles = git ? await stashCheckout(ctx, projectRoot, id, exec.signal) : undefined
       const workerSessionId = randomUUID()
       const taskRecord = {
         id,
@@ -367,11 +395,11 @@ description: 'Route one task to one worker. Call it once per task; calls in the 
           forgetLanding(id)
           throw new Error(started.failure ?? 'The worker could not be started')
         }
-        return { delegated: true, mode, ...(operation ? { operation } : {}), taskId: id, workerSessionId, status: started?.status ?? 'queued', project: projectRoot }
+        return { delegated: true, mode, ...(operation ? { operation } : {}), ...(stashedFiles ? { stashedFiles } : {}), taskId: id, workerSessionId, status: started?.status ?? 'queued', project: projectRoot }
       }
 
       if (mode !== 'merge') return start()
-      return serializeMergeDispatch(`${exec.agent.session.id}\0${projectRoot}`, async () => {
+      return serializeByKey(mergeDispatchQueues, `${exec.agent.session.id}\0${projectRoot}`, async () => {
         const running = await activeMergeTask(ctx, exec.agent.session.id, projectRoot)
         if (running && operation === 'revert') {
           const workerBase = running.worktree?.baseCommit ?? running.baseCommit
@@ -397,6 +425,7 @@ description: 'Route one task to one worker. Call it once per task; calls in the 
           delegated: true,
           mode: 'merge',
           operation,
+          ...(stashedFiles ? { stashedFiles } : {}),
           taskId: appended.id,
           workerSessionId: appended.workerSessionId,
           status: appended.status,
