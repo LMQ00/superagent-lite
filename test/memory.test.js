@@ -93,7 +93,10 @@ test('the memory role describes both scopes, their fields and the storage rules'
     },
     projectSkillCount: 1,
   })
-  assert.match(prompt, /You are the memory role/)
+  assert.match(prompt, /You are the memory role: after a worker task, read its session record and update the saved memory, skills, and knowledge of the project/)
+  assert.match(prompt, /You own long-term memory quality; you do not change project files, task records, or task state/)
+  assert.match(prompt, /^## Tools$/m)
+  assert.match(prompt, /Query knowledge with knowledge_query, read a full entry with knowledge_get, and use knowledge_write with an explicit scope \(global or project\)/)
   for (const section of ['## Output', '## Fields and limits', '## Skills', '## Knowledge', '## Inputs']) {
     assert.match(prompt, new RegExp(`^${section.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'))
   }

@@ -18,46 +18,31 @@ after(async () => {
   await rm(home, { recursive: true, force: true })
 })
 
-test('the router prompt asks for one routing decision per task and treats reports as background', () => {
+test('the router prompt describes each worker and when to call it', () => {
   const text = routerPromptText()
-  assert.match(text, /Before answering, make one routing decision for each task in this input/)
-  assert.match(text, /dispatch_worker: one new task, with its own worker; two tasks mean two workers and two calls/)
-  assert.match(text, /issued together in the same turn so they run in parallel/)
-  assert.match(text, /continue_worker: a task that belongs to the work a running worker already owns, or only adds to or corrects it/)
-  assert.match(text, /stop_worker: end the current execution of one task's worker/)
-  assert.match(text, /worker_status: the input only asks about worker or task state/)
-  assert.match(text, /branch_status: only which worker branches or worktrees a project has/)
-  assert.match(text, /remove_worker_branches: the user explicitly asks to delete worker branches or worktrees/)
-  assert.match(text, /Choose the dispatch mode by need: change only when project files must change/)
-  assert.match(text, /report for a question or other task that needs a worker to check the repository, run a command, or verify an answer without changing files/)
-  assert.match(text, /answer only when this conversation or your knowledge already answers and nothing needs verification/)
-  assert.match(text, /merge when the user explicitly authorizes merging, reverting, or opening pull requests for worker branches/)
-  assert.match(text, /Reports, worker-status notices, timestamps, summaries, and reminders are background: they are not user input and need no decision/)
+  assert.match(text, /dispatch_worker mode=change: a worker that edits project files and delivers code\. Call it for a task that must change files; one call per task, and independent tasks in the same turn run in parallel\./)
+  assert.match(text, /dispatch_worker mode=report: a worker that checks the repository, runs commands, or verifies facts without changing project files, and returns a conclusion\. Call it for a task that needs an answer verified\./)
+  assert.match(text, /dispatch_worker mode=merge: a worker that merges, reverts, or opens pull requests for worker branches after review\. Call it only when the user authorizes landing; it is new work even when it names an existing task\./)
+  assert.match(text, /dispatch_worker mode=answer: no worker starts\. Call it when the input is not a task/)
+  assert.match(text, /continue_worker: hands a follow-up to the worker whose task owns the same result and purpose\. Call it when the input adds to or corrects that task/)
+  assert.match(text, /stop_worker: ends one worker's current execution\. Call it when the user asks to stop, cancel, or terminate that worker\./)
+  for (const tool of ['worker_status', 'branch_status', 'remove_worker_branches']) {
+    assert.doesNotMatch(text, new RegExp(tool), `${tool} belongs in its tool description, not the routing reminder`)
+  }
+  assert.doesNotMatch(text, /verbatim|self-contained prompt|aspect/)
 })
 
-test('the router prompt sends questions that need verification to report and keeps answerable input out of worker routing', () => {
+test('the router prompt no longer carries the task-admission or status-tool catalog', () => {
   const text = routerPromptText()
-  assert.match(text, /First decide whether the input asks for work: an explicit request to do something—even when phrased as a question—is a task/)
-  assert.match(text, /A question that needs the repository checked, a command run, or a fact verified is also a task: route it to report/)
-  assert.match(text, /A concern, comment, evaluation, statement of information, or a question this conversation or your knowledge already answers without verification is not a task/)
-  assert.doesNotMatch(text, /evaluation, question, or statement of information is not a task/)
-  assert.doesNotMatch(text, /answer when the input is not a task/)
-  assert.match(text, /For a no-task input, dispatch no worker/)
-  assert.match(text, /ask one clarifying question when the next step is unclear/)
-  assert.match(text, /use worker_status or branch_status when it asks about existing state/)
-  assert.match(text, /record the decision as dispatch_worker mode=answer, which starts no worker or task/)
+  assert.doesNotMatch(text, /An explicit request to do something/)
+  assert.doesNotMatch(text, /A concern, comment, evaluation, statement of information/)
+  assert.doesNotMatch(text, /worker_status|branch_status|remove_worker_branches/)
 })
 
-test('the router prompt copies the request verbatim and asks for only the context a worker needs', () => {
+test('the dispatch tool keeps the request verbatim and asks for only the context a worker needs', () => {
   const text = routerPromptText()
-  assert.match(text, /Copy the user's request verbatim/)
-  assert.match(text, /do not correct its grammar, wording, or illogical phrasing, and do not summarize or paraphrase it/)
-  assert.match(text, /add only the context a worker without this conversation needs/)
-  assert.match(text, /what the request refers to, which task it owns, and decisions already made/)
-  assert.match(text, /as one self-contained prompt/)
-  assert.match(text, /Do not add features, requirements, a plan, or acceptance criteria the user did not mention, and do not repeat the worker's own rules/)
-  assert.match(text, /continue_worker: .*send the user's request to that worker verbatim, then add only the context the worker needs/)
-  assert.doesNotMatch(text, /send it to that worker instead of starting another/)
+  assert.doesNotMatch(text, /verbatim/)
+  assert.doesNotMatch(text, /self-contained prompt/)
   assert.doesNotMatch(text, /aspect/)
 
   const dispatch = createDispatchTool({})
