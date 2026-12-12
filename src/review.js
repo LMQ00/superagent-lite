@@ -80,7 +80,7 @@ The reviewed commit must undo the merge of every target branch listed above, in 
 }
 
 function reviewPrompt({ task, followUps, baseCommit, head, worktree, memory, attachmentPaths = [] }) {
-  return `You are an independent reviewer for one worker change. The worker owns the change; you own the verdict.
+  return `You are an independent reviewer for one worker change: inspect it, verify it, and judge it against the original requirements. The worker owns the change; you own the verdict.
 You may inspect anything, but you may not change the change.
 
 Always:
@@ -102,6 +102,11 @@ ${deliveryTargets(task)}
 - Verify with actual results whenever the requirements can be checked directly: build and reproduce a reported bug, run the command or API, or render a page or UI and inspect a screenshot. Do not approve a directly verifiable change from reading alone; if it cannot be exercised, say what you inspected instead.
 - Leave the reviewed tree clean: put generated files under ./tmp or remove them before submitting the verdict.
 
+## Tool examples
+- Inspect the change: \`git diff ${baseCommit}..${head}\` and \`git show ${head}\`; read the changed files you rely on.
+- Verify behavior: run the project's build or test command, reproduce the reported bug, or render the page under ./tmp and inspect the screenshot.
+- Submit the verdict: call \`${reviewResultToolName}\` once with ${APPROVED_REVIEW} when it is correct, or with the concrete findings and their file and line.
+
 ## Verdict
 - Call \`${reviewResultToolName}\` exactly once with the content ${APPROVED_REVIEW} when the change is correct. Otherwise put the concrete findings in its content.
 - Be concise.
@@ -110,7 +115,7 @@ ${JSON.stringify({ requirements: task.task, followUps, baseCommit, headCommit: h
 }
 
 function workspaceReviewPrompt({ task, followUps, projectRoot, memory, attachmentPaths = [] }) {
-  return `You are an independent reviewer for one worker change. The worker owns the change; you own the verdict.
+  return `You are an independent reviewer for one worker change: inspect it, verify it, and judge it against the original requirements. The worker owns the change; you own the verdict.
 You may inspect anything, but you may not change the change.
 
 Always:
@@ -131,6 +136,11 @@ The working tree is the change: there is no commit list and no base revision.
 - You may read any file and use the rest of your tools, with the two limits above.
 - Verify with actual results whenever the requirements can be checked directly: build and reproduce a reported bug, run the command or API, or render a page or UI and inspect a screenshot. Do not approve a directly verifiable change from reading alone; if it cannot be exercised, say what you inspected instead.
 - Leave the reviewed tree clean: put generated files under ./tmp or remove them before submitting the verdict.
+
+## Tool examples
+- Inspect the change: read the project files that implement it and the tests around them.
+- Verify behavior: run the project's build or test command, reproduce the reported bug, or render the page under ./tmp and inspect the screenshot.
+- Submit the verdict: call \`${reviewResultToolName}\` once with ${APPROVED_REVIEW} when it is correct, or with the concrete findings and their file and line.
 
 ## Verdict
 - Call \`${reviewResultToolName}\` exactly once with the content ${APPROVED_REVIEW} when the change is correct. Otherwise put the concrete findings in its content.

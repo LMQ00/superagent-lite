@@ -294,7 +294,10 @@ test('the Dream prompt carries the fixed phases, tool-first inputs and filtered 
     projectMemoryPath: join(home, '.dsh', 'superagent-lite', 'memory', 'projects', 'digest.json'),
     sessionArchiveRoot: join(home, '.dsh', 'superagent-lite', 'task', 'archive', 'sessions'),
   })
-  assert.match(prompt, /You are Dream/)
+  assert.match(prompt, /You are Dream: periodically merge, correct and prune the saved memory, skills and knowledge of one project against its archived task records/)
+  assert.match(prompt, /You own cross-task consolidation for one project; you do not change project files, task records, or task state/)
+  assert.match(prompt, /^## Tools$/m)
+  assert.match(prompt, /Add, correct or delete knowledge with knowledge_write and an explicit scope/)
   for (const phase of [
     'Phase 0 — Locate the data', 'Phase 1 — Read the existing memory', 'Phase 2 — Collect candidates',
     'Phase 3 — Verify against the original records', 'Phase 4 — Merge, correct and delete',

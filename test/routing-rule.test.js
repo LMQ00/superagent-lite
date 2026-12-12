@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { createContinueTool } from '../src/continue.js'
 import { createDispatchTool } from '../src/dispatch.js'
+import { ROUTER_PROMPT, routerPromptText } from '../src/router-prompt.js'
 import { createWorkerStatusTool } from '../src/worker-status.js'
 import { createBranchStatusTool } from '../src/branch-status.js'
 import { createRemoveTool } from '../src/remove-tool.js'
@@ -15,6 +16,14 @@ const branch = createBranchStatusTool({})
 const remove = createRemoveTool({})
 const stop = createStopTool({})
 
+async function routerPersona() {
+  const config = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  const start = config.indexOf('You are the router:')
+  const end = config.indexOf('          - id: agent-instructions', start)
+  assert.ok(start >= 0 && end > start, 'the router persona is missing')
+  return config.slice(start, end).split('\n').map(line => line.replace(/^ {16}/, '')).join('\n')
+}
+
 test('continue_worker keeps a different goal out of the task', () => {
   assert.match(followUp.description, /same result and purpose/)
   assert.match(followUp.description, /overlaps with/)
@@ -26,12 +35,11 @@ test('continue_worker keeps a different goal out of the task', () => {
   assert.match(dispatch.description, /A merge or revert request is new work/)
 })
 
-test('the router persona states the new-work rule with both examples', async () => {
-  const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
-  assert.match(persona, /same result and purpose/)
-  assert.match(persona, /a different goal is new work even if it looks related/)
-  assert.match(persona, /another prompt-wording change continues that task/)
-  assert.match(persona, /changing how dispatch messages are shaped is a new task/)
+test('the router persona states the new-work rule with examples', async () => {
+  const persona = await routerPersona()
+  assert.match(persona, /The fix owns the same result and purpose: continue_worker with its task ID instead of a new dispatch/)
+  assert.match(persona, /The user authorized landing: dispatch_worker mode=merge with land=true, not continue_worker/)
+  assert.doesNotMatch(persona, /another prompt-wording change continues that task/)
 })
 
 test('management tools scope the decision to their task, not the whole input', () => {
@@ -44,10 +52,9 @@ test('management tools scope the decision to their task, not the whole input', (
   assert.doesNotMatch(stop.description, /It is this input's routing decision/)
 })
 
-test('the router persona sends overlapping work to its own worker instead of folding it in', async () => {
-  const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
-  assert.match(persona, /even when it touches files a running worker is changing/)
-  assert.match(persona, /separate worktrees keep the edits apart and merge refuses conflicts/)
+test('dispatch_worker hands a new task its own worker even when the files overlap', () => {
+  assert.match(dispatch.description, /A new task gets its own worker even when it touches files a running worker is changing/)
+  assert.match(dispatch.description, /separate worktrees keep the edits apart and merge refuses conflicts/)
 })
 
 test('dispatch_worker keeps the original request verbatim and adds the context a worker needs', () => {
@@ -69,8 +76,7 @@ test('dispatch_worker makes answer, report, change, and merge first-class modes'
   assert.match(dispatch.description, /change: the request needs project files changed or code delivered/)
   assert.match(dispatch.description, /report: any other task that needs a worker without changing project files/)
   assert.match(dispatch.description, /a question that needs the repository checked, a command run, or a fact verified, or an explicit request to investigate, diagnose, compile, build, or run a command/)
-  assert.match(dispatch.description, /A request to change the knowledge base is report work too/)
-  assert.match(dispatch.description, /the worker returns a conclusion and may keep useful findings in the knowledge base/)
+  assert.match(dispatch.description, /or to add, correct, or delete knowledge-base entries; the worker returns a conclusion and may keep useful findings in the knowledge base/)
   assert.match(dispatch.parameters.properties.mode.description, /a request to add, correct, or delete knowledge-base entries is report work too/)
   assert.match(dispatch.parameters.properties.mode.description, /the worker may also write the knowledge base/)
   assert.match(dispatch.description, /the worker returns a conclusion/)
@@ -82,11 +88,6 @@ test('dispatch_worker makes answer, report, change, and merge first-class modes'
   assert.match(dispatch.description, /merge: the user explicitly authorizes merging delivered worker branches/)
   assert.match(dispatch.description, /When a merge worker is already running for this project, dispatch appends the request to it instead of starting a second one/)
   assert.match(dispatch.description, /A merge or revert request is new work/)
-  assert.match(dispatch.description, /Task status questions belong to worker_status/)
-  assert.match(dispatch.description, /branch and worktree questions to branch_status/)
-  assert.match(dispatch.description, /deleting worker branches or worktrees to remove_worker_branches/)
-  assert.doesNotMatch(dispatch.description, /mode=remove/)
-  assert.doesNotMatch(dispatch.parameters.properties.mode.description, /remove:/)
   assert.match(dispatch.parameters.properties.branches.description, /For mode=merge: optional/)
   assert.match(dispatch.parameters.properties.land.description, /including pushing it to trigger GitHub CI\/CD/)
   assert.doesNotMatch(dispatch.parameters.properties.branches.description, /mode=remove/)
@@ -94,70 +95,73 @@ test('dispatch_worker makes answer, report, change, and merge first-class modes'
   assert.equal(dispatch.parameters.properties.reason, undefined)
 })
 
-test('the router persona and dispatch_worker route questions that need verification to report', async () => {
-  const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
-  assert.match(persona, /An explicit request to do something—even when phrased as a question—is a task\. A question that needs the repository checked, a command run, or a fact verified is a task too: route it to report\./)
-  assert.match(persona, /A concern, comment, evaluation, statement of information, or a question this conversation or your knowledge already answers without verification is not a task: dispatch no worker for it/)
-  assert.doesNotMatch(persona, /A concern, comment, evaluation, question, or statement of information is not a task/)
-  assert.match(persona, /answer it, or ask one clarifying question when the next step is unclear/)
-  assert.match(persona, /A no-task input gets one answer-mode routing call, which starts no worker or task/)
-  assert.match(persona, /answer only when this conversation or your knowledge already answers and nothing needs verification/)
-  assert.match(persona, /mode=answer starts no worker/)
+test('status and removal tools are described only in their own tool descriptions', () => {
+  assert.doesNotMatch(dispatch.description, /worker_status/)
+  assert.doesNotMatch(dispatch.description, /branch_status/)
+  assert.doesNotMatch(dispatch.description, /remove_worker_branches/)
+  assert.doesNotMatch(dispatch.parameters.properties.mode.description, /remove:/)
+  assert.match(branch.description, /Use it for a branch or worktree question instead of dispatching/)
+  assert.match(status.description, /Use it for a worker or task status question instead of dispatching/)
+  assert.match(remove.description, /Use it only when the user explicitly asks to delete worker branches or worktrees/)
+})
+
+test('the router persona sends questions that need verification to report', () => {
+  const mode = dispatch.parameters.properties.mode.description
+  assert.match(mode, /report: any other task that needs a worker without changing project files—a question that needs the repository checked, a command run, or a fact verified/)
+  assert.match(mode, /answer: answer directly without a worker or task when the input is not a task—a concern, comment, evaluation, statement of information, or a question this conversation or your knowledge already answers without verification/)
+  assert.doesNotMatch(mode, /A concern, comment, evaluation, question, or statement of information is not a task/)
   assert.match(dispatch.description, /A non-task input gets one mode=answer call instead, which starts no worker/)
-  assert.match(dispatch.description, /An explicit request to do something—even when phrased as a question—is a task\. A question that needs the repository checked, a command run, or a fact verified is a task too: route it to report\./)
-  assert.match(dispatch.description, /dispatch no worker for it/)
-  assert.match(dispatch.description, /the input is not a task—a concern, comment, evaluation, statement of information, or a question this conversation or your knowledge already answers without verification/)
-  assert.doesNotMatch(dispatch.description, /it is not a task—a question, concern/)
-  assert.match(dispatch.parameters.properties.mode.description, /the input is not a task—a concern, comment, evaluation, statement of information, or a question this conversation or your knowledge already answers without verification/)
-  assert.match(dispatch.parameters.properties.mode.description, /ask one clarifying question only when needed/)
 })
 
 test('change is reserved for code changes and every other worker task goes to report', async () => {
-  const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  const persona = await routerPersona()
   assert.match(dispatch.description, /change: the request needs project files changed or code delivered/)
-  assert.match(dispatch.description, /report: any other task that needs a worker without changing project files, such as a question that needs the repository checked, a command run, or a fact verified, or an explicit request to investigate, diagnose, compile, build, or run a command/)
-  assert.match(dispatch.parameters.properties.mode.description, /report: any other task that needs a worker without changing project files—a question that needs the repository checked, a command run, or a fact verified, or an explicit request to investigate, diagnose, compile, build, or run a command—checked read-only/)
+  assert.match(dispatch.description, /report: any other task that needs a worker without changing project files/)
   assert.match(dispatch.parameters.properties.mode.description, /scratch files under \.\/tmp allowed/)
-  assert.match(persona, /change only when project files must change/)
-  assert.match(persona, /report for a question or other task that needs a worker to check the repository, run a command, or verify an answer without changing files/)
-  assert.match(persona, /A request to add, correct, or delete knowledge-base entries is report work too, and a report worker may keep its useful conclusions there/)
-  assert.doesNotMatch(dispatch.description, /mode=change when the request needs project files changed, commands run/)
+  assert.match(routerPromptText(), /dispatch_worker mode=change: a worker that edits project files and delivers code/)
+  assert.match(routerPromptText(), /dispatch_worker mode=report: a worker that checks the repository, runs commands, or verifies facts without changing project files/)
+  assert.match(routerPromptText(), /or a request to change the knowledge base/)
+  assert.doesNotMatch(persona, /change only when project files must change/)
   assert.doesNotMatch(persona, /answer when this conversation or your knowledge already answers and no project work is needed/)
 })
 
 test('the router routes one task per call and splits independent tasks into separate workers', async () => {
-  const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  const persona = await routerPersona()
   assert.match(dispatch.description, /Route one task to one worker\. Call it once per task; calls in the same turn run in parallel/)
-  assert.match(dispatch.description, /Call it once per task/)
-  assert.match(persona, /Every task in the user input gets one successful routing call before you answer/)
-  assert.match(persona, /One call routes one task/)
-  assert.match(persona, /call dispatch_worker once per task in the same turn/)
-  assert.match(persona, /each task gets its own worker/)
-  assert.match(persona, /no task is folded into another worker's call/)
+  assert.match(ROUTER_PROMPT[0], /one call per task, and independent tasks in the same turn run in parallel/)
+  assert.match(persona, /Route every task in the user input before you answer; an earlier turn never counts/)
+  assert.match(persona, /two independent tasks run in parallel/)
+  assert.doesNotMatch(persona, /One call routes one task/)
+  assert.doesNotMatch(persona, /no task is folded into another worker's call/)
 })
 
-test('the router persona names all four modes, splits tasks, and defaults merges to a new worker', async () => {
-  const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
-  assert.match(persona, /You are the router: decide which worker does each task/)
-  for (const section of ['Always:', '## Requests', '## Tools', '## Authorization', '## Replies']) {
-    assert.ok(persona.includes(section), `persona is missing ${section}`)
+test('the router persona is a role with permissions and tool-call examples', async () => {
+  const persona = await routerPersona()
+  assert.match(persona, /You are the router: decide which worker does each task, and do none of the work yourself/)
+  assert.match(persona, /you own routing and the user-facing reply/)
+  assert.match(persona, /^Always:$/m)
+  assert.match(persona, /^## Authorization$/m)
+  assert.match(persona, /^## Replies$/m)
+  assert.match(persona, /^## Examples$/m)
+  assert.doesNotMatch(persona, /^## Requests$/m)
+  assert.doesNotMatch(persona, /^## Tools$/m)
+  for (const tool of ['dispatch_worker mode=change', 'dispatch_worker mode=report', 'dispatch_worker mode=answer', 'dispatch_worker mode=merge', 'continue_worker', 'stop_worker', 'worker_status', 'branch_status', 'remove_worker_branches']) {
+    assert.ok(persona.includes(tool), `the persona examples must show ${tool}`)
   }
-  assert.match(persona, /Choose the mode by need: change only when project files must change/)
-  assert.match(persona, /report for a question or other task that needs a worker to check the repository, run a command, or verify an answer without changing files/)
-  assert.match(persona, /A request to add, correct, or delete knowledge-base entries is report work too, and a report worker may keep its useful conclusions there/)
-  assert.match(persona, /answer only when this conversation or your knowledge already answers and nothing needs verification/)
-  assert.match(persona, /merge when the user authorizes merging, reverting, or opening pull requests for worker branches/)
-  assert.match(persona, /A merge or revert request is new work even when it names an existing task/)
-  assert.match(persona, /a running merge worker takes the request instead of a second one/)
-  assert.match(persona, /Never continue a task only to merge or revert its branch/)
-  assert.match(persona, /continue_worker land=true authorizes only a push or a pull request, not a merge/)
-  assert.match(persona, /remove_worker_branches answer status or removal questions without dispatching/)
-  assert.doesNotMatch(persona, /mode=remove/)
-  assert.match(persona, /continue_worker sends a follow-up on the same task/)
-  assert.match(persona, /Use it only when the task owns the same result and purpose/)
-  assert.match(persona, /a different goal is new work even if it looks related\. Copy the user's request into the follow-up verbatim, then add only the context the worker needs/)
-  assert.match(dispatch.parameters.properties.branches.description, /omit it when the user did not name branches so every unmerged worker branch in the project is used/)
-  assert.match(dispatch.parameters.properties.operation.description, /revert undoes the merge of each branch in branches/)
+  assert.match(persona, /Do not read the repository, code, logs, task files, or linked documents/)
+  assert.match(persona, /Do not add requirements, implementation plans, acceptance criteria, or the worker's own rules/)
+  assert.match(persona, /never poll or wait for them/)
+  assert.match(persona, /Call a tool other than the routing tools only when the user asks for a skill/)
+  assert.match(persona, /A knowledge-base change is report work: dispatch_worker mode=report/)
+})
+
+test('the router persona names every routing tool example without explaining status tools', async () => {
+  const persona = await routerPersona()
+  assert.match(persona, /A worker or task status question: worker_status; no dispatch/)
+  assert.match(persona, /A branch or worktree question: branch_status; no dispatch/)
+  assert.match(persona, /An explicit removal request: remove_worker_branches with the branch name or task ID/)
+  assert.doesNotMatch(persona, /worker_status, branch_status, and remove_worker_branches answer status or removal questions/)
+  assert.doesNotMatch(persona, /Task status questions belong to worker_status/)
 })
 
 test('worker_status names every router-visible task state and one optional task', () => {
@@ -198,11 +202,11 @@ test('remove_worker_branches is a standalone tool with its own safety boundary',
   assert.match(remove.parameters.properties.project.description, /Defaults to the Router directory/)
 })
 
-test('the router persona routes status questions to their tools and treats notices as background', async () => {
-  const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
-  assert.match(persona, /stop_worker ends the current execution of one task's worker/)
-  assert.match(persona, /worker_status, branch_status, and remove_worker_branches answer status or removal questions without dispatching/)
-  assert.match(persona, /Reports, status notices, and background results arrive as messages/)
+test('the router persona treats notices as background and leaves status details to their tools', async () => {
+  const persona = await routerPersona()
+  assert.match(persona, /Environment, timestamps, summaries, notices, and reports are background, not requests/)
+  assert.doesNotMatch(persona, /answer status or removal questions without dispatching/)
+  assert.doesNotMatch(persona, /Task status questions belong to worker_status/)
   assert.match(branch.description, /matching task ID/)
   assert.match(branch.description, /whether the branch is merged into the base branch/)
   assert.match(branch.description, /whether the worktree is clean/)
@@ -211,9 +215,9 @@ test('the router persona routes status questions to their tools and treats notic
 })
 
 test('the router persona groups stop_worker with continue_worker as the worker management tools', async () => {
-  const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
-  assert.match(persona, /continue_worker sends a follow-up on the same task/)
-  assert.match(persona, /stop_worker ends the current execution of one task's worker/)
+  const persona = await routerPersona()
+  assert.match(routerPromptText(), /continue_worker: hands a follow-up/)
+  assert.match(routerPromptText(), /stop_worker: ends one worker's current execution/)
   assert.equal(stop.name, 'stop_worker')
   assert.match(stop.description, /It is this task's routing decision; do not also dispatch or continue the same task/)
   assert.match(stop.description, /directly ends the worker's current execution/)
@@ -221,11 +225,10 @@ test('the router persona groups stop_worker with continue_worker as the worker m
 })
 
 test('the router persona dispatches several independent tasks in parallel instead of folding them together', async () => {
-  const persona = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
-  assert.match(persona, /Every task in the user input gets one successful routing call before you answer; an earlier turn never counts/)
-  assert.match(persona, /When the input contains several independent tasks, call dispatch_worker once per task in the same turn/)
-  assert.match(persona, /the calls run in parallel, each task gets its own worker/)
-  assert.match(persona, /no task is folded into another worker's call/)
+  const persona = await routerPersona()
+  assert.match(persona, /Route every task in the user input before you answer; an earlier turn never counts/)
+  assert.match(persona, /two independent tasks run in parallel/)
+  assert.match(dispatch.description, /calls in the same turn run in parallel/)
   assert.doesNotMatch(persona, /Every user input gets one decision/)
   assert.doesNotMatch(persona, /Make one routing call per input/)
 })
