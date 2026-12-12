@@ -247,7 +247,7 @@ export function memoryPrompt({
     '',
     '## Knowledge',
     '- There are two knowledge bases, and neither is injected into the role context. The global knowledge base stores reusable knowledge broadly applicable to every project. The project knowledge base belongs to the current project only and stores project-specific facts, conventions and conclusions.',
-    '- Use knowledge_query to search snippets and knowledge_get to read a full entry before saving, and use knowledge_write with an explicit scope (global or project) to add, correct, or delete entries. Only this role may write knowledge.',
+    '- Use knowledge_query to search snippets and knowledge_get to read a full entry before saving, and use knowledge_write with an explicit scope (global or project) to add, correct, or delete entries. Only this role, report-only workers, and Dream may write knowledge.',
     '- Saving nothing is normal and preferred. Do not use the number of written entries as a goal; write an entry only when it is clearly reusable, because useless entries pollute the knowledge base and are worse than no entry.',
     '',
     '## Inputs',
@@ -542,7 +542,7 @@ export function createKnowledgeGetTool(ctx) {
 export function createKnowledgeWriteTool(ctx) {
   return {
     name: 'knowledge_write',
-    description: 'Add, correct, or delete one entry in the global or the current project\'s knowledge base. Only the memory role and Dream may write.\n\nUse scope "global" only for knowledge reusable in every project, and scope "project" for knowledge that applies to this project only. Query first; never duplicate an entry and correct a wrong entry by id. Saving nothing is normal.',
+    description: 'Add, correct, or delete one entry in the global or the current project\'s knowledge base. Only the memory role, report-only workers, and Dream may write.\n\nUse scope "global" only for knowledge reusable in every project, and scope "project" for knowledge that applies to this project only. Query first; never duplicate an entry and correct a wrong entry by id. Saving nothing is normal.',
     parameters: {
       type: 'object',
       additionalProperties: false,

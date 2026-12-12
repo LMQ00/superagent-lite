@@ -166,7 +166,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | 行内动作 | 未合并提供合并和提交 PR；未审查提供审查；有 worker 分支的行提供删除分支（运行中禁用）；运行中、排队中或报告后 worker 仍在收尾时提供停止；每行提供删除任务（运行中、排队中或报告后仍在收尾时会先停止再删除，合并或发布中禁用）。任务行可勾选后批量删除；任务标签页的「一键删除」一次删除当前所选项目（未选择项目时为全部项目）里的全部任务记录（不受状态筛选影响），合并或发布中的任务由 Host 拒绝并保留。 「分支 / worktree」标签页只列本插件创建的 Worktree 和 `sl-*` 分支，按项目下拉框一次只显示一个项目，分别提供删除 Worktree 与删除分支（运行中禁用），以及一键删除当前项目的全部对象（运行中任务的行由 Host 拒绝并保留）；删除成功后就地更新该标签页。失败动作显示后端错误，Task 保留已存储的生命周期状态 |
 | 停止变化 | 任务被停止或 worker 回合失败时，插件向 Router 注入后台 `worker-status` 通知；失败通知带任务记录里的失败原因，通知不打开新回合、不算新用户输入。停止把 Task 写成 `cancelled` 终态并保留记录，面板显示「已取消」标签；worker 被中断，并发名额立即释放，排队任务可以启动 |
 | 记录位置 | `~/.dsh/superagent-lite/tasks/` 保存 Task 记录；旧版本 `tasks/cancelled/` 的排队取消墓碑仍可被 `worker_status` 查询；worker 设置（含存档占用上限）在 `~/.dsh/superagent-lite/worker-settings.json`；Dream 的全局间隔与模式、项目名单、项目状态和整理日志在 `~/.dsh/superagent-lite/memory-consolidation.json`；记忆在 `~/.dsh/superagent-lite/memory/`；原始归档和 memory 读取的会话记录在 `~/.dsh/superagent-lite/task/archive/`；全局 skill 在 `~/.agents/skills/<skill名>/`；项目 skill 在 `<项目根>/.dsh/skills/<skill名>/`；Worktree 在 `<项目根>/.agents/worktrees/`，由面板「分支 / worktree」标签页单独管理 |
-| 记忆 | Worker 和 Reviewer 自动注入项目 + 全局记忆；Router 只注入全局记忆；应用级 `knowledge_query`（按当前项目合并全局 + 项目知识库，中英文分词，多词按命中关键词数排序）/ `knowledge_get` 对所有角色开放，包括不使用本插件的预设；只有 memory 角色和 Dream 能写知识，写入必须指定 `scope=global|project`；skill 只放固定流程，知识、事实、经验、结论写知识库（广泛适用写全局，项目专属写项目），项目 skill 同时最多 10 个，达到上限后 memory 拒绝新建并整次不写字段和 skill；skill 正文不注入，memory 角色通过会话里的 catalog 按名调用 `skill` 工具读取，提示词给项目 skill 已用数量与 10 个上限，并逐条列出 skill 名称和作者（`author: memory` 或 `none`），不写路径、description 或根目录；面板的「记忆系统」标签页显示记忆、全局/项目 skill 和全局/项目知识库，并允许安装 owner 逐条删除记忆字段、memory 管理的 skill 或知识条目。项目 skill 目录会加入 `.git/info/exclude`，不弄脏项目 checkout |
+| 记忆 | Worker 和 Reviewer 自动注入项目 + 全局记忆；Router 只注入全局记忆；应用级 `knowledge_query`（按当前项目合并全局 + 项目知识库，中英文分词，多词按命中关键词数排序）/ `knowledge_get` 对所有角色开放，包括不使用本插件的预设；memory 角色、report worker 和 Dream 能写知识，report worker 与 memory 同权限（可新增、纠正、删除），写入必须指定 `scope=global|project`；skill 只放固定流程，知识、事实、经验、结论写知识库（广泛适用写全局，项目专属写项目），项目 skill 同时最多 10 个，达到上限后 memory 拒绝新建并整次不写字段和 skill；skill 正文不注入，memory 角色通过会话里的 catalog 按名调用 `skill` 工具读取，提示词给项目 skill 已用数量与 10 个上限，并逐条列出 skill 名称和作者（`author: memory` 或 `none`），不写路径、description 或根目录；面板的「记忆系统」标签页显示记忆、全局/项目 skill 和全局/项目知识库，并允许安装 owner 逐条删除记忆字段、memory 管理的 skill 或知识条目。项目 skill 目录会加入 `.git/info/exclude`，不弄脏项目 checkout |
 | 日志 | 不写独立日志文件；插件警告进 DSH Host 日志，Task 错误还写入 `failure` 字段，包括 worker 回合的错误消息与错误码。桌面版和只读布局不保证落盘日志，Host 补丁的只读状态改由项目任务面板显示 |
 
 面板 HTTP 端点的状态码：
@@ -189,7 +189,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 3. 打开目标仓库为工作目录，确认已检出分支且 `git status` 干净。
 4. 需要发送 PR 时，配置一个 GitHub remote，运行 `gh auth status --hostname github.com`，并至少配置一个必需检查。
 5. 需要合并或发送 PR 时，把 Router Session 设为 full access。
-6. 先问一个只需对话就能回答的问题：Router 应直接回答，不启动 Worker；再问一个需要查证的问题：Router 应把它作为独立任务派 report worker 查证并交回结论，而不是塞进别的任务。
+6. 先问一个只需对话就能回答的问题：Router 应直接回答，不启动 Worker；再问一个需要查证的问题：Router 应把它作为独立任务派 report worker 查证并交回结论，而不是塞进别的任务；再让 report worker 新增、纠正或删除一条知识库条目，核对写入作用域和删除结果，并确认项目 checkout 没有变化。
 7. 再要求一个小的文件改动：面板应把审查通过的 Task 显示为「未合并」，并出现「合并」和「提交 PR」；如果审查未通过，先显示「未审查」。
 8. 完成一个 change 任务：memory 角色会更新全局/项目记忆和 skill，并可能按作用域写入全局或项目知识库；下一个 Worker、Reviewer 以及任何其他角色的会话都能用应用级 `knowledge_query` / `knowledge_get` 读取所属项目的项目知识和全局知识。
 
@@ -202,7 +202,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 5. 重载或重启 DSH Web；如果升级同时重装了 DSH，启动日志出现 `superagent-lite host patch: applied ...; restart DSH to load it` 时再重启一次，让 Host 导入补好的 subagent bundle。这条日志只属于 npm 安装；桌面版和只读安装不会写补丁，而是在「项目任务」面板显示只读提示。
 6. 打开「项目任务」，确认已有 Task 和分支仍在列表里。
 
-升级不改写 Task 或记忆文件，它们留在 `~/.dsh/superagent-lite/`；全局和项目 skill 也保留在各自的 skill 目录，旧的固定名字在下次 memory 写入时补上 `author: memory`。重启时仍在运行的 Worker 可能显示「未确认」；Worker Session 可用时可以用 `continue_worker` 继续，否则需要重新派发。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动时扫描一次，之后派发、Worker 结束、停止任务或保存设置触发的启动队列也会扫描：读 Review 记录、worker 分支和 Worktree HEAD，Review 通过且 HEAD 与 `review.head` 一致时落为 `awaiting-merge`，否则落为 `failed`，回收在 Task 锁内复核，不碰真正在跑的会话（`src/board.js:138-156`、`src/launch-queue.js:58-117`、`src/launch-queue.js:229-251`、`index.js:488-489`）。
+升级不改写 Task 或记忆文件，它们留在 `~/.dsh/superagent-lite/`；全局和项目 skill 也保留在各自的 skill 目录，旧的固定名字在下次 memory 写入时补上 `author: memory`。重启时仍在运行的 Worker 可能显示「未确认」；Worker Session 可用时可以用 `continue_worker` 继续，否则需要重新派发。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动时扫描一次，之后派发、Worker 结束、停止任务或保存设置触发的启动队列也会扫描：读 Review 记录、worker 分支和 Worktree HEAD，Review 通过且 HEAD 与 `review.head` 一致时落为 `awaiting-merge`，否则落为 `failed`，回收在 Task 锁内复核，不碰真正在跑的会话（`src/board.js:138-156`、`src/launch-queue.js:58-117`、`src/launch-queue.js:229-251`、`index.js:496-497`）。
 
 回滚：停用 bundle，检出上一个 commit，必要时恢复备份，再重载 DSH Web。
 
@@ -292,7 +292,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | `The task left its deliverable state during preparation` | 交付准备期间 Task 被续派发或状态变化；重新确认后重试，本次没有执行写操作 |
 | `The review changed during delivery` | 准备期间 Review 被替换或 HEAD 移动；重新审查当前 HEAD |
 | `GitHub authentication is required to publish: ...` | 运行 `gh auth login` 后重试；本地合并不需要 `gh` |
-| `Report-only tasks inspect the checkout and external sources read-only, may write only under ./tmp, and end with report_task.` | report 任务在 `./tmp` 之外写文件、提交或创建 Worktree 等；只用只读检查、`./tmp` 下的临时文件、联网检索、知识库和只读命令，并以 `report_task` 结束 |
+| `Report-only tasks inspect the checkout and external sources read-only, may write only under ./tmp and to the knowledge base, and end with report_task.` | report 任务在 `./tmp` 和知识库之外写文件、提交或创建 Worktree 等；只用只读检查、`./tmp` 下的临时文件、`knowledge_write`、联网检索和只读命令，并以 `report_task` 结束 |
 | `Report-only tasks must not rewrite HEAD or switch to unrelated history` | 检查期间 checkout 的 HEAD 被改写（amend、rebase、reset）或切到不含记录基础 commit 的历史；恢复原来的历史后重试，或重新派发报告任务。另一任务正常推进 base branch 不会触发这条拒绝 |
 | `Report-only tasks must leave the project checkout unchanged` | checkout 里有 `./tmp` 未跟踪临时文件以外的改动；还原这些改动后再调用 `report_task` |
 | `Report-only task ended without report_task` | 回合结束前必须调用 `report_task`；重新派发报告任务 |

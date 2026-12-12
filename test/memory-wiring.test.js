@@ -365,7 +365,7 @@ test('a worker may query knowledge before creating its worktree', async () => {
   assert.match(wiring.guard({ name: 'knowledge_write' }), /Create the assigned project worktree/)
 })
 
-test('a report worker gets the same project and global memory and project skill catalog read-only', async () => {
+test('a report worker gets the same project and global memory, project skill catalog, and knowledge writes', async () => {
   const workerId = 'worker-report'
   const projectRoot = await taskForWorker('f'.repeat(16), workerId, 'report')
   await mkdir(projectRoot, { recursive: true })
@@ -394,7 +394,24 @@ test('a report worker gets the same project and global memory and project skill 
   assert.equal(wiring.registered.some(tool => tool.name === 'knowledge_query'), false)
   assert.equal(wiring.registered.some(tool => tool.name === 'knowledge_get'), false)
   assert.equal(wiring.globalTools.some(entry => entry.tool.name === 'knowledge_query'), true)
-  assert.equal(wiring.registered.some(tool => tool.name === 'knowledge_write'), false)
+  const write = wiring.registered.find(tool => tool.name === 'knowledge_write')
+  assert.ok(write, 'the report worker registered the knowledge write tool')
+  assert.match(
+    await write.execute(
+      { action: 'add', scope: 'project', text: 'Report findings are saved in the project knowledge base.' },
+      { agent: wiring.agent, signal: new AbortController().signal },
+    ),
+    /Stored project knowledge entry/,
+  )
+  const saved = await store.searchKnowledge('Report findings', 10, { projectRoot })
+  assert.equal(saved.length, 1)
+  assert.match(
+    await write.execute(
+      { action: 'delete', scope: 'project', id: saved[0].id },
+      { agent: wiring.agent, signal: new AbortController().signal },
+    ),
+    /Deleted project knowledge entry/,
+  )
   assert.equal(wiring.registered.some(tool => tool.name === 'superagent_memory'), false)
   assert.equal(wiring.registered.some(tool => tool.name === 'extract_memory'), false)
 })

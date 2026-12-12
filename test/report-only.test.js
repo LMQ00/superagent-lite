@@ -130,6 +130,7 @@ test('a report-only task completes through report_task without a branch, commit,
   assert.equal(guard({ name: 'pwsh' }), undefined)
   assert.equal(guard({ name: 'knowledge_query' }), undefined)
   assert.equal(guard({ name: 'knowledge_get' }), undefined)
+  assert.equal(guard({ name: 'knowledge_write' }), undefined)
   assert.equal(guard({ name: 'skill' }), undefined)
   assert.equal(guard({ name: 'web_search' }), undefined)
   assert.equal(guard({ name: 'web_fetch' }), undefined)
@@ -150,9 +151,42 @@ test('a report-only task completes through report_task without a branch, commit,
   assert.equal(registered.get('create_worktree').options.when(), false)
   assert.equal(registered.get('review_worker_commit').options.when(), false)
   assert.equal(registered.get('report_task').options.when(), true)
+  assert.equal(registered.get('knowledge_write').options.when(), true)
+
+  const signal = new AbortController().signal
+  const knowledge = registered.get('knowledge_write').tool
+  const { createKnowledgeQueryTool } = await import('../src/memory.js')
+  const query = createKnowledgeQueryTool(env.ctx)
+  assert.match(
+    await knowledge.execute(
+      { action: 'add', scope: 'project', text: 'Merge commands only run from an awaiting-merge task.' },
+      { agent: worker, signal },
+    ),
+    /Stored project knowledge entry/,
+  )
+  assert.match(
+    await query.execute({ query: 'awaiting-merge' }, { agent: worker, signal }),
+    /#project:1 Merge commands only run from an awaiting-merge task\./,
+  )
+  assert.match(
+    await knowledge.execute(
+      { action: 'update', scope: 'project', id: 'project:1', text: 'Merge commands require an awaiting-merge task.' },
+      { agent: worker, signal },
+    ),
+    /Updated project knowledge entry/,
+  )
+  assert.match(
+    await query.execute({ query: 'require' }, { agent: worker, signal }),
+    /#project:1 Merge commands require an awaiting-merge task\./,
+  )
+  assert.match(
+    await knowledge.execute({ action: 'delete', scope: 'project', id: 'project:1' }, { agent: worker, signal }),
+    /Deleted project knowledge entry/,
+  )
+  assert.match(await query.execute({ query: 'awaiting-merge' }, { agent: worker, signal }), /No matching/)
 
   const conclusion = '结论：合并命令只认 awaiting-merge；证据：src/merge.js 的 status 门禁。'
-  await registered.get('report_task').tool.execute({ report: conclusion }, { agent: worker, signal: new AbortController().signal })
+  await registered.get('report_task').tool.execute({ report: conclusion }, { agent: worker, signal })
 
   assert.deepEqual(env.delivered, [{
     sender: 'worker-report',
@@ -433,6 +467,7 @@ test('a change task cannot report and still has to create its worktree first', a
   assert.match(guard({ name: 'read' }), /worktree/)
   assert.equal(guard({ name: 'create_worktree' }), undefined)
   assert.equal(registered.get('report_task').options.when(), false)
+  assert.equal(registered.has('knowledge_write'), false)
   await assert.rejects(
     registered.get('report_task').tool.execute({ report: '结论' }, { agent: worker, signal: new AbortController().signal }),
     /not report-only/,
