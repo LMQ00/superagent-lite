@@ -42,10 +42,10 @@ window.__ModuleLoader__.load({
         batchTasksDeleted: 'Selected tasks deleted.',
         bulkDelete: 'Delete all',
         bulkTasksTitle: 'Delete all tasks',
-        bulkTasksHint: 'Every task of the selected project (all projects when none is selected) is removed from this panel, regardless of the status filter. Running or queued workers are stopped first; worker branches and worktrees are kept; tasks that are merging or publishing are refused by the host and stay. This cannot be undone.',
+        bulkTasksHint: 'Every task in the current filter ({filter}) within the project scope ({project}) is removed from this panel. Running or queued workers are stopped first; worker branches and worktrees are kept; tasks that are merging or publishing are refused by the host and stay. This cannot be undone.',
         bulkTasksCount: '{count} tasks',
         bulkTasksDeleted: 'All tasks in the selected scope deleted.',
-        bulkTasksEmpty: 'No task in the selected project.',
+        bulkTasksEmpty: 'No task in the current filter.',
         stop: 'Stop', stopTitle: 'Stop the worker and release its concurrency slot', stopDone: 'Task stopped; the worker was interrupted and its concurrency slot is free.',
         confirmMerge: 'Merge', confirmPublish: 'Send', confirmDelete: 'Delete', cancel: 'Cancel',
         working: 'Working…', dialogLoading: 'Loading…', actionFailed: 'The action failed.',
@@ -178,10 +178,10 @@ window.__ModuleLoader__.load({
         batchTasksDeleted: '所选任务已删除。',
         bulkDelete: '一键删除',
         bulkTasksTitle: '一键删除任务',
-        bulkTasksHint: '当前所选项目（未选择项目时为全部项目）的全部任务都会从面板移除，不受状态筛选影响。运行中或排队中的 worker 会先被停止；worker 分支和工作树（如有）会保留；正在合并或发布的任务会被 Host 拒绝并保留。此操作无法恢复。',
+        bulkTasksHint: '当前筛选「{filter}」、项目范围「{project}」里的全部任务都会从面板移除。运行中或排队中的 worker 会先被停止；worker 分支和工作树（如有）会保留；正在合并或发布的任务会被 Host 拒绝并保留。此操作无法恢复。',
         bulkTasksCount: '{count} 条任务',
         bulkTasksDeleted: '所选范围内的任务已删除。',
-        bulkTasksEmpty: '当前所选项目没有任务。',
+        bulkTasksEmpty: '当前筛选下没有任务。',
         stop: '停止', stopTitle: '停止 worker 并释放并发名额', stopDone: '任务已停止；worker 已中断，并发名额已释放。',
         confirmMerge: '合并', confirmPublish: '提交', confirmDelete: '删除', cancel: '取消',
         working: '处理中…', dialogLoading: '正在加载…', actionFailed: '操作失败。',
@@ -887,8 +887,8 @@ window.__ModuleLoader__.load({
 
       const deletableTask = task => task.deletable !== false
       const selectedTaskRows = tasks.filter(task => selectedTasks.includes(task.id) && deletableTask(task))
-      // Like the branch tab, one click removes only the selected project's tasks.
-      const bulkTaskRows = scoped
+      // One click removes the tasks in the current status filter and project scope.
+      const bulkTaskRows = shown
       const branchProjects = [...new Set(branches.map(row => row.projectRoot))]
         .sort((left, right) => left.localeCompare(right))
       // Deleting the last object of the selected project falls back to the
@@ -1634,7 +1634,7 @@ window.__ModuleLoader__.load({
         return h('div', { className: 'sl-modal-backdrop' },
           h('div', { className: 'sl-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t(bulk ? 'bulkTasksTitle' : 'batchTasksTitle') },
             h('h2', null, t(bulk ? 'bulkTasksTitle' : 'batchTasksTitle')),
-            h('p', null, t(bulk ? 'bulkTasksHint' : 'batchTasksHint')),
+            h('p', null, bulk ? t('bulkTasksHint', { filter: category ? filterLabel(category) : t('all'), project: activeProject || t('allProjects') }) : t('batchTasksHint')),
             h('p', { className: 'sl-hint' }, bulk
               ? t('bulkTasksCount', { count })
               : `${t('selectedCount')} ${count}`),
@@ -1683,7 +1683,7 @@ window.__ModuleLoader__.load({
         h('button', {
           type: 'button', className: 'sl-btn sl-btn--outline sl-btn--danger',
           disabled: batchPending || bulkTaskRows.length === 0,
-          title: bulkTaskRows.length === 0 ? t('bulkTasksEmpty') : t('bulkTasksHint'),
+          title: bulkTaskRows.length === 0 ? t('bulkTasksEmpty') : t('bulkTasksHint', { filter: category ? filterLabel(category) : t('all'), project: activeProject || t('allProjects') }),
           onClick: () => {
             clearSelection()
             openBatch('tasks-all')
