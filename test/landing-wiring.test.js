@@ -129,7 +129,7 @@ test('a recorded land authorization lets a change worker push but not merge', as
   const { worker, guard, tools } = await workerAgent(env.agents, env.dirs, 'worker-allowed', facts.worktree)
   await env.listeners.get('agent/created')({ agent: worker })
 
-  assert.equal(tools.find(tool => tool.name === 'merge_branch')?.when({ agent: worker }), false)
+  assert.equal(tools.find(tool => tool.name === 'merge_branch'), undefined)
   assert.equal(guard({ name: 'bash', arguments: { command: `git push origin ${facts.branch}` }, agent: worker }), undefined)
   assert.equal(guard({ name: 'bash', arguments: { command: `git push origin HEAD:refs/heads/${facts.branch}` }, agent: worker }), undefined)
   assert.match(guard({ name: 'bash', arguments: { command: `git merge ${facts.head}`, workdir: facts.repo }, agent: worker }), /newly dispatched merge worker/)

@@ -21,6 +21,7 @@ const { WORKSPACE_REVISION, createReviewResultTool, createReviewTool } = await i
 const { claimHelper, registerReviewGuard } = await import('../src/helper-guard.js')
 const { createReportTool } = await import('../src/report-tool.js')
 const { createGitManager } = await import('../src/git-actions.js')
+const { reopenWorker } = await import('../src/worker-reopen.js')
 
 beforeEach(async () => {
   for (const task of await listTasks()) await removeTask(task.id)
@@ -580,8 +581,9 @@ test('a non-git worker gets memory and context injection before any worktree exi
   assert.equal(harness.skillProviders.length, 1)
   const candidates = await harness.skillProviders[0].list({ signal: new AbortController().signal })
   assert.equal(candidates[0].description, 'Non-git project skill.')
-  assert.equal(harness.registered.has('create_worktree'), true)
-  assert.equal(harness.registered.get('create_worktree').options.when(), false)
+  // A direct-folder worker has no worktree tool: on Hosts without a per-step
+  // tool condition the tool is simply never registered.
+  assert.equal(harness.registered.has('create_worktree'), false)
   assert.equal(harness.registered.get('review_worker_commit').options.when(), true)
   assert.equal(harness.registered.get('message_router').options.when({ agent: harness.worker }), true)
   assert.equal(harness.registered.has('knowledge_query'), false)
@@ -648,11 +650,14 @@ test('a live non-git worker switches to the worktree flow when its folder become
     },
   })
   await harness.listeners.get('agent/created')({ agent: harness.worker })
-  assert.equal(harness.registered.get('create_worktree').options.when(), false)
+  assert.equal(harness.registered.has('create_worktree'), false)
   assert.equal(harness.guard()({ name: 'write' }), undefined)
   const head = initGit(projectRoot)
   const { adoptGitTask } = await import('../src/git-mode.js')
   await adoptGitTask(await readTask(taskId))
+  // continue_worker reopens the worker after the switch, which registers the
+  // worktree tool before the next step resolves its tools.
+  assert.equal(reopenWorker('worker-native'), true)
   assert.equal(harness.registered.get('create_worktree').options.when(), true)
   assert.match(harness.guard()({ name: 'write' }), /Create the assigned project worktree/)
   const result = await harness.registered.get('create_worktree').tool.execute(

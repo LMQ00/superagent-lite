@@ -35,6 +35,7 @@ function workerAgent(id, parentSession = 'router') {
   const tools = new Map()
   const prompts = []
   const checks = []
+  const counts = { registrations: 0 }
   const agent = {
     id,
     status: 'running',
@@ -47,6 +48,7 @@ function workerAgent(id, parentSession = 'router') {
       tools: {
         guard(check) { checks.push(check); return () => {} },
         register(tool, options) {
+          counts.registrations += 1
           tools.set(tool.name, { tool, options })
           return () => { tools.delete(tool.name) }
         },
@@ -55,7 +57,7 @@ function workerAgent(id, parentSession = 'router') {
       on() {},
     },
   }
-  return { agent, tools, prompts, checks }
+  return { agent, tools, prompts, checks, counts }
 }
 
 function harness(agent, { listed = true } = {}) {
@@ -101,8 +103,10 @@ async function runningTask(id, workerSessionId, { mode = 'change', worktree } = 
   await linkWorkerSession(id, workerSessionId)
 }
 
+// A merge task registers the worktree, merge, review and router tools; the
+// report-only tool belongs to report tasks and is not registered here.
 const workerTools = [
-  'create_worktree', 'merge_branch', 'message_router', 'report_task', 'request_merge',
+  'create_worktree', 'merge_branch', 'message_router', 'request_merge',
   'request_pull_request', 'revert_branch', 'review_worker_commit',
 ]
 
@@ -162,6 +166,24 @@ test('a cleared registration is restored by the fallback session event', async (
   }
 
   assert.deepEqual([...tools.keys()].sort(), workerTools)
+})
+
+test('a PTC-style tool root keeps the marker authoritative instead of re-activating', async () => {
+  const { agent, tools, counts } = workerAgent('ptc-worker')
+  // 0.3.0 resolves `get()` from the selected root: a PTC root lists only its
+  // program entry, so every registered binding reads as absent. Re-activating
+  // on that signal would churn the worker's tools during its Turn.
+  agent.ctx.tools.getAll = () => [{ name: 'run_code' }]
+  agent.ctx.tools.get = () => undefined
+  await runningTask(taskIds[0], 'ptc-worker')
+  const { ctx, listeners } = harness(agent)
+  await apply(ctx)
+
+  assert.ok(tools.has('message_router'))
+  const registrations = counts.registrations
+  await listeners.get('session/event')(agent.session, { type: 'user/message', data: { source: { kind: 'other' } } })
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.equal(counts.registrations, registrations)
 })
 
 test('a live helper keeps its tools across a reload and is still recognized', async () => {
