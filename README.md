@@ -12,7 +12,7 @@
 
 ## 安装
 
-前置：DSH `>=0.2.2-rc.1 <=0.2.3-alpha.1`、Node.js 24.9 或更新、Git。发布到 GitHub 还需要已登录 `github.com` 的 `gh`。
+前置：DSH `>=0.2.2-rc.1 <=0.2.3-alpha.1 || 0.3.0-rc.1`、Node.js 24.9 或更新、Git。发布到 GitHub 还需要已登录 `github.com` 的 `gh`。
 
 包发布在 npm registry，直接从 registry 安装，不需要 clone 仓库：
 
@@ -62,9 +62,9 @@ npm i @lmq00/superagent-lite
 - 未合并行有「合并」和「提交 PR」。合并弹窗列出项目工作区的本地分支供你选择，确认后只做本地 `git merge --no-ff`，不需要 `gh` 账号。
 - 凡是还有 worker 分支的任务行都有「删除分支」，已合并、已交付 PR 和未合并的分支都可以删除。确认弹窗显示分支名；未合并分支会提示删除会丢弃分支及其工作树且无法恢复。Host 先移除该任务登记且干净的工作树，再删除分支；任务仍在运行、工作树有未提交改动（`./tmp` 下未跟踪临时文件除外，移除前会清掉）、工作树移除失败或移除后仍存在、分支被其他工作树检出时拒绝并返回明确错误。删除成功后该行按 Host 返回的最新视图就地更新，不重新加载列表。
 - 运行中、排队中、以及已经报告但 worker 还在跑 memory 收尾的任务有「停止」：面板发送 `POST /superagent-lite/tasks`（`action=stop`），Host 先把任务写成 `cancelled` 终态，中断 worker 会话，并立即释放它占用的并发名额，让排队任务按顺序启动；在 router 里要求停止时由 `stop_worker` 走同一路径；重复停止是幂等的。停止不删除记录，也不删除 worker 分支或工作树；已取消的任务仍显示在「失败」分组，并带「已取消」标签，以便和 worker 失败（`failed`）、交付阻塞（`delivery-blocked`/`merge-conflict`）区分。
-- 每行有「删除任务」：运行中、排队中或报告后 worker 仍在收尾的任务会先执行停止、确认 worker 已停，再移除任务记录和 worker 会话映射；合并或发布进行中的任务不能删除。worker 分支和工作树都会保留；删除任务（包括一键删除某个项目的全部任务）不会让分支标签页丢失该项目的对象：删除任务记录前把项目根写入 `~/.dsh/superagent-lite/projects.json`，分支标签页按任务记录和这份项目登记一起推导项目。
+- 每行有「删除任务」：运行中、排队中或报告后 worker 仍在收尾的任务会先执行停止、确认 worker 已停，再移除任务记录和 worker 会话映射；合并或发布进行中的任务不能删除。worker 分支和工作树都会保留；删除任务（包括一键删除）不会让分支标签页丢失该项目的对象：删除任务记录前把项目根写入 `~/.dsh/superagent-lite/projects.json`，分支标签页按任务记录和这份项目登记一起推导项目。
 - 任务行有复选框：勾选若干条后出现「删除所选」，确认一次即可批量删除；正在合并或发布的任务不能勾选，运行中、排队中或报告后仍在收尾的任务会先停止再删除。批量删除任务同样只移除任务记录和 worker 会话映射。
-- 任务标签页还有「一键删除」：一次删除当前所选项目（未选择项目时为全部项目）的全部任务记录，不受状态筛选影响；运行中、排队中或报告后仍在收尾的 worker 先停止，正在合并或发布的任务由 Host 拒绝并保留，worker 分支和工作树不删除。确认弹窗显示要删除的条数，成功后就地移除，失败项保留并显示 Host 错误；删除所选项目的最后一个任务后，项目筛选回退到「全部项目」。
+- 任务标签页还有「一键删除」：按当前状态筛选和项目范围删除任务记录——选「全部」时删除当前所选项目（未选择项目时为全部项目）的全部任务，选「未合并」等状态时只删除该筛选下的任务；运行中、排队中或报告后仍在收尾的 worker 先停止，正在合并或发布的任务由 Host 拒绝并保留，worker 分支和工作树不删除。确认弹窗写明当前筛选、项目范围和要删除的条数，成功后就地移除，失败项保留并显示 Host 错误；删除所选项目的最后一个任务后，项目筛选回退到「全部项目」。
 - 「分支 / worktree」标签页顶部有项目下拉框，一次只显示一个项目；也有「一键删除」：一次删除当前所选项目的全部本插件 worktree 和 `sl-*` 分支；带 Worktree 的行按「删除 worktree 和分支」一步处理，没有 Worktree 的行只删分支；任务仍在运行等被 Host 拒绝的行保留并显示错误。确认弹窗写明全部范围和未合并的提交会丢失，成功后就地移除，失败项保留并显示 Host 错误。
 - 「提交 PR」先检查 `gh` 账号，再从 remote 列表选择 GitHub 仓库。推送固定在审查过的 SHA 上；已有同一提交的 PR 就复用。PR 被关闭时任务显示「失败」，分支头变动会让审查记录过期、回到「未审查」，都不会自动重试。
 - 未审查行有「审查」：从对应 worker 会话直接启动一次独立审查。reviewer 用 `submit_review` 填内容，填「通过」就是通过审查，其他内容记为审查意见。
@@ -99,7 +99,7 @@ npm i @lmq00/superagent-lite
 
 ## 当前限制
 
-- 绑定 DSH `>=0.2.2-rc.1 <=0.2.3-alpha.1`（实测 `0.2.2-rc.1` 到 `0.2.2-rc.5` 及 `0.2.3-alpha.1`）；同一 `worktrees` 服务只由这个 bundle 挂载，启用前确认没有第二个 bundle 挂载它。面板五个 HTTP 端点在区间内全部版本实测可用：`0.2.2-rc.1` 到 `0.2.2-rc.5` 的 `connection` 暴露 `requestRejection`、`admit` 自带认证，`0.2.3-alpha.1` 则要求面板路由在注入 `connection.authentication` 的上下文注册。npm Host 在插件启动时会检查并自动补打客户端任务卡补丁与子代理 `promptSource` 补丁，子代理补丁在进程内做片段替换、不再依赖 `patch` 命令，应用后在 Host 日志提示重启 DSH；DSH-go 的 rootfs 仍按文档用 `--dsh-go` 手动应用。桌面版把 dsh 运行时放在只读的 `resources\app.asar` 内，无法写入任何补丁，也不会落盘插件日志；插件会在「项目任务」面板显示只读提示与运行时目录，消息退回普通文本，任务执行、审查和交付不受影响。客户端任务卡补丁对区间内全部版本生效：`0.2.2-rc.1` 走仅 bundle 的 target，`0.2.2-rc.2` 到 `0.2.2-rc.5` 和 `0.2.3-alpha.1` 共用源码 + bundle 的 target；子代理 `promptSource` 补丁覆盖 `0.2.2-rc.1` 到 `0.2.2-rc.5`（rc.1 用仅 bundle 的 diff），`0.2.3-alpha.1` 由 Host 原生把初始任务记录为 agent 消息，见 [HOST-PATCH-AGENT-MESSAGE](docs/HOST-PATCH-AGENT-MESSAGE.md) 和 [HOST-PATCH](docs/HOST-PATCH.md)。
+- 绑定 DSH `>=0.2.2-rc.1 <=0.2.3-alpha.1 || 0.3.0-rc.1`（实测 `0.2.2-rc.1` 到 `0.2.2-rc.5`、`0.2.3-alpha.1` 及 `0.3.0-rc.1`；`0.2.3-alpha.2` 到 `0.3.0-alpha.1` 未验证，被区间排除）；同一 `worktrees` 服务只由这个 bundle 挂载，启用前确认没有第二个 bundle 挂载它。面板五个 HTTP 端点在区间内全部版本实测可用：`0.2.2-rc.1` 到 `0.2.2-rc.5` 的 `connection` 暴露 `requestRejection`、`admit` 自带认证，`0.2.3-alpha.1` 和 `0.3.0-rc.1` 则要求面板路由在注入 `connection.authentication` 的上下文注册。`0.3.0-rc.1` 移除了工具注册的每步 `when` 条件（`register()` 只接收定义），插件按任务模式在注册时决定工具是否存在，并在 worker 重开时重新判定。npm Host 在插件启动时会检查并自动补打客户端任务卡补丁与子代理 `promptSource` 补丁，子代理补丁在进程内做片段替换、不再依赖 `patch` 命令，应用后在 Host 日志提示重启 DSH；DSH-go 的 rootfs 仍按文档用 `--dsh-go` 手动应用。桌面版把 dsh 运行时放在只读的 `resources\app.asar` 内，无法写入任何补丁，也不会落盘插件日志；插件会在「项目任务」面板显示只读提示与运行时目录，消息退回普通文本，任务执行、审查和交付不受影响。客户端任务卡补丁对区间内全部版本生效：`0.2.2-rc.1` 走仅 bundle 的 target，`0.2.2-rc.2` 到 `0.2.2-rc.5`、`0.2.3-alpha.1` 和 `0.3.0-rc.1` 共用源码 + bundle 的 target；子代理 `promptSource` 补丁覆盖 `0.2.2-rc.1` 到 `0.2.2-rc.5`（rc.1 用仅 bundle 的 diff），`0.2.3-alpha.1` 和 `0.3.0-rc.1` 由 Host 原生把初始任务记录为 agent 消息，见 [HOST-PATCH-AGENT-MESSAGE](docs/HOST-PATCH-AGENT-MESSAGE.md) 和 [HOST-PATCH](docs/HOST-PATCH.md)。
 - 非 Git 目录支持 change 和 report：worker 直接修改目录，reviewer 审查当前文件和工作区内容，Task 以审查通过为 `completed`；没有分支、Worktree、提交、合并、发布或 `land`。不要把多个 change 任务同时派到同一个非 Git 目录，它们没有 Worktree 隔离。目录后来执行 `git init` 并提交后，同一会话里继续/恢复或排队启动的任务会在派发消息前重新识别 Git 仓库，改用 Worktree、分支和提交。
 - router 与 worker 默认不推送、不合并；只有任务记录里的 `land` 授权才允许推送、开 PR 或合并 reviewed commit，且必须由用户在派发或续派发时明确给出。用户明确允许推送到 GitHub CI/CD 时，change worker 可以先把当前分支推去触发流水线，等到结果后再送审，不再另行请示；任务描述没有这项授权时就只做本地验证，不推送也不询问。PR 和合并仍要求 reviewed commit。用户明确授权合并、回退或发 PR 时，默认由 merge worker 记录意图（`request_merge` 或 `request_pull_request`），审查通过且 worker 结束后由插件代码执行：合并 reviewed merge branch（回退以 revert commit 的形式包含在其中），或按分支逐个推送并开 PR。没有正在运行的 merge worker 时新派发一个，已有则追加给它；change worker 的续派发只授权推送和 PR，不授权合并。面板合并动作仍是用户直接触发的本地合并入口。
 - 合并与回退始终是本地 Git 操作，不需要 `gh` 账号；merge worker 的 PR 使用本机已有的 git 凭证推送每个目标分支的 reviewed SHA，并通过已登录的 `gh` 向用户指定的仓库逐个创建 PR。

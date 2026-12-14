@@ -21,7 +21,7 @@ Bundle 运行在一个 DeepSeek Harness Web 进程内，增加两个预设、一
 
 | 要求 | 值 |
 | --- | --- |
-| DeepSeek Harness | `>=0.2.2-rc.1 <=0.2.3-alpha.1`，即 `package.json` 的 `engines.dsh` |
+| DeepSeek Harness | `>=0.2.2-rc.1 <=0.2.3-alpha.1 || 0.3.0-rc.1`，即 `package.json` 的 `engines.dsh` |
 | Node.js | 24.9 或更新，跟随 DSH 引擎要求 |
 | Git | 支持 `git merge-tree --write-tree HEAD HEAD` 的版本 |
 | GitHub CLI | 发送 PR 需要；`gh auth status --hostname github.com` 必须成功 |
@@ -30,21 +30,21 @@ Bundle 运行在一个 DeepSeek Harness Web 进程内，增加两个预设、一
 
 ### 版本矩阵与检测
 
-Bundle 的 `engines.dsh` 是 `>=0.2.2-rc.1 <=0.2.3-alpha.1`，Host 版本不满足时插件管理器拒绝安装或启用。DSH 用 `semver.satisfies(version, range, { includePrerelease: true })` 判断这个区间：它包含 `0.2.2-rc.1` 到 `0.2.2-rc.5` 和 `0.2.3-alpha.1`，排除 `0.2.2-alpha.3`（低于下限）、`0.2.3-alpha.2`、`0.2.3` 及更高版本。不能写成 `<0.2.3`，因为 `includePrerelease` 会把它扩大成包含 `0.2.3-alpha.2`。Host 补丁则按 `@deepseek-ai/dsh-client-ui-chat` 与 `@deepseek-ai/dsh-subagent` 的 `package.json` 版本和实际文件布局分别检测，不受 bundle 的 `engines.dsh` 限制。
+Bundle 的 `engines.dsh` 是 `>=0.2.2-rc.1 <=0.2.3-alpha.1 || 0.3.0-rc.1`，Host 版本不满足时插件管理器拒绝安装或启用。DSH 用 `semver.satisfies(version, range, { includePrerelease: true })` 判断这个区间：第一段包含 `0.2.2-rc.1` 到 `0.2.2-rc.5` 和 `0.2.3-alpha.1`，第二段只放行实测过的 `0.3.0-rc.1`；`0.2.2-alpha.3`（低于下限）、`0.2.3-alpha.2` 到 `0.2.3`、`0.3.0-alpha.1` 和最终版 `0.3.0` 都被排除。不能写成 `<0.2.3` 或 `<=0.3.0-rc.1`，因为 `includePrerelease` 会把区间扩大成包含未验证的 `0.2.3-alpha.2`、`0.3.0-alpha.1`。Host 补丁则按 `@deepseek-ai/dsh-client-ui-chat` 与 `@deepseek-ai/dsh-subagent` 的 `package.json` 版本和实际文件布局分别检测，不受 bundle 的 `engines.dsh` 限制。
 
-> 发布核查：npm 的 `@deepseek-ai/dsh@0.2.3-alpha.1` 自身不能启动。它把 `@deepseek-ai/cordis-plugin-loader` 声明为 `~1.1.0`，但 `dsh-app-boot@0.2.3-alpha.1` 静态导入 1.1.0 不导出的 `EntryValidationError`，`dsh --version` 会直接报 `does not provide an export named 'EntryValidationError'`。这是上游发布的依赖声明问题；本仓库按 alpha.1 的实际包内容验证补丁。`0.2.3-alpha.2` 已把依赖改为 `~1.2.0-alpha.1`，但不在本任务的支持区间内；在 alpha.1 上安装本 bundle 前需要自行覆盖 loader 版本，或等上游重新发布。
+> 发布核查：npm 的 `@deepseek-ai/dsh@0.2.3-alpha.1` 自身不能启动。它把 `@deepseek-ai/cordis-plugin-loader` 声明为 `~1.1.0`，但 `dsh-app-boot@0.2.3-alpha.1` 静态导入 1.1.0 不导出的 `EntryValidationError`，`dsh --version` 会直接报 `does not provide an export named 'EntryValidationError'`。这是上游发布的依赖声明问题；本仓库按 alpha.1 的实际包内容验证补丁。`0.2.3-alpha.2` 已把依赖改为 `~1.2.0-alpha.1`，`0.3.0-rc.1` 已能正常启动（`dsh --version` 输出 `0.3.0-rc.1`）；`0.2.3-alpha.2` 到 `0.3.0-alpha.1` 不在支持区间内。在 alpha.1 上安装本 bundle 前需要自行覆盖 loader 版本，或升级到 `0.3.0-rc.1`。
 
 | 组件 | 支持版本 | 检测方式 |
 | --- | --- | --- |
-| Bundle | `>=0.2.2-rc.1 <=0.2.3-alpha.1` | `dsh --version`；`package.json` 的 `engines.dsh` |
-| 客户端任务卡补丁 | npm `0.2.2-rc.2` / `0.2.2-rc.3` / `0.2.2-rc.4` / `0.2.2-rc.5` / `0.2.3-alpha.1`（源码 + bundle，共用一个 target）、`0.2.2-rc.1`（仅 bundle）、DSH-go 的 `0.2.2-rc.1` Host | `node scripts/dsh-client-ui-chat-agent-message-card.mjs --check` 输出匹配的版本、布局和待改文件；版本或片段不匹配时退出码 1 且不写入 |
-| 子代理 promptSource 补丁 | `0.2.2-rc.2` / `0.2.2-rc.3` / `0.2.2-rc.4` / `0.2.2-rc.5`（源码 + bundle）、`0.2.2-rc.1`（仅 bundle，单独的 diff）、`0.2.3-alpha.1` 不需要补丁 | 插件启动时在进程内按已安装 `dsh-subagent` 的版本读取源码和 bundle，先逐条比对目标片段再一次性写入；片段缺失、命中多次或文件读不到时报告 `failed` 且不改任何文件。手工核对仍可运行 `patch -p1 --dry-run -d "$DSUBAGENT" < scripts/dsh-subagent-0.2.2-prompt-source.patch`（rc.1 用 `scripts/dsh-subagent-0.2.2-rc.1-prompt-source.patch`）；rc.2 到 rc.5 补丁后 `src/manager.ts` 与 `lib/types/manager.js` 各有一处 `spec.promptSource ?? { kind: 'user' }`，rc.1 的 `lib/index.js` 与 `lib/types/manager.js` 有一处 `request.promptSource ?? { kind: 'user' }`；`0.2.3-alpha.1` 的 `src/manager.ts` 已用 `createAgentMessage` 记录初始任务，插件只读检测并报告 `native` |
+| Bundle | `>=0.2.2-rc.1 <=0.2.3-alpha.1 || 0.3.0-rc.1` | `dsh --version`；`package.json` 的 `engines.dsh` |
+| 客户端任务卡补丁 | npm `0.2.2-rc.2` / `0.2.2-rc.3` / `0.2.2-rc.4` / `0.2.2-rc.5` / `0.2.3-alpha.1` / `0.3.0-rc.1`（源码 + bundle，共用一个 target）、`0.2.2-rc.1`（仅 bundle）、DSH-go 的 `0.2.2-rc.1` Host | `node scripts/dsh-client-ui-chat-agent-message-card.mjs --check` 输出匹配的版本、布局和待改文件；版本或片段不匹配时退出码 1 且不写入 |
+| 子代理 promptSource 补丁 | `0.2.2-rc.2` / `0.2.2-rc.3` / `0.2.2-rc.4` / `0.2.2-rc.5`（源码 + bundle）、`0.2.2-rc.1`（仅 bundle，单独的 diff）、`0.2.3-alpha.1` 和 `0.3.0-rc.1` 不需要补丁 | 插件启动时在进程内按已安装 `dsh-subagent` 的版本读取源码和 bundle，先逐条比对目标片段再一次性写入；片段缺失、命中多次或文件读不到时报告 `failed` 且不改任何文件。手工核对仍可运行 `patch -p1 --dry-run -d "$DSUBAGENT" < scripts/dsh-subagent-0.2.2-prompt-source.patch`（rc.1 用 `scripts/dsh-subagent-0.2.2-rc.1-prompt-source.patch`）；rc.2 到 rc.5 补丁后 `src/manager.ts` 与 `lib/types/manager.js` 各有一处 `spec.promptSource ?? { kind: 'user' }`，rc.1 的 `lib/index.js` 与 `lib/types/manager.js` 有一处 `request.promptSource ?? { kind: 'user' }`；`0.2.3-alpha.1` 与 `0.3.0-rc.1` 的 `src/manager.ts` 已用 `createAgentMessage` 记录初始任务，插件只读检测并报告 `native` |
 
-面板路由按 Host 的认证契约分流：`0.2.2-rc.1` 到 `0.2.2-rc.5` 的 `connection` 暴露 `requestRejection`，`admit` 在内部完成认证，插件用这个函数判断并走不需要 `connection.authentication` 的注册路径；`0.2.3-alpha.1` 移除了 `requestRejection`，`admit` 从调用方 fiber 读取 `connection.authentication`，所以六个面板路由只在注入了该服务的上下文注册（`index.js:115-120`）。两条路径都在隔离目录安装各版本真实 npm Host 启动验证：`GET /superagent-lite/tasks`、`/branches`、`/memory`、`/memory-consolidator`、`/worker-settings` 和带 `taskId` 的 `/git` 全部返回 `200` 和 JSON，不能用单元测试模拟替代。对任意已安装版本还可以用 `DSH_INSTALL_DIR=<dsh 包目录> node --test test/host-connection.test.js` 核对它只暴露一种认证契约。
+面板路由按 Host 的认证契约分流：`0.2.2-rc.1` 到 `0.2.2-rc.5` 的 `connection` 暴露 `requestRejection`，`admit` 在内部完成认证，插件用这个函数判断并走不需要 `connection.authentication` 的注册路径；`0.2.3-alpha.1` 和 `0.3.0-rc.1` 移除了 `requestRejection`，`admit` 从调用方 fiber 读取 `connection.authentication`，所以六个面板路由只在注入了该服务的上下文注册（`index.js:115-120`）。两条路径都在隔离目录安装各版本真实 npm Host 启动验证：`GET /superagent-lite/tasks`、`/branches`、`/memory`、`/memory-consolidator`、`/worker-settings` 和带 `taskId` 的 `/git` 全部返回 `200` 和 JSON，不能用单元测试模拟替代。对任意已安装版本还可以用 `DSH_INSTALL_DIR=<dsh 包目录> node --test test/host-connection.test.js` 核对它只暴露一种认证契约。
 
-按实际内容归并：`0.2.2-rc.2` 到 `0.2.2-rc.5` 的 `@deepseek-ai/dsh-client-ui-chat` 除 `package.json` 外逐字节相同，因此共用同一个 source-and-bundle 目标；`0.2.3-alpha.1` 的 Chat 包有变化，但被补丁修改的两个源码文件和所有 bundle 片段与 rc.2–rc.5 相同，所以也归入该目标。`0.2.2-rc.1` 的 Chat 包没有 `src/`，单独走 bundle-only 目标。子代理包 `0.2.2-rc.2` 到 `0.2.2-rc.5` 除 `package.json` 外相同，共用一个源码 + bundle 补丁；`0.2.2-rc.1` 没有 `src/` 且初始请求嵌套在 `request` 下，使用单独的 bundle-only 补丁和 `src/subagent-start.js` 的 rc.1 请求形状；`0.2.3-alpha.1` 原生记录 agent 消息。区间内 `dsh-base` 的 `cordis.patch.yml` 差异只在账号、web provider、agent-team 等基础行，未触及本 bundle 挂载的 `worktrees` 服务或补丁目标，因此不调整本仓库的 `cordis.patch.yml`。
+按实际内容归并：`0.2.2-rc.2` 到 `0.2.2-rc.5` 的 `@deepseek-ai/dsh-client-ui-chat` 除 `package.json` 外逐字节相同，因此共用同一个 source-and-bundle 目标；`0.2.3-alpha.1` 和 `0.3.0-rc.1` 的 Chat 包有变化（rc.1 把 Session surface 的导入改成 `dsh-session/types`），但被补丁修改的两个源码文件和所有 bundle 片段与 rc.2–rc.5 相同，所以也归入该目标。`0.2.2-rc.1` 的 Chat 包没有 `src/`，单独走 bundle-only 目标。子代理包 `0.2.2-rc.2` 到 `0.2.2-rc.5` 除 `package.json` 外相同，共用一个源码 + bundle 补丁；`0.2.2-rc.1` 没有 `src/` 且初始请求嵌套在 `request` 下，使用单独的 bundle-only 补丁和 `src/subagent-start.js` 的 rc.1 请求形状；`0.2.3-alpha.1` 和 `0.3.0-rc.1` 原生记录 agent 消息。`0.3.0-rc.1` 的 `dsh-base` 把 `session` 服务换成了 `@deepseek-ai/dsh-session-store` 并新增 `session-data-persisted`、`working-directory-context` 等基础行，未触及本 bundle 挂载的 `worktrees` 服务或补丁目标，因此不调整本仓库的 `cordis.patch.yml`。
 
-`npm install -g @deepseek-ai/dsh` 会整包替换 `dsh-subagent` 和 `dsh-client-ui-chat`，上表中的补丁随之丢失。Bundle 启动时由 `src/host-patch.js` 从运行入口解析已安装的 `@deepseek-ai/dsh`，对区间内的 npm Host 自动执行同样的检测和应用：客户端补丁仍调用自带的版本检查脚本，子代理 `promptSource` 补丁改为进程内片段比对和写入，Windows 也不需要 `patch.exe`。应用后写入 Host 日志 `superagent-lite host patch: applied ...; restart DSH to load it`。`0.2.2` Host 的 subagent 补丁要下次启动才生效，客户端补丁也要重启后才加载，所以看到该日志后再重启一次 DSH，卡片才会恢复；`0.2.3-alpha.1` 只需补客户端卡片补丁，子代理初始任务已由 Host 原生记录。只有 npm 安装会走这条自动补丁路径，也才会出现这条日志：桌面版和只读安装无法写入，插件改为在「项目任务」面板显示只读提示，见下文「桌面版与只读布局」。DSH-go 的 rootfs 保持只读，不自动修补，仍按上面两个 Host 补丁文档手动运行。
+`npm install -g @deepseek-ai/dsh` 会整包替换 `dsh-subagent` 和 `dsh-client-ui-chat`，上表中的补丁随之丢失。Bundle 启动时由 `src/host-patch.js` 从运行入口解析已安装的 `@deepseek-ai/dsh`，对区间内的 npm Host 自动执行同样的检测和应用：客户端补丁仍调用自带的版本检查脚本，子代理 `promptSource` 补丁改为进程内片段比对和写入，Windows 也不需要 `patch.exe`。应用后写入 Host 日志 `superagent-lite host patch: applied ...; restart DSH to load it`。`0.2.2` Host 的 subagent 补丁要下次启动才生效，客户端补丁也要重启后才加载，所以看到该日志后再重启一次 DSH，卡片才会恢复；`0.2.3-alpha.1` 和 `0.3.0-rc.1` 只需补客户端卡片补丁，子代理初始任务已由 Host 原生记录。只有 npm 安装会走这条自动补丁路径，也才会出现这条日志：桌面版和只读安装无法写入，插件改为在「项目任务」面板显示只读提示，见下文「桌面版与只读布局」。DSH-go 的 rootfs 保持只读，不自动修补，仍按上面两个 Host 补丁文档手动运行。
 
 Bundle 自带 worktree 服务，不要与另一个挂载 worktree 服务的 bundle 同时启用。
 
@@ -139,7 +139,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | `worktree.retainOnArchive` | 是，默认 `true` | Session 归档后保留 worker 分支和检出 |
 | Router `preset.id` | 是，`superagent-lite` | Router 预设 ID |
 | Worker `preset.id` | 是，`superagent-lite-worker` | Worker 预设 ID |
-| `engines.dsh` | 是，`>=0.2.2-rc.1 <=0.2.3-alpha.1` | Bundle 面向的 Host 版本区间 |
+| `engines.dsh` | 是，`>=0.2.2-rc.1 <=0.2.3-alpha.1 || 0.3.0-rc.1` | Bundle 面向的 Host 版本区间 |
 | 面板「设置」 | 否 | worker 模型（留空跟随 DSH 默认模型）、并发 worker 上限（1–16，默认 3）与存档占用上限（10M、100M、500M、1G、5G、10G 或无限制，默认 1G），保存在 `~/.dsh/superagent-lite/worker-settings.json`；存档超限时按最旧优先清理，面板「一键清理」立即清理已完成任务和无任务记录的存档；Dream 的全局自动整理间隔（仅手动或 1/3/7/14/30 天）、黑名单/白名单模式与名单归属、各项目上次尝试时间和最近整理日志保存在 `~/.dsh/superagent-lite/memory-consolidation.json`，默认仅手动，手动启动需要 live Router；设置页底部共用一个「保存」按钮，Dream 是 Router helper、不创建 Task、不占面板的并发 worker 名额；DSH Host 的 `maxActiveSubagents`（默认 8）是另一层共享上限，插件不改写，Host 报限额时任务保持排队 |
 | Router skill 根 | 是 | Router 预设只扫描全局 skill 根（`~/.dsh/skills` 与 `~/.agents/skills`），不扫描项目 skill；Worker 预设保留项目 + 全局 skill 根（`cordis.patch.yml`） |
 
@@ -151,7 +151,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | GitHub remote | 发送 PR | `git remote -v` 显示一个 remote，fetch 与 push URL 指向同一个 GitHub 仓库；面板列出 remote 供选择 |
 | `gh` 登录 | 发送 PR | `gh auth status --hostname github.com` |
 | GitHub 分支保护与必需检查 | 在 GitHub 上合并 PR | 在 GitHub 仓库设置；插件不预检检查状态 |
-| Host 补丁 | 角色消息、子代理状态通知和系统提醒的任务卡片 | npm Host 由插件启动时自动检测并补打；客户端补丁调用版本检查脚本，子代理补丁在进程内做片段替换，不需要外部 `patch` 命令。也可按 [HOST-PATCH](HOST-PATCH.md) 和 [HOST-PATCH-AGENT-MESSAGE](HOST-PATCH-AGENT-MESSAGE.md) 手动应用。客户端卡片补丁覆盖 `0.2.2-rc.2` 到 `0.2.2-rc.5` 及 `0.2.3-alpha.1`（源码 + bundle）和 `0.2.2-rc.1`（仅 bundle）与 DSH-go 的 `0.2.2-rc.1` Host；子代理 promptSource 补丁覆盖 `0.2.2-rc.1` 到 `0.2.2-rc.5`，`0.2.3-alpha.1` 由 Host 原生记录初始任务；DSH-go 不自动补；不打补丁也能运行 |
+| Host 补丁 | 角色消息、子代理状态通知和系统提醒的任务卡片 | npm Host 由插件启动时自动检测并补打；客户端补丁调用版本检查脚本，子代理补丁在进程内做片段替换，不需要外部 `patch` 命令。也可按 [HOST-PATCH](HOST-PATCH.md) 和 [HOST-PATCH-AGENT-MESSAGE](HOST-PATCH-AGENT-MESSAGE.md) 手动应用。客户端卡片补丁覆盖 `0.2.2-rc.2` 到 `0.2.2-rc.5`、`0.2.3-alpha.1` 及 `0.3.0-rc.1`（源码 + bundle）和 `0.2.2-rc.1`（仅 bundle）与 DSH-go 的 `0.2.2-rc.1` Host；子代理 promptSource 补丁覆盖 `0.2.2-rc.1` 到 `0.2.2-rc.5`，`0.2.3-alpha.1` 和 `0.3.0-rc.1` 由 Host 原生记录初始任务；DSH-go 不自动补；不打补丁也能运行 |
 
 ## 启停与状态
 
@@ -163,7 +163,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | 重载 | 禁用再启用 bundle，或重启 DSH Web |
 | 停止 | 禁用 bundle，或停止 DSH Web |
 | 任务状态 | 打开「项目任务」；6 个状态分组见 [005 界面](005-panel.md)，顺序由 [003 生命周期](003-lifecycle.md) 定义。也可以直接问 Router，它用 `worker_status` 查询本会话的排队、运行、已交付、已取消和失败任务（包括派到其他项目的任务），按项目分组，失败任务同时给出保存的 `failure` 原因；用 `branch_status` 查询项目里现有的 worker 分支和 worktree（分支名、对应任务 ID、tip、worktree 路径、是否已合入 base、worktree 是否干净） |
-| 行内动作 | 未合并提供合并和提交 PR；未审查提供审查；有 worker 分支的行提供删除分支（运行中禁用）；运行中、排队中或报告后 worker 仍在收尾时提供停止；每行提供删除任务（运行中、排队中或报告后仍在收尾时会先停止再删除，合并或发布中禁用）。任务行可勾选后批量删除；任务标签页的「一键删除」一次删除当前所选项目（未选择项目时为全部项目）里的全部任务记录（不受状态筛选影响），合并或发布中的任务由 Host 拒绝并保留。 「分支 / worktree」标签页只列本插件创建的 Worktree 和 `sl-*` 分支，按项目下拉框一次只显示一个项目，分别提供删除 Worktree 与删除分支（运行中禁用），以及一键删除当前项目的全部对象（运行中任务的行由 Host 拒绝并保留）；删除成功后就地更新该标签页。失败动作显示后端错误，Task 保留已存储的生命周期状态 |
+| 行内动作 | 未合并提供合并和提交 PR；未审查提供审查；有 worker 分支的行提供删除分支（运行中禁用）；运行中、排队中或报告后 worker 仍在收尾时提供停止；每行提供删除任务（运行中、排队中或报告后仍在收尾时会先停止再删除，合并或发布中禁用）。任务行可勾选后批量删除；任务标签页的「一键删除」按当前状态筛选和项目范围删除任务记录（选「全部」时删全部，选未合并等其他状态时只删该状态的任务），合并或发布中的任务由 Host 拒绝并保留。 「分支 / worktree」标签页只列本插件创建的 Worktree 和 `sl-*` 分支，按项目下拉框一次只显示一个项目，分别提供删除 Worktree 与删除分支（运行中禁用），以及一键删除当前项目的全部对象（运行中任务的行由 Host 拒绝并保留）；删除成功后就地更新该标签页。失败动作显示后端错误，Task 保留已存储的生命周期状态 |
 | 停止变化 | 任务被停止或 worker 回合失败时，插件向 Router 注入后台 `worker-status` 通知；失败通知带任务记录里的失败原因，通知不打开新回合、不算新用户输入。停止把 Task 写成 `cancelled` 终态并保留记录，面板显示「已取消」标签；worker 被中断，并发名额立即释放，排队任务可以启动 |
 | 记录位置 | `~/.dsh/superagent-lite/tasks/` 保存 Task 记录；旧版本 `tasks/cancelled/` 的排队取消墓碑仍可被 `worker_status` 查询；worker 设置（含存档占用上限）在 `~/.dsh/superagent-lite/worker-settings.json`；Dream 的全局间隔与模式、项目名单、项目状态和整理日志在 `~/.dsh/superagent-lite/memory-consolidation.json`；记忆在 `~/.dsh/superagent-lite/memory/`；原始归档和 memory 读取的会话记录在 `~/.dsh/superagent-lite/task/archive/`；全局 skill 在 `~/.agents/skills/<skill名>/`；项目 skill 在 `<项目根>/.dsh/skills/<skill名>/`；Worktree 在 `<项目根>/.agents/worktrees/`，由面板「分支 / worktree」标签页单独管理 |
 | 记忆 | Worker 和 Reviewer 自动注入项目 + 全局记忆；Router 只注入全局记忆；应用级 `knowledge_query`（按当前项目合并全局 + 项目知识库，中英文分词，多词按命中关键词数排序）/ `knowledge_get` 对所有角色开放，包括不使用本插件的预设；memory 角色、report worker 和 Dream 能写知识，report worker 与 memory 同权限（可新增、纠正、删除），写入必须指定 `scope=global|project`；skill 只放固定流程，知识、事实、经验、结论写知识库（广泛适用写全局，项目专属写项目），项目 skill 同时最多 10 个，达到上限后 memory 拒绝新建并整次不写字段和 skill；skill 正文不注入，memory 角色通过会话里的 catalog 按名调用 `skill` 工具读取，提示词给项目 skill 已用数量与 10 个上限，并逐条列出 skill 名称和作者（`author: memory` 或 `none`），不写路径、description 或根目录；面板的「记忆系统」标签页显示记忆、全局/项目 skill 和全局/项目知识库，并允许安装 owner 逐条删除记忆字段、memory 管理的 skill 或知识条目。项目 skill 目录会加入 `.git/info/exclude`，不弄脏项目 checkout |
@@ -202,7 +202,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 5. 重载或重启 DSH Web；如果升级同时重装了 DSH，启动日志出现 `superagent-lite host patch: applied ...; restart DSH to load it` 时再重启一次，让 Host 导入补好的 subagent bundle。这条日志只属于 npm 安装；桌面版和只读安装不会写补丁，而是在「项目任务」面板显示只读提示。
 6. 打开「项目任务」，确认已有 Task 和分支仍在列表里。
 
-升级不改写 Task 或记忆文件，它们留在 `~/.dsh/superagent-lite/`；全局和项目 skill 也保留在各自的 skill 目录，旧的固定名字在下次 memory 写入时补上 `author: memory`。重启时仍在运行的 Worker 可能显示「未确认」；Worker Session 可用时可以用 `continue_worker` 继续，否则需要重新派发。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动时扫描一次，之后派发、Worker 结束、停止任务或保存设置触发的启动队列也会扫描：读 Review 记录、worker 分支和 Worktree HEAD，Review 通过且 HEAD 与 `review.head` 一致时落为 `awaiting-merge`，否则落为 `failed`，回收在 Task 锁内复核，不碰真正在跑的会话（`src/board.js:140-158`、`src/launch-queue.js:58-117`、`src/launch-queue.js:229-251`、`index.js:497-498`）。
+升级不改写 Task 或记忆文件，它们留在 `~/.dsh/superagent-lite/`；全局和项目 skill 也保留在各自的 skill 目录，旧的固定名字在下次 memory 写入时补上 `author: memory`。重启时仍在运行的 Worker 可能显示「未确认」；Worker Session 可用时可以用 `continue_worker` 继续，否则需要重新派发。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动时扫描一次，之后派发、Worker 结束、停止任务或保存设置触发的启动队列也会扫描：读 Review 记录、worker 分支和 Worktree HEAD，Review 通过且 HEAD 与 `review.head` 一致时落为 `awaiting-merge`，否则落为 `failed`，回收在 Task 锁内复核，不碰真正在跑的会话（`src/board.js:140-158`、`src/launch-queue.js:58-117`、`src/launch-queue.js:229-251`、`index.js:511-512`）。
 
 回滚：停用 bundle，检出上一个 commit，必要时恢复备份，再重载 DSH Web。
 
@@ -220,8 +220,8 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 
 | 现象 | 原因与修法 |
 | --- | --- |
-| 「项目任务」标签页只显示「无法加载任务，请重试。」，`/superagent-lite/tasks` 返回 `400` 空响应 | 正在运行的 DSH 进程仍加载修复前的插件代码：`0.2.3-alpha.1` 的 `connection.admit` 在未注入 `connection.authentication` 的请求 fiber 上抛出 `cannot get property "connection.authentication" without inject`，Host 兜底返回空 body。重启 DSH Web，让面板路由从注入了该服务的上下文注册。`0.2.2-rc.1` 到 `0.2.2-rc.5` 的 `admit` 自带认证，不需要这个服务，修复前后都应正常；这些旧版本仍报 400 时先检查插件是否升级到当前修复版本，再重启 DSH Web |
-| 派发消息显示为普通对话，不是「收到任务消息」卡片 | 先看「项目任务」面板顶部是否显示「桌面版内置运行时只读」。有该提示时，DSH 从只读的 `app.asar` 运行，插件无法写入客户端任务卡补丁或子代理 `promptSource` 补丁，消息会一直是普通文本；这是桌面版的已知限制，不必反复重启，也无法通过 `patch.exe` 或手工改文件解决。没有该提示时，npm 安装通常是 DSH 升级覆盖了补丁：插件启动时会自动补打并在日志提示重启；看到提示后再重启一次 DSH。`0.2.3-alpha.1` 的子代理初始任务由 Host 原生记录，不需要该补丁。DSH-go 按 [HOST-PATCH](HOST-PATCH.md) 和 [HOST-PATCH-AGENT-MESSAGE](HOST-PATCH-AGENT-MESSAGE.md) 手动应用 |
+| 「项目任务」标签页只显示「无法加载任务，请重试。」，`/superagent-lite/tasks` 返回 `400` 空响应 | 正在运行的 DSH 进程仍加载修复前的插件代码：`0.2.3-alpha.1` 和 `0.3.0-rc.1` 的 `connection.admit` 在未注入 `connection.authentication` 的请求 fiber 上抛出 `cannot get property "connection.authentication" without inject`，Host 兜底返回空 body。重启 DSH Web，让面板路由从注入了该服务的上下文注册。`0.2.2-rc.1` 到 `0.2.2-rc.5` 的 `admit` 自带认证，不需要这个服务，修复前后都应正常；这些旧版本仍报 400 时先检查插件是否升级到当前修复版本，再重启 DSH Web |
+| 派发消息显示为普通对话，不是「收到任务消息」卡片 | 先看「项目任务」面板顶部是否显示「桌面版内置运行时只读」。有该提示时，DSH 从只读的 `app.asar` 运行，插件无法写入客户端任务卡补丁或子代理 `promptSource` 补丁，消息会一直是普通文本；这是桌面版的已知限制，不必反复重启，也无法通过 `patch.exe` 或手工改文件解决。没有该提示时，npm 安装通常是 DSH 升级覆盖了补丁：插件启动时会自动补打并在日志提示重启；看到提示后再重启一次 DSH。`0.2.3-alpha.1` 和 `0.3.0-rc.1` 的子代理初始任务由 Host 原生记录，不需要该补丁。DSH-go 按 [HOST-PATCH](HOST-PATCH.md) 和 [HOST-PATCH-AGENT-MESSAGE](HOST-PATCH-AGENT-MESSAGE.md) 手动应用 |
 | `Could not stash uncommitted changes in the project checkout before dispatching: ...` | 派发前会自动 stash checkout 的未提交改动；stash 失败（例如索引有未合并冲突、`.git/index.lock` 残留或权限问题）时派发中止，按 git 的报错处理后重试。非 Git 目录不会走到这里 |
 
 | `project is only accepted for change, report, or merge tasks` | `mode=answer` 不派 worker，也没有项目归属；去掉 `project` 后直接回答 |
