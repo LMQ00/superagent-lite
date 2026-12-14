@@ -148,8 +148,10 @@ test('a report-only task completes through report_task without a branch, commit,
   assert.match(guard({ name: 'write', arguments: { file_path: join(repo, 'tmp', '..', 'notes.txt') } }), /Report-only tasks/)
   assert.match(guard({ name: 'apply_patch' }), /Report-only tasks/)
   assert.match(guard({ name: 'create_worktree' }), /Report-only tasks/)
-  assert.equal(registered.get('create_worktree').options.when(), false)
-  assert.equal(registered.get('review_worker_commit').options.when(), false)
+  // DSH 0.3.0 registers a tool without a per-step condition, so a mode that
+  // must not offer a tool never registers it.
+  assert.equal(registered.has('create_worktree'), false)
+  assert.equal(registered.has('review_worker_commit'), false)
   assert.equal(registered.get('report_task').options.when(), true)
   assert.equal(registered.get('knowledge_write').options.when(), true)
 
@@ -466,12 +468,8 @@ test('a change task cannot report and still has to create its worktree first', a
 
   assert.match(guard({ name: 'read' }), /worktree/)
   assert.equal(guard({ name: 'create_worktree' }), undefined)
-  assert.equal(registered.get('report_task').options.when(), false)
+  assert.equal(registered.has('report_task'), false)
   assert.equal(registered.has('knowledge_write'), false)
-  await assert.rejects(
-    registered.get('report_task').tool.execute({ report: '结论' }, { agent: worker, signal: new AbortController().signal }),
-    /not report-only/,
-  )
 })
 
 test('dispatch stores the report mode and builds a report-only prompt', async () => {

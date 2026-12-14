@@ -3,9 +3,10 @@ import { dirname, join } from 'node:path'
 
 const DSH = '@deepseek-ai/dsh'
 const SUBAGENT = '@deepseek-ai/dsh-subagent'
-// 0.2.3-alpha.1 records the initial child prompt through `createAgentMessage`,
-// so it needs neither the `promptSource` option nor this patch.
-const SUBAGENT_NATIVE_VERSIONS = new Set(['0.2.3-alpha.1'])
+// 0.2.3-alpha.1 and 0.3.0-rc.1 record the initial child prompt through
+// `createAgentMessage`, so they need neither the `promptSource` option nor this
+// patch.
+const SUBAGENT_NATIVE_VERSIONS = new Set(['0.2.3-alpha.1', '0.3.0-rc.1'])
 const PROMPT_SOURCE = 'spec.promptSource ?? { kind: "user" }'
 const RC1_PROMPT_SOURCE = 'request.promptSource ?? { kind: "user" }'
 

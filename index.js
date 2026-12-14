@@ -169,6 +169,11 @@ export async function apply(ctx) {
     if (skipped.has(agent.id)) return true
     const marker = markers.get(agent.id)
     if (marker === undefined) return false
+    // 0.3.0 answers `get()` from the root registry each Agent selects: a PTC
+    // root only lists its `run_code` entry, so a registered binding reads as
+    // absent there. Trust the marker on that registry; agent/disposed and this
+    // instance's teardown clear it.
+    if (typeof agent.ctx?.tools?.getAll === 'function') return true
     // A registration can disappear without this instance seeing agent/disposed,
     // so confirm the marker tool is still installed.
     return typeof agent.ctx?.tools?.get !== 'function' || visible(agent, marker)
@@ -315,26 +320,34 @@ export async function apply(ctx) {
     // reopened by a follow-up must still be admitted in that step. The guard
     // denies every call while frozen, which keeps a settled worker inert
     // without hiding the tools a reopened one needs.
-    const checkout = agent.ctx.tools.register(createWorktreeTool(ctx, agent, task.id, path => { state.path = path }), {
-      when: () => !reportOnly && !nonGit(),
-    })
-    const merge = agent.ctx.tools.register(createMergeTool(ctx, agent, task.id), {
-      when: ({ agent: candidate }) => candidate === agent && mergeMode,
-    })
-    const revert = agent.ctx.tools.register(createRevertTool(ctx, agent, task.id), {
-      when: ({ agent: candidate }) => candidate === agent && mergeMode,
-    })
-    const requestMerge = agent.ctx.tools.register(createMergeIntentTool(ctx, agent, task.id), {
-      when: ({ agent: candidate }) => candidate === agent && mergeMode,
-    })
-    const requestPullRequest = agent.ctx.tools.register(createPullRequestTool(ctx, agent, task.id), {
-      when: ({ agent: candidate }) => candidate === agent && mergeMode,
-    })
-    const review = agent.ctx.tools.register(createReviewTool(ctx, agent, task.id), {
-      when: () => !reportOnly,
-    })
+    // DSH 0.3.0 removed the per-step `when` registration option: `register()`
+    // takes only the definition, so a registered tool stays visible for every
+    // step. Apply the condition at activation instead and re-check it when the
+    // worker is reopened (a non-git task can switch to the worktree flow);
+    // older Hosts still receive `when` and re-evaluate it before every step.
+    const conditionalSyncs = []
+    const registerConditional = (definition, when) => {
+      const entry = { dispose: undefined }
+      const sync = () => {
+        const wanted = Boolean(when({ agent }))
+        if (wanted && entry.dispose === undefined) entry.dispose = agent.ctx.tools.register(definition, { when })
+        else if (!wanted && entry.dispose !== undefined) {
+          entry.dispose()
+          entry.dispose = undefined
+        }
+      }
+      sync()
+      conditionalSyncs.push(sync)
+      return () => { entry.dispose?.() }
+    }
+    const checkout = registerConditional(createWorktreeTool(ctx, agent, task.id, path => { state.path = path }), () => !reportOnly && !nonGit())
+    const merge = registerConditional(createMergeTool(ctx, agent, task.id), ({ agent: candidate }) => candidate === agent && mergeMode)
+    const revert = registerConditional(createRevertTool(ctx, agent, task.id), ({ agent: candidate }) => candidate === agent && mergeMode)
+    const requestMerge = registerConditional(createMergeIntentTool(ctx, agent, task.id), ({ agent: candidate }) => candidate === agent && mergeMode)
+    const requestPullRequest = registerConditional(createPullRequestTool(ctx, agent, task.id), ({ agent: candidate }) => candidate === agent && mergeMode)
+    const review = registerConditional(createReviewTool(ctx, agent, task.id), () => !reportOnly)
     let memoryAttempted = false
-    const message = agent.ctx.tools.register(createMessageRouterTool(ctx, agent, task.id, async (_text, exec) => {
+    const message = registerConditional(createMessageRouterTool(ctx, agent, task.id, async (_text, exec) => {
       if (memoryAttempted || task.mode !== 'change' || !inCheckout()) return undefined
       memoryAttempted = true
       try {
@@ -349,16 +362,17 @@ export async function apply(ctx) {
         ctx.logger.warn(`superagent-lite memory extraction: ${error instanceof Error ? error.message : String(error)}`)
         return undefined
       }
-    }), { when: ({ agent: candidate }) => candidate === agent })
-    const report = agent.ctx.tools.register(createReportTool(ctx, agent, task.id, () => !state.frozen, () => { state.frozen = true }), {
-      when: () => reportOnly,
-    })
+    }), ({ agent: candidate }) => candidate === agent)
+    const report = registerConditional(createReportTool(ctx, agent, task.id, () => !state.frozen, () => { state.frozen = true }), () => reportOnly)
     // A report task keeps its findings in the knowledge base instead of the
     // checkout, so only that mode gets the write tool.
-    const knowledgeWrite = reportOnly
-      ? agent.ctx.tools.register(createKnowledgeWriteTool(ctx), { when: () => reportOnly })
-      : undefined
-    const reopen = () => { state.frozen = false }
+    const knowledgeWrite = reportOnly ? registerConditional(createKnowledgeWriteTool(ctx), () => reportOnly) : undefined
+    const reopen = () => {
+      state.frozen = false
+      // A non-git task that became a repository must see the worktree tool
+      // before its next step; the Host resolves that step's tools after this.
+      for (const sync of conditionalSyncs) sync()
+    }
     registerWorkerReopen(agent.id, reopen)
     workers.set(agent.id, {
       taskId: task.id, state, session: agent.session,

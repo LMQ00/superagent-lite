@@ -149,8 +149,23 @@ test('the memory helper guard refuses sandbox escalation from a shell call', () 
 
 test('a real Session log accepts the memory helper read-only override', { skip: !anchor }, async () => {
   const require = createRequire(join(anchor, 'package.json'))
-  const { Session } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-session')).href)
-  const session = Session.create('helper')
+  const load = specifier => import(pathToFileURL(require.resolve(specifier)).href)
+  const { Session } = await load('@deepseek-ai/dsh-session')
+  let session
+  if (Session !== undefined && typeof Session.create === 'function') {
+    session = Session.create('helper')
+  } else {
+    // 0.3.0 moved the class to the Session Store and builds it over writable
+    // Session data.
+    const [{ Session: StoreSession }, { PersistedSessionDataService }, { Context }] = await Promise.all([
+      load('@deepseek-ai/dsh-session-store'),
+      load('@deepseek-ai/dsh-session-data-persisted'),
+      load('@deepseek-ai/cordis'),
+    ])
+    const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService).await()
+    session = StoreSession.fromData(await ctx.get('sessionData').create('helper'), { mode: 'create' })
+  }
   let check
   registerReadOnlyGuard({
     session,
