@@ -12,7 +12,7 @@
 
 ## 安装
 
-前置：DSH `>=0.2.2-rc.1 <=0.2.3-alpha.1 || 0.3.0-rc.1`、Node.js 24.9 或更新、Git。发布到 GitHub 还需要已登录 `github.com` 的 `gh`。
+前置：DSH `>=0.2.2-rc.1 <=0.2.3-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2`、Node.js 24.9 或更新、Git。发布到 GitHub 还需要已登录 `github.com` 的 `gh`。
 
 包发布在 npm registry，直接从 registry 安装，不需要 clone 仓库：
 
@@ -99,7 +99,7 @@ npm i @lmq00/superagent-lite
 
 ## 当前限制
 
-- 绑定 DSH `>=0.2.2-rc.1 <=0.2.3-alpha.1 || 0.3.0-rc.1`（实测 `0.2.2-rc.1` 到 `0.2.2-rc.5`、`0.2.3-alpha.1` 及 `0.3.0-rc.1`；`0.2.3-alpha.2` 到 `0.3.0-alpha.1` 未验证，被区间排除）；同一 `worktrees` 服务只由这个 bundle 挂载，启用前确认没有第二个 bundle 挂载它。面板五个 HTTP 端点在区间内全部版本实测可用：`0.2.2-rc.1` 到 `0.2.2-rc.5` 的 `connection` 暴露 `requestRejection`、`admit` 自带认证，`0.2.3-alpha.1` 和 `0.3.0-rc.1` 则要求面板路由在注入 `connection.authentication` 的上下文注册。`0.3.0-rc.1` 移除了工具注册的每步 `when` 条件（`register()` 只接收定义），插件按任务模式在注册时决定工具是否存在，并在 worker 重开时重新判定。npm Host 在插件启动时会检查并自动补打客户端任务卡补丁与子代理 `promptSource` 补丁，子代理补丁在进程内做片段替换、不再依赖 `patch` 命令，应用后在 Host 日志提示重启 DSH；DSH-go 的 rootfs 仍按文档用 `--dsh-go` 手动应用。桌面版把 dsh 运行时放在只读的 `resources\app.asar` 内，无法写入任何补丁，也不会落盘插件日志；插件会在「项目任务」面板显示只读提示与运行时目录，消息退回普通文本，任务执行、审查和交付不受影响。客户端任务卡补丁对区间内全部版本生效：`0.2.2-rc.1` 走仅 bundle 的 target，`0.2.2-rc.2` 到 `0.2.2-rc.5`、`0.2.3-alpha.1` 和 `0.3.0-rc.1` 共用源码 + bundle 的 target；子代理 `promptSource` 补丁覆盖 `0.2.2-rc.1` 到 `0.2.2-rc.5`（rc.1 用仅 bundle 的 diff），`0.2.3-alpha.1` 和 `0.3.0-rc.1` 由 Host 原生把初始任务记录为 agent 消息，见 [HOST-PATCH-AGENT-MESSAGE](docs/HOST-PATCH-AGENT-MESSAGE.md) 和 [HOST-PATCH](docs/HOST-PATCH.md)。
+- 绑定 DSH `>=0.2.2-rc.1 <=0.2.3-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2`（实测 `0.2.2-rc.1` 到 `0.2.2-rc.5`、`0.2.3-alpha.1`、`0.3.0-rc.1` 及 `0.3.0-rc.2`；`0.2.3-alpha.2` 到 `0.3.0-alpha.1` 以及 `0.3.0-rc.3` 未验证，被区间排除）；同一 `worktrees` 服务只由这个 bundle 挂载，启用前确认没有第二个 bundle 挂载它。面板五个 HTTP 端点在区间内全部版本实测可用：`0.2.2-rc.1` 到 `0.2.2-rc.5` 的 `connection` 暴露 `requestRejection`、`admit` 自带认证，`0.2.3-alpha.1`、`0.3.0-rc.1` 和 `0.3.0-rc.2` 则要求面板路由在注入 `connection.authentication` 的上下文注册。`0.3.0-rc.1` 和 `0.3.0-rc.2` 移除了工具注册的每步 `when` 条件（`register()` 只接收定义），插件按任务模式在注册时决定工具是否存在，并在 worker 重开时重新判定。npm Host 在插件启动时会检查并自动补打客户端任务卡补丁与子代理 `promptSource` 补丁，子代理补丁在进程内做片段替换、不再依赖 `patch` 命令，应用后在 Host 日志提示重启 DSH；DSH-go 的 rootfs 仍按文档用 `--dsh-go` 手动应用。桌面版把 dsh 运行时放在只读的 `resources\app.asar` 内，无法写入任何补丁，也不会落盘插件日志；插件会在「项目任务」面板显示只读提示与运行时目录，消息退回普通文本，任务执行、审查和交付不受影响。客户端任务卡补丁对区间内全部版本生效：`0.2.2-rc.1` 走仅 bundle 的 target，`0.2.2-rc.2` 到 `0.2.2-rc.5`、`0.2.3-alpha.1`、`0.3.0-rc.1` 和 `0.3.0-rc.2` 共用源码 + bundle 的 target；子代理 `promptSource` 补丁覆盖 `0.2.2-rc.1` 到 `0.2.2-rc.5`（rc.1 用仅 bundle 的 diff），`0.2.3-alpha.1`、`0.3.0-rc.1` 和 `0.3.0-rc.2` 由 Host 原生把初始任务记录为 agent 消息，见 [HOST-PATCH-AGENT-MESSAGE](docs/HOST-PATCH-AGENT-MESSAGE.md) 和 [HOST-PATCH](docs/HOST-PATCH.md)。
 - 非 Git 目录支持 change 和 report：worker 直接修改目录，reviewer 审查当前文件和工作区内容，Task 以审查通过为 `completed`；没有分支、Worktree、提交、合并、发布或 `land`。不要把多个 change 任务同时派到同一个非 Git 目录，它们没有 Worktree 隔离。目录后来执行 `git init` 并提交后，同一会话里继续/恢复或排队启动的任务会在派发消息前重新识别 Git 仓库，改用 Worktree、分支和提交。
 - router 与 worker 默认不推送、不合并；只有任务记录里的 `land` 授权才允许推送、开 PR 或合并 reviewed commit，且必须由用户在派发或续派发时明确给出。用户明确允许推送到 GitHub CI/CD 时，change worker 可以先把当前分支推去触发流水线，等到结果后再送审，不再另行请示；任务描述没有这项授权时就只做本地验证，不推送也不询问。PR 和合并仍要求 reviewed commit。用户明确授权合并、回退或发 PR 时，默认由 merge worker 记录意图（`request_merge` 或 `request_pull_request`），审查通过且 worker 结束后由插件代码执行：合并 reviewed merge branch（回退以 revert commit 的形式包含在其中），或按分支逐个推送并开 PR。没有正在运行的 merge worker 时新派发一个，已有则追加给它；change worker 的续派发只授权推送和 PR，不授权合并。面板合并动作仍是用户直接触发的本地合并入口。
 - 合并与回退始终是本地 Git 操作，不需要 `gh` 账号；merge worker 的 PR 使用本机已有的 git 凭证推送每个目标分支的 reviewed SHA，并通过已登录的 `gh` 向用户指定的仓库逐个创建 PR。
