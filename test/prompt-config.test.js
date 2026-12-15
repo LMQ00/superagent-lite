@@ -14,7 +14,8 @@ test('bundled router prompt keeps replies concrete, single, and merge-authorized
   assert.match(config, /Write the notification yourself from the result; do not forward the worker report or compress it point by point/)
   assert.match(config, /Add a second sentence only for a blocker or limitation that materially affects use or delivery/)
   assert.match(config, /If the user asks for technical detail, give only what was asked and point to the worker report/)
-  assert.match(config, /Omit file paths, commit hashes, test counts, test commands, library or technology choices, rejected alternatives, internal APIs, check inventories, and investigation chronology/)
+  assert.match(config, /If the task produced artifacts, give the user their paths/)
+  assert.match(config, /Omit other file paths, commit hashes, test counts, test commands, library or technology choices, rejected alternatives, internal APIs, check inventories, and investigation chronology/)
   assert.match(config, /If unfinished, say so and name what remains/)
   assert.match(config, /When blocked, name the one decision or resource/)
   assert.match(config, /show each result once/)
@@ -88,6 +89,7 @@ test('worker persona lists every role with its responsibilities, write boundary,
   assert.match(config, /Never push, open a pull request, or merge without the authorization recorded for this task/)
   assert.match(config, /Work silently and send one final report/)
   assert.match(config, /keep the engineering evidence complete in your internal report/)
+  assert.match(config, /If the task produced artifacts, include their paths in the message to the router/)
   assert.match(config, /^ +## Roles$/m)
 
   const block = config.slice(config.indexOf('## Roles'), config.indexOf('## Reporting'))

@@ -28,7 +28,7 @@ npm i @lmq00/superagent-lite
 
 ## 使用
 
-在「Superagent 轻量版」会话里直接说清要改什么。router 用一句话回复是否已派工和下一步：结果回到当前对话，不让人去任务面板找；不转发 worker 报告，只从结果重写，路径、提交哈希、测试数量和实现细节留在 worker 报告里，同一结果只说一次。worker 的报告是内部工程记录，即使面向用户的回复只有一句也保持完整证据。
+在「Superagent 轻量版」会话里直接说清要改什么。router 用一句话回复是否已派工和下一步：结果回到当前对话，不让人去任务面板找；不转发 worker 报告，只从结果重写，有产物时（worker 有产物时也会把路径一并放进发给 router 的报告）把产物路径告诉用户，其余文件路径、提交哈希、测试数量和实现细节留在 worker 报告里，同一结果只说一次。worker 的报告是内部工程记录，即使面向用户的回复只有一句也保持完整证据。
 
 - 明确要求做某件事的输入，以及需要核实才能回答的问题，都会成为任务，即使写成问句也一样；只是在表达顾虑、评论、说明信息，或提问能从当前对话和已有知识直接回答、无需核实时，router 不派 worker，直接回答、必要时只追问一个澄清问题，问任务或分支状态时用状态工具。
 - 同一个未发布任务需要补充或修改时，继续在 router 会话里说；`continue_worker` 先原样复制你的要求，再补上 worker 需要的上下文，送给同一个 worker。任务 BLOCKED 后会恢复同一个 worker（即使它还没创建 worktree）；任务还在排队时，`continue_worker` 也会把要求记录下来，Worker 启动时按顺序在 dispatch 消息之后送达。每次投递前都会核对任务记录里的 worker 分支：分支已合入 base、已被删除（包括手工 `git branch -D`、插件没写 `branchDeletedAt`，以及记录里 worktree 路径还在的情况）时直接报错，不投递消息也不改任务记录；worker 仍在运行或任务还没有 approved review 也照样核对。恢复已结束的任务时，登记的 Worktree 已不存在同样拒绝。report 任务用 `report_task` 交付结论后会冻结；再追加指令时 `continue_worker` 会解冻同一个 worker，follow-up 开始的新 step 把已交付（`completed`）的任务重新打开，Worker 完成补充后再次调用 `report_task` 交付更新后的报告。
