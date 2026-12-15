@@ -142,6 +142,8 @@ test('a report-only task completes through report_task without a branch, commit,
   assert.match(guard({ name: 'bash', arguments: { command: 'git merge HEAD' } }), /Landing is not authorized/)
   assert.match(guard({ name: 'bash', arguments: { command: 'echo x > notes.txt' } }), /may write only under \.\/tmp/)
   assert.match(guard({ name: 'bash', arguments: { command: 'rm -rf src' } }), /may write only under \.\/tmp/)
+  assert.match(guard({ name: 'bash', arguments: { command: "bash -lc 'rm -rf src'" } }), /may write only under \.\/tmp/)
+  assert.match(guard({ name: 'bash', arguments: { command: 'cp -t /etc x' } }), /may write only under \.\/tmp/)
   assert.equal(guard({ name: 'bash', arguments: { command: 'echo x > tmp/note.txt' } }), undefined)
   assert.equal(guard({ name: 'bash', arguments: { command: 'git status' } }), undefined)
   assert.match(guard({ name: 'write' }), /Report-only tasks/)

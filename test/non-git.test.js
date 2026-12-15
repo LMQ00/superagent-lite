@@ -19,7 +19,7 @@ const { createDispatchTool } = await import('../src/dispatch.js')
 const { createTask, linkWorkerSession, listTasks, readTask, removeTask, updateTask } = await import('../src/task-store.js')
 const { WORKSPACE_REVISION, createReviewResultTool, createReviewTool } = await import('../src/review.js')
 const { claimHelper, registerReviewGuard } = await import('../src/helper-guard.js')
-const { createReportTool } = await import('../src/report-tool.js')
+const { assertWorkspaceUnchanged, createReportTool, snapshotWorkspace } = await import('../src/report-tool.js')
 const { createGitManager } = await import('../src/git-actions.js')
 const { reopenWorker } = await import('../src/worker-reopen.js')
 
@@ -461,6 +461,43 @@ test('report_task finishes a non-git report without asking git for HEAD or statu
     text: `Report-only task ${taskId} (no branch, commit, review, or pull request):\n结论：notes.txt 只是说明文件。`,
   }])
   assert.equal((await readTask(taskId)).status, 'completed')
+})
+
+test('report_task rejects a non-git checkout changed after the worker started', async () => {
+  const projectRoot = await projectFixture('report-snapshot')
+  const taskId = '1000000000000004'
+  await createTask({
+    id: taskId,
+    title: 'Diagnose notes',
+    task: 'Explain notes.txt.',
+    mode: 'report',
+    git: false,
+    parentSessionId: 'router',
+    projectRoot,
+    workerSessionId: 'worker-native-report-snapshot',
+    status: 'running',
+    createdAt: new Date().toISOString(),
+  })
+  const snapshot = await snapshotWorkspace(projectRoot)
+  await mkdir(join(projectRoot, 'tmp'), { recursive: true })
+  await writeFile(join(projectRoot, 'tmp', 'scratch.txt'), 'scratch\n')
+  await assertWorkspaceUnchanged(projectRoot, snapshot)
+  await writeFile(join(projectRoot, 'notes.txt'), 'changed\n')
+  const delivered = []
+  const worker = { id: 'worker-native-report-snapshot', session: { id: 'worker-native-report-snapshot' } }
+  const tool = createReportTool({
+    subagents: {
+      async sendMessage() {
+        delivered.push('sent')
+      },
+    },
+  }, worker, taskId, () => true, undefined, () => assertWorkspaceUnchanged(projectRoot, snapshot))
+  await assert.rejects(
+    tool.execute({ report: '结论：notes.txt 被改了。' }, { agent: worker, signal: new AbortController().signal }),
+    /Report-only tasks must leave the project checkout unchanged/,
+  )
+  assert.deepEqual(delivered, [])
+  assert.equal((await readTask(taskId)).status, 'running')
 })
 
 async function applyHarness(projectRoot, memoryOutput = {}, worktrees) {

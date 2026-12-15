@@ -50,9 +50,6 @@ function emptyProject(projectRoot) {
   return { projectRoot, ...Object.fromEntries(PROJECT_FIELDS.map(field => [field, ''])) }
 }
 
-// MAX_FIELD_LENGTH is a prompt budget, not a write gate: an over-budget memory
-// field or skill body is saved instead of failing the whole extraction. Callers
-// that must enforce a hard cap pass one explicitly.
 function fieldValue(value, field, limit) {
   if (value === undefined) return ''
   if (typeof value !== 'string') throw new TypeError(`Memory field "${field}" must be a string`)
@@ -378,7 +375,7 @@ export function createMemoryStore(directory = join(homedir(), '.dsh', 'superagen
     const update = {}
     for (const [field, value] of Object.entries(changes)) {
       if (!fields.includes(field)) throw new TypeError(`Unknown ${label} memory field "${field}"`)
-      update[field] = fieldValue(value, field)
+      update[field] = fieldValue(value, field, MAX_FIELD_LENGTH)
     }
     return update
   }
@@ -634,7 +631,7 @@ export function createMemoryStore(directory = join(homedir(), '.dsh', 'superagen
     for (const entry of entries) {
       const name = skillNameOf(scope, entry?.name)
       const description = fieldValue(entry?.description, 'skillDescription', MAX_SKILL_DESCRIPTION)
-      const content = fieldValue(entry?.content, 'skillContent')
+      const content = fieldValue(entry?.content, 'skillContent', MAX_FIELD_LENGTH)
       if (!description) {
         planned.push({ name, skipped: true })
         continue
@@ -672,7 +669,7 @@ export function createMemoryStore(directory = join(homedir(), '.dsh', 'superagen
 
   async function writeSkill(scope, projectRoot, changes) {
     const description = fieldValue(changes?.description, 'skillDescription', MAX_SKILL_DESCRIPTION)
-    const content = fieldValue(changes?.content, 'skillContent')
+    const content = fieldValue(changes?.content, 'skillContent', MAX_FIELD_LENGTH)
     if (!description) return undefined
     const name = skillNameOf(scope, changes?.name)
     const resolved = scope === 'project' ? projectRootOf(projectRoot) : undefined

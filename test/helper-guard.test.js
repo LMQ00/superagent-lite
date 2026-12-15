@@ -237,6 +237,8 @@ test('the reviewer guard refuses obvious shell writes outside ./tmp', () => {
   const { check } = registerReviewer(scope)
   assert.match(check({ name: 'bash', arguments: { command: 'echo x > notes.txt' } }), /outside \.\/tmp/)
   assert.match(check({ name: 'bash', arguments: { command: 'rm -rf src' } }), /outside \.\/tmp/)
+  assert.match(check({ name: 'bash', arguments: { command: "bash -lc 'rm -rf src'" } }), /outside \.\/tmp/)
+  assert.match(check({ name: 'bash', arguments: { command: 'cp -t /etc x' } }), /outside \.\/tmp/)
   assert.match(check({ name: 'bash', arguments: { command: 'git commit -m x' } }), /outside \.\/tmp|read-only/)
   assert.equal(check({ name: 'bash', arguments: { command: 'echo x > tmp/note.txt' } }), undefined)
   assert.equal(check({ name: 'bash', arguments: { command: 'npm test' } }), undefined)

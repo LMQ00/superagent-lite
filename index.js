@@ -14,7 +14,7 @@ import { createPullRequestTool } from './src/pull-request.js'
 import { createGitManager } from './src/git-actions.js'
 import { createDispatchGuard } from './src/turn-guard.js'
 import { createMessageRouterTool } from './src/message-router.js'
-import { createReportTool, reportToolName } from './src/report-tool.js'
+import { assertWorkspaceUnchanged, createReportTool, reportToolName, snapshotWorkspace } from './src/report-tool.js'
 import { forgetWorkerReopen, registerWorkerReopen } from './src/worker-reopen.js'
 import { isTmpWrite, shellWriteDenial } from './src/tmp-write.js'
 import { createSettingsPanelHandler } from './src/settings-panel.js'
@@ -365,7 +365,14 @@ export async function apply(ctx) {
         return undefined
       }
     }), ({ agent: candidate }) => candidate === agent && !reportOnly)
-    const report = registerConditional(createReportTool(ctx, agent, task.id, () => !state.frozen, () => { state.frozen = true }), () => reportOnly)
+    const reportSnapshot = reportOnly && task.git === false
+      ? await snapshotWorkspace(task.projectRoot).catch(error => {
+        ctx.logger.warn(`superagent-lite report snapshot: ${error instanceof Error ? error.message : String(error)}`)
+        return undefined
+      })
+      : undefined
+    const report = registerConditional(createReportTool(ctx, agent, task.id, () => !state.frozen, () => { state.frozen = true },
+      reportSnapshot ? () => assertWorkspaceUnchanged(task.projectRoot, reportSnapshot) : undefined), () => reportOnly)
     // A report task keeps its findings in the knowledge base instead of the
     // checkout, so only that mode gets the write tool.
     const knowledgeWrite = reportOnly ? registerConditional(createKnowledgeWriteTool(ctx), () => reportOnly) : undefined

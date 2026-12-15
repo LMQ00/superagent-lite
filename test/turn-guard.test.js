@@ -96,6 +96,20 @@ test('a status question is satisfied by worker_status or branch_status', () => {
   }
 })
 
+test('a mixed work request with a status question still needs a routing decision', () => {
+  const { guard, session, followups } = fixture()
+  const mixedInput = {
+    type: 'user/message',
+    data: { id: 'mixed-1', source: { kind: 'user' }, content: [{ type: 'text', text: 'Fix the login test and tell me the status?' }] },
+  }
+  guard.onEvent(session, mixedInput)
+  guard.onEvent(session, call(1, 'worker_status'))
+  guard.onEvent(session, result(1, 'worker_status'))
+  guard.onEvent(session, end(1))
+  guard.onIdle(session.id)
+  assert.equal(followups.length, 1)
+})
+
 test('branch removal is a routing decision for an explicit task', () => {
   const { guard, session, followups } = fixture()
   guard.onEvent(session, input)

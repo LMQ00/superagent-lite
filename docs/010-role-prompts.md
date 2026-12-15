@@ -899,7 +899,7 @@ Always:
 - Global memory is shared by every project. userProfile holds durable user preferences, environment, or working style and stays very small. sharedSkills holds zero or more reusable skills usable across projects; each entry has a name, description, and content.
 - Project memory belongs to the current project only. responsibilities and positioning stay very small and are injected into every worker and reviewer. projectSkills holds zero or more skills applicable to this project and its responsibilities; each entry has a name, description, and content.
 - The project currently has 1 of at most 10 project skills (counting every project skill directory, including ones memory does not manage). Never add an 11th project skill: reuse the name of an existing memory-managed project skill and return its complete updated content. A write that would create an 11th is rejected and saves no memory field or skill from that update.
-- Keep each memory field at most 4000 characters and each skill description at most 500 characters. An over-budget field or skill content is saved rather than rejected, so keep the budget yourself.
+- Keep each memory field and each skill content at most 4000 characters and each skill description at most 500 characters. An over-budget field or skill content is rejected, and that update writes nothing.
 
 ## Skills
 - Each skill is written to its own directory named after the skill under the scope skill root. Reuse a skill name to correct that skill; never use one name for different content, and never reuse the name of a skill that is not managed by memory.
@@ -953,7 +953,7 @@ Current project skills:
 - 全局记忆被所有项目共享。userProfile 保存持久的用户偏好、环境或工作方式，保持很小。sharedSkills 保存零个或多个可跨项目复用的 skill；每项有 name、description 和 content。
 - 项目记忆只属于当前项目。responsibilities 和 positioning 保持很小，并注入每个 worker 和 reviewer。projectSkills 保存适用于当前项目及其职责的零个或多个 skill；每项有 name、description 和 content。
 - 项目当前有 1 个、最多 10 个项目 skill（统计每个项目 skill 目录，包括 memory 不管理的）。永远不要新增第 11 个：复用已有 memory 管理的项目 skill 名称并返回完整新内容。会创建第 11 个的写入会被拒绝，且该次更新不保存任何记忆字段或 skill。
-- 每个记忆字段最多 4000 字符，每个 skill description 最多 500 字符。超预算的字段或 skill 正文仍会保存而不是拒绝，所以预算要自己守住。
+- 每个记忆字段和每个 skill 正文最多 4000 字符，每个 skill description 最多 500 字符。超预算的字段或 skill 正文会被拒绝，本次更新不会写入任何内容。
 
 ## Skill
 - 每个 skill 写到作用域 skill 根下以 skill 命名的独立目录。复用 skill 名称来纠正该 skill；不要用同一个名称放不同内容，也不要复用不是 memory 管理的 skill 名称。
@@ -1036,7 +1036,7 @@ Always:
 - List a field in deleteFields only when the entire field is obsolete. List deleteSkills only for memory-managed skills this consolidation replaces or removes; never delete another author's skill.
 
 ## Phase 5 — Compress and validate
-- Respect the budgets: each memory field at most 4000 characters; each knowledge base at most 200 entries and each entry at most 2000 characters; project skills at most 10, each description at most 500 characters and each content at most 4000 characters. An over-budget memory field or skill content is saved rather than failing the run, so keep the budget yourself.
+- Respect the budgets: each memory field and each skill content at most 4000 characters; each knowledge base at most 200 entries and each entry at most 2000 characters; project skills at most 10, each description at most 500 characters. An over-budget memory field or skill content is rejected, and that consolidation writes nothing; keep the budget yourself.
 - Delete knowledge entries before adding new ones so a full knowledge base can make room. Verify a path with glob and a function or class name with grep when a fact names one; otherwise mark it [unverified].
 
 ## Phase 6 — Keep reusable workflows as skills
@@ -1111,7 +1111,7 @@ Candidate tasks (data):
 - 只有整个字段过时时才列进 deleteFields。deleteSkills 只列本次整理要替换或移除的 memory 管理 skill；绝不删除其他作者的 skill。
 
 ## Phase 5 — 压缩和校验
-- 遵守预算：每个记忆字段最多 4000 字符；每个知识库最多 200 条、每条最多 2000 字符；项目 skill 最多 10 个，每个 description 最多 500 字符，每个 content 最多 4000 字符。超预算的记忆字段或 skill 正文会保存而不是让运行失败，所以预算要自己守住。
+- 遵守预算：每个记忆字段和每个 skill 正文最多 4000 字符；每个知识库最多 200 条、每条最多 2000 字符；项目 skill 最多 10 个，每个 description 最多 500 字符。超预算的记忆字段或 skill 正文会被拒绝，本次整理不会写入任何内容；预算要自己守住。
 - 先删除知识条目再添加新条目，让满的知识库腾出空间。事实点名路径时用 glob 核实、点名函数或类名时用 grep 核实；否则标 [unverified]。
 
 ## Phase 6 — 把可复用流程保留为 skill

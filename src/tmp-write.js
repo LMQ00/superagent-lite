@@ -102,9 +102,23 @@ function insideTmp(root, target) {
   return isTmpWrite(root, target)
 }
 
+function copyDestination(args) {
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]
+    if (arg === '-t' || arg === '--target-directory') return args[index + 1]
+    if (arg.startsWith('--target-directory=')) return arg.slice('--target-directory='.length)
+    if (arg.startsWith('-t') && arg.length > 2 && !arg.startsWith('--')) return arg.slice(2)
+    if (/^-[A-Za-z]*t$/.test(arg)) return args[index + 1]
+  }
+  const operands = optionArgs(args)
+  return operands.at(-1)
+}
+
 function commandWriteDenial(name, args, root, depth) {
   if (SHELLS.has(name)) {
-    const index = args.findIndex(arg => arg === '-c' || arg === '-Command' || arg === '-command' || arg === '/C')
+    const index = args.findIndex(arg =>
+      arg === '-c' || /^\/[cC]$/.test(arg) || /^-[A-Za-z]*c[A-Za-z]*$/.test(arg) ||
+      /^-(?:command)$/i.test(arg))
     if (index >= 0 && args[index + 1]) return checkCommandWords(args[index + 1], root, depth + 1)
     return undefined
   }
@@ -115,11 +129,8 @@ function commandWriteDenial(name, args, root, depth) {
     return undefined
   }
   if (SHELL_COPIERS.has(name)) {
-    const targets = optionArgs(args)
-    if (targets.length > 0 && !args.includes('-t') && !args.includes('--target-directory')) {
-      const destination = targets.at(-1)
-      if (!insideTmp(root, destination)) return `${name} writes outside ./tmp: ${destination}`
-    }
+    const destination = copyDestination(args)
+    if (destination && !insideTmp(root, destination)) return `${name} writes outside ./tmp: ${destination}`
     return undefined
   }
   if (SHELL_MULTI_WRITERS.has(name)) {

@@ -328,7 +328,7 @@ test('the Dream prompt carries the fixed phases, tool-first inputs and filtered 
   assert.match(prompt, /- manual-skill \(author: none; SKILL\.md: .*manual-skill\/SKILL\.md\)/)
   assert.match(prompt, /2 of at most 10 project skills/)
   assert.match(prompt, /at most 4000 characters/)
-  assert.match(prompt, /An over-budget memory field or skill content is saved rather than failing the run/)
+  assert.match(prompt, /An over-budget memory field or skill content is rejected, and that consolidation writes nothing/)
   assert.match(prompt, /at most 200 entries/)
   assert.match(prompt, /at most 2000 characters/)
   assert.match(prompt, /at most 500 characters/)
@@ -460,7 +460,7 @@ test('runMemoryConsolidation merges fields, writes skills, deletes stale content
   assert.equal(result.summary.health.projectSkills, 1)
 })
 
-test('Dream saves memory fields and skill content beyond the 4000-character budget instead of failing', async () => {
+test('Dream rejects memory fields and skill content beyond the 4000-character budget and writes nothing', async () => {
   const projectRoot = join(home, 'long-field-project')
   await store.writeProject(projectRoot, { positioning: 'Existing positioning.' })
   const longField = 'x'.repeat(4_001)
@@ -470,15 +470,13 @@ test('Dream saves memory fields and skill content beyond the 4000-character budg
     projectSkills: [{ name: 'long-body-skill', description: 'Long body.', content: longBody }],
   })
   const { ctx } = consolidationContext(value)
-  const result = await runMemoryConsolidation(ctx, {
+  await assert.rejects(runMemoryConsolidation(ctx, {
     projectRoot, parent: routerAgent(), trigger: 'manual', tasks: [], now: NOW,
-  })
-  assert.equal((await store.readProject(projectRoot)).responsibilities, longField,
-    'an over-budget memory field is saved instead of failing the run')
-  assert.equal((await store.readSkill('project', projectRoot, 'long-body-skill')).content, longBody,
-    'over-budget skill content is saved instead of failing the run')
-  assert.deepEqual(result.changed.memory, ['responsibilities'])
-  assert.deepEqual(result.changed.skills, [{ scope: 'project', name: 'long-body-skill' }])
+  }), /exceeded 4000 characters/)
+  assert.equal((await store.readProject(projectRoot)).responsibilities, '',
+    'an over-budget memory field fails the run and writes nothing')
+  assert.equal(await store.readSkill('project', projectRoot, 'long-body-skill'), undefined,
+    'over-budget skill content fails the run and writes nothing')
 })
 
 test('a consolidation with nothing to inspect returns a no-op without starting a model', async () => {

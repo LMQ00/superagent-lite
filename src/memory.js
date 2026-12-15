@@ -236,7 +236,7 @@ export function memoryPrompt({
     '- Global memory is shared by every project. userProfile holds durable user preferences, environment, or working style and stays very small. sharedSkills holds zero or more reusable skills usable across projects; each entry has a name, description, and content.',
     '- Project memory belongs to the current project only. responsibilities and positioning stay very small and are injected into every worker and reviewer. projectSkills holds zero or more skills applicable to this project and its responsibilities; each entry has a name, description, and content.',
     `- The project currently has ${projectSkillCount} of at most ${MAX_PROJECT_SKILLS} project skills (counting every project skill directory, including ones memory does not manage). Never add an ${MAX_PROJECT_SKILLS + 1}th project skill: reuse the name of an existing memory-managed project skill and return its complete updated content. A write that would create an ${MAX_PROJECT_SKILLS + 1}th is rejected and saves no memory field or skill from that update.`,
-    `- Keep each memory field at most ${memoryRole.maxField} characters and each skill description at most ${memoryRole.maxSkillDescription} characters. An over-budget field or skill content is saved rather than rejected, so keep the budget yourself.`,
+    `- Keep each memory field and each skill content at most ${memoryRole.maxField} characters and each skill description at most ${memoryRole.maxSkillDescription} characters. An over-budget field or skill content is rejected, and that update writes nothing.`,
     '',
     '## Skills',
     '- Each skill is written to its own directory named after the skill under the scope skill root. Reuse a skill name to correct that skill; never use one name for different content, and never reuse the name of a skill that is not managed by memory.',
@@ -295,7 +295,7 @@ function skillEntries(value, field) {
     return {
       name,
       description: skillTextField(entry.description, 'description', MAX_SKILL_DESCRIPTION),
-      content: skillTextField(entry.content, 'content'),
+      content: skillTextField(entry.content, 'content', MAX_FIELD_LENGTH),
     }
   })
 }
@@ -308,7 +308,9 @@ export function memoryUpdate(structured) {
   for (const field of [...GLOBAL_FIELDS, ...PROJECT_FIELDS]) {
     const value = structured[field]
     if (typeof value !== 'string') throw new Error(`Memory role did not return field "${field}"`)
-    fields[field] = value.trim()
+    const text = value.trim()
+    if (text.length > MAX_FIELD_LENGTH) throw new Error(`Memory field "${field}" exceeded ${MAX_FIELD_LENGTH} characters`)
+    fields[field] = text
   }
   return {
     fields,

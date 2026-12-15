@@ -155,6 +155,19 @@ test('a pull-request merge task records the repository without merging the targe
   assert.doesNotMatch(text, /Mode: change/)
 })
 
+test('a pull-request merge follow-up keeps pull-request rules without worktree or review', () => {
+  const text = buildFollowUpUpdate({
+    text: 'Use owner/repo for the pull request.',
+    record: { mode: 'merge', mergeOperation: 'pull-request', git: true, baseBranch: 'main' },
+    land: true,
+  })
+  assert.equal(text.split('\n')[0], 'You are the merge worker.')
+  assert.match(text, /This is a pull request task: do not create a worktree, commit, or request review/)
+  assert.match(text, /record the repository with request_pull_request/)
+  assert.match(text, /request_pull_request pushes each recorded target branch separately/)
+  assert.doesNotMatch(text, /create_worktree|review_worker_commit|request_merge/)
+})
+
 test('authorization language inside the requirements does not authorize landing', () => {
   const text = buildWorkerPrompt({
     title: 'Quoted authorization',

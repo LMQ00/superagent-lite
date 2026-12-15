@@ -75,6 +75,12 @@ export function buildFollowUpUpdate({ text, record, land, switchedToGit = false,
   }
   if (record.mode === 'report') {
     rules.push('- This is a report-only task: do not create a worktree or commit, and when the update is answered, call report_task once with the updated conclusion and evidence.')
+  } else if (record.mode === 'merge' && record.mergeOperation === 'pull-request') {
+    rules.push(
+      '- This is a pull request task: do not create a worktree, commit, or request review; when the update is answered, record the repository with request_pull_request and end with message_router.',
+      `- ${landingRule(land, record.baseBranch, 'pull-request')}`,
+      `- ${landingAuthorizationRule()}`,
+    )
   } else {
     rules.push(
       `- ${record.git === false ? nonGitLandingRule() : landingRule(land, record.baseBranch, record.mode)}`,

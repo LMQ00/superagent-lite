@@ -16,6 +16,8 @@ const QUESTION_WORD = /^(?:what|how|which|where|when|who|is|are|do|does|did|any|
 const STATUS_STRONG = /\b(?:status|state|progress|happening|going|done|finished)\b|状态|进度|情况|怎么样|怎样|有哪些/i
 const STATUS_NOUN = /\b(?:status|state|progress|happening|going|done|finished|workers?|tasks?|branches?|worktrees?)\b|状态|进度|情况|任务|worker|分支|工作树|怎么样|怎样|有哪些/i
 const WORK_VERB = /\b(?:fix|add|change|update|remove|delete|merge|revert|open|create|implement|write|edit|push|commit|build|compile|run|investigate|diagnose|verify|refactor|test|review)\b|改|修|加|增加|删除|删|合并|回退|撤销|开|提|实现|写|编辑|推送|提交|编译|构建|运行|调查|核实|验证|审查|测试/i
+const WORK_START = /^(?:please\s+|帮我|请|麻烦)?(?:fix|add|change|update|remove|delete|merge|revert|open|create|implement|write|edit|push|commit|build|compile|run|investigate|diagnose|verify|refactor|test|review|改|修|加|增加|删除|删|合并|回退|撤销|开|提|实现|写|编辑|推送|提交|编译|构建|运行|调查|核实|验证|审查|测试)/i
+const CONJUNCTION = /\b(?:and|then|also)\b|并|然后|而且|同时|，|,/i
 
 function messageText(data) {
   if (typeof data?.text === 'string') return data.text
@@ -31,9 +33,13 @@ function messageText(data) {
 function isStatusQuery(data) {
   const text = messageText(data).trim()
   if (!text) return false
+  if (WORK_START.test(text)) return false
   const question = QUESTION_WORD.test(text) || /[?？]/.test(text)
   if (!question || !STATUS_NOUN.test(text)) return false
-  return STATUS_STRONG.test(text) || !WORK_VERB.test(text)
+  if (WORK_VERB.test(text)) {
+    if (!STATUS_STRONG.test(text) || CONJUNCTION.test(text)) return false
+  }
+  return true
 }
 
 function emptyCounts() {

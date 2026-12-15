@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto'
+import { readdir, readFile, readlink } from 'node:fs/promises'
+import { join } from 'node:path'
 import { taskForSession, updateTask } from './task-store.js'
 import { runCommand } from './process.js'
 import { imageBlocks, imagesParameter } from './message-images.js'
@@ -5,7 +8,39 @@ import { isUntrackedTmpChange } from './tmp-write.js'
 
 export const reportToolName = 'report_task'
 
-export function createReportTool(ctx, agent, taskId, admit, onReported) {
+export async function snapshotWorkspace(root) {
+  const snapshot = new Map()
+  async function walk(directory, prefix) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name
+      if (relative === 'tmp') continue
+      const full = join(directory, entry.name)
+      if (entry.isDirectory()) await walk(full, relative)
+      else if (entry.isSymbolicLink()) snapshot.set(relative, `link:${await readlink(full)}`)
+      else if (entry.isFile()) {
+        snapshot.set(relative, createHash('sha256').update(await readFile(full)).digest('hex'))
+      }
+    }
+  }
+  await walk(root, '')
+  return snapshot
+}
+
+export async function assertWorkspaceUnchanged(root, snapshot) {
+  const current = await snapshotWorkspace(root)
+  let changed = current.size !== snapshot.size
+  if (!changed) {
+    for (const [file, hash] of snapshot) {
+      if (current.get(file) !== hash) {
+        changed = true
+        break
+      }
+    }
+  }
+  if (changed) throw new Error('Report-only tasks must leave the project checkout unchanged')
+}
+
+export function createReportTool(ctx, agent, taskId, admit, onReported, verifyCheckout) {
   return {
     name: reportToolName,
     description: 'Finish a report-only task: send the router the conclusion and evidence of a diagnosis, analysis, lookup, compile, build, command run, or read-only inspection. Use it instead of creating a worktree, committing, or requesting review; it ends the task without a branch, commit, review, or pull request.\n\nTo attach a local screenshot or diagram, pass its PNG/JPEG/WebP/GIF path in images; the router model must accept image input, and a path cannot be a URL or a GUI upload.',
@@ -42,6 +77,8 @@ export function createReportTool(ctx, agent, taskId, admit, onReported) {
         if (dirty.split('\n').some(line => line && line !== '?? .agents/worktrees/.gitignore' && !isUntrackedTmpChange(line))) {
           throw new Error('Report-only tasks must leave the project checkout unchanged')
         }
+      } else if (verifyCheckout) {
+        await verifyCheckout()
       }
       const message = `Report-only task ${taskId} (no branch, commit, review, or pull request):\n${text}`
       const imageContent = await imageBlocks(ctx, images, ctx.workingDirectory?.get(agent.session), exec.signal)
