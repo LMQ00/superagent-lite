@@ -8,6 +8,7 @@ import { runCommand } from './process.js'
 import { validateDispatchArguments } from './validation.js'
 import { attachmentPathLines, collectUserAttachments } from './input-attachments.js'
 import { isUntrackedTmpChange } from './tmp-write.js'
+import { isPullRequestMergeTask } from './worker-prompt.js'
 
 const TASK_ID = /^[a-f0-9]{16}$/
 const ACTIVE_MERGE_STATUSES = new Set(['starting', 'running', 'resuming'])
@@ -131,8 +132,15 @@ async function appendMergeRequest(ctx, parent, task, { text, operation, branches
       if (conflict) {
         throw new Error(`The branch "${conflict}" is already a ${operation === 'revert' ? 'merge' : 'revert'} target of this task; finish that request instead of reversing it in the same worker`)
       }
-      if (operation === 'revert' && latest.deliveryIntent === 'pull-request') {
+      const pullRequestTask = isPullRequestMergeTask(latest)
+      if (operation === 'pull-request' && !pullRequestTask) {
+        throw new Error('The running merge task records a merge or revert; wait for it to finish or stop it before dispatching pull requests as a new merge task')
+      }
+      if (operation === 'revert' && pullRequestTask) {
         throw new Error('The running merge task records pull requests; a revert is delivered by merging, so wait for it to finish and dispatch the revert as a new merge task')
+      }
+      if (operation === 'merge' && pullRequestTask) {
+        throw new Error('The running merge task records pull requests; wait for it to finish and dispatch the merge as a new merge task')
       }
       targets = [...current, ...added.filter(branch => !current.includes(branch))]
       return {

@@ -342,6 +342,48 @@ test('mode=merge operation=revert appends its target to a running merge worker',
   assert.equal(task.followUps[0].text, 'Also undo the merge of the extra branch.')
 })
 
+test('mode=merge operation=pull-request is refused while a merge worker is running', async () => {
+  const facts = await repoFixture('pull-request-running-merge')
+  const mergeId = '4444444444444445'
+  await createTask({
+    id: mergeId,
+    title: 'Merge the delivered branch',
+    task: 'Merge the delivered branch into main.',
+    mode: 'merge',
+    mergeOperation: 'merge',
+    land: true,
+    landAuthorizedAt: new Date().toISOString(),
+    landAuthorizedVia: 'dispatch',
+    mergeBranches: [facts.branch],
+    parentSessionId: 'router',
+    projectRoot: facts.repo,
+    baseCommit: facts.baseCommit,
+    baseBranch: 'main',
+    workerSessionId: 'worker-merge-running',
+    status: 'running',
+    createdAt: new Date().toISOString(),
+  })
+  const { ctx, activations, sends } = context(facts.repo)
+  await assert.rejects(
+    createDispatchTool(ctx).execute({
+      mode: 'merge',
+      operation: 'pull-request',
+      title: 'Open pull requests',
+      worktreeName: 'open-pull-requests',
+      project: facts.repo,
+      task: 'Open a pull request for the delivered branch.',
+      land: true,
+      branches: [facts.branch],
+    }, exec('pull-request-during-merge')),
+    /running merge task records a merge or revert/,
+  )
+  const task = await readTask(mergeId)
+  assert.equal(task.mergeOperation, 'merge')
+  assert.equal(task.followUps, undefined)
+  assert.equal(activations.length, 0)
+  assert.equal(sends.length, 0)
+})
+
 test('mode=merge operation=revert refuses a branch merged after the running worker started', async () => {
   const facts = await repoFixture('revert-late')
   const late = 'sl-revert-late-merged'

@@ -202,7 +202,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 5. 重载或重启 DSH Web；如果升级同时重装了 DSH，启动日志出现 `superagent-lite host patch: applied ...; restart DSH to load it` 时再重启一次，让 Host 导入补好的 subagent bundle。这条日志只属于 npm 安装；桌面版和只读安装不会写补丁，而是在「项目任务」面板显示只读提示。
 6. 打开「项目任务」，确认已有 Task 和分支仍在列表里。
 
-升级不改写 Task 或记忆文件，它们留在 `~/.dsh/superagent-lite/`；全局和项目 skill 也保留在各自的 skill 目录，旧的固定名字在下次 memory 写入时补上 `author: memory`。重启时仍在运行的 Worker 可能显示「未确认」；Worker Session 可用时可以用 `continue_worker` 继续，否则需要重新派发。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动时扫描一次，之后派发、Worker 结束、停止任务或保存设置触发的启动队列也会扫描：读 Review 记录、worker 分支和 Worktree HEAD，Review 通过且 HEAD 与 `review.head` 一致时落为 `awaiting-merge`，否则落为 `failed`，回收在 Task 锁内复核，不碰真正在跑的会话；`ownerPid` 属于其他仍存活插件进程的记录也不会被回收或启动，升级或重载期间其他未重启 DSH 的对话不受影响（`src/board.js:140-158`、`src/launch-queue.js:54-134`、`src/launch-queue.js:248-271`、`index.js:520-521`）。
+升级不改写 Task 或记忆文件，它们留在 `~/.dsh/superagent-lite/`；全局和项目 skill 也保留在各自的 skill 目录，旧的固定名字在下次 memory 写入时补上 `author: memory`。重启时仍在运行的 Worker 可能显示「未确认」；Worker Session 可用时可以用 `continue_worker` 继续，否则需要重新派发。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动时扫描一次，之后派发、Worker 结束、停止任务或保存设置触发的启动队列也会扫描：读 Review 记录、worker 分支和 Worktree HEAD，Review 通过且 HEAD 与 `review.head` 一致时落为 `awaiting-merge`，否则落为 `failed`，回收在 Task 锁内复核，不碰真正在跑的会话；`ownerPid` 属于其他仍存活插件进程的记录也不会被回收或启动，升级或重载期间其他未重启 DSH 的对话不受影响（`src/board.js:140-158`、`src/launch-queue.js:54-134`、`src/launch-queue.js:249-272`、`index.js:520-521`）。
 
 回滚：停用 bundle，检出上一个 commit，必要时恢复备份，再重载 DSH Web。
 
@@ -282,6 +282,8 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | `Merge only a branch recorded in this task's merge targets` | merge worker 只能合并任务记录里的目标；用户点名目标时由 Router 写进 `branches`，没有点名时默认使用所有未合并的 worker 分支 |
 | `Revert only a branch recorded in this task's revert targets` | `operation=revert` 的 worker 只能回退 `revertBranches` 里的分支；由 Router 在 `branches` 中给出 |
 | `The revert target branch "<name>" is not merged into the base branch; only a branch merged with a merge commit can be reverted` | 回退只能撤销已合入 base 且带 merge commit 的分支；先确认该分支已经合并，fast-forward 合入的分支没有 merge commit 可回退 |
+| `The running merge task records a merge or revert; wait for it to finish or stop it before dispatching pull requests as a new merge task` | 运行中的 merge worker 处理合并/回退，不能在同一 Task 里改做 PR；等它结束、停止它，或等结束后新派发 `operation=pull-request` 的 merge 任务 |
+| `The running merge task records pull requests; wait for it to finish and dispatch the merge as a new merge task` | 运行中的 merge worker 是 PR 任务，不能追加合并目标；等它结束或停止后新派发 merge 任务 |
 | `The revert target branch "<name>" is not merged into the running merge worker's base commit <hash>; ... The branch was merged after this worker started; wait for it to finish and dispatch the revert as a new merge task` | 该分支在运行中的 merge worker 启动之后才合入 base，不在它的分支历史里；等它结束再作为新 merge 任务回退，或停止后重新派发 |
 | `This merge task records delivery with request_merge or request_pull_request; ...` | merge worker 的 shell 落地一律拒绝；用 `request_merge` 或 `request_pull_request` 记录意图，由插件在审查通过后执行 |
 | `This task records a pull request; do not merge the target branches into one branch` | PR 任务不能合并目标分支；一个 PR 只对应一个分支，多个分支要逐个开 PR |

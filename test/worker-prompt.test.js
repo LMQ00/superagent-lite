@@ -296,6 +296,31 @@ test('every dispatched worker message opens with the role it is', () => {
   })), 'You are the merge worker.')
 })
 
+test('legacy pull-request merge records without mergeOperation still use PR rules', () => {
+  const text = buildWorkerPrompt({
+    title: 'Open pull requests',
+    project: '/projects/alpha',
+    baseBranch: 'main',
+    task: 'Open one pull request per delivered branch in owner/repo.',
+    mode: 'merge',
+    land: true,
+    deliveryIntent: 'pull-request',
+    branches: ['sl-one'],
+  })
+  assert.equal(text.split('\n')[0], 'You are the merge worker.')
+  assert.match(text, /Pull request targets \(in this order\):/)
+  assert.match(text, /Call request_pull_request once with the repository named in Requirements\./)
+  assert.doesNotMatch(text, /create_worktree|merge_branch|revert_branch|request_merge|review_worker_commit/)
+  const update = buildFollowUpUpdate({
+    text: 'Use owner/repo.',
+    record: { mode: 'merge', deliveryIntent: 'pull-request', git: true, baseBranch: 'main' },
+    land: true,
+  })
+  assert.match(update, /This is a pull request task: do not create a worktree, commit, or request review/)
+  assert.match(update, /request_pull_request pushes each recorded target branch separately/)
+  assert.doesNotMatch(update, /create_worktree|review_worker_commit|request_merge/)
+})
+
 test('a follow-up message opens with the same role as its task', () => {
   const firstLine = text => text.split('\n')[0]
   const record = { mode: 'change', git: true, baseBranch: 'main' }

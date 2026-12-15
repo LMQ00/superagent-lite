@@ -61,6 +61,11 @@ function roleDeclaration(mode) {
   return ROLE_DECLARATION[mode] ?? ROLE_DECLARATION.change
 }
 
+export function isPullRequestMergeTask(record) {
+  return record?.mode === 'merge' &&
+    (record.mergeOperation === 'pull-request' || record.deliveryIntent === 'pull-request')
+}
+
 // A follow-up that reaches a worker during its active turn carries only the
 // update and the rules that still apply; it must not repeat the dispatch setup.
 export function buildFollowUpUpdate({ text, record, land, switchedToGit = false, attachmentPaths = [] }) {
@@ -75,7 +80,7 @@ export function buildFollowUpUpdate({ text, record, land, switchedToGit = false,
   }
   if (record.mode === 'report') {
     rules.push('- This is a report-only task: do not create a worktree or commit, and when the update is answered, call report_task once with the updated conclusion and evidence.')
-  } else if (record.mode === 'merge' && record.mergeOperation === 'pull-request') {
+  } else if (isPullRequestMergeTask(record)) {
     rules.push(
       '- This is a pull request task: do not create a worktree, commit, or request review; when the update is answered, record the repository with request_pull_request and end with message_router.',
       `- ${landingRule(land, record.baseBranch, 'pull-request')}`,
@@ -105,7 +110,7 @@ function revertTargets(branches) {
   return branches.map(branch => `- ${branch}`)
 }
 
-export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'change', land = false, branches = [], revertBranches = [], operation, git = true, attachments = [] }) {
+export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'change', land = false, branches = [], revertBranches = [], operation, deliveryIntent, git = true, attachments = [] }) {
   const role = roleDeclaration(mode)
   const attachmentSection = attachmentPathLines(attachments)
   const header = [
@@ -153,7 +158,9 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
     ].join('\n')
   }
   if (mode === 'merge') {
-    const mergeOperation = operation ?? (Array.isArray(revertBranches) && revertBranches.length > 0 && branches.length === 0 ? 'revert' : 'merge')
+    const mergeOperation = operation ?? (deliveryIntent === 'pull-request'
+      ? 'pull-request'
+      : Array.isArray(revertBranches) && revertBranches.length > 0 && branches.length === 0 ? 'revert' : 'merge')
     if (mergeOperation === 'pull-request') {
       return [
         role,

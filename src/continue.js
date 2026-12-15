@@ -9,7 +9,7 @@ import { adoptGitTask } from './git-mode.js'
 import { validateLandFlag } from './validation.js'
 import { attachmentPathLines, collectUserAttachments } from './input-attachments.js'
 import { fileBlocksFromReferences, imageBlocksFromReferences } from './message-images.js'
-import { buildFollowUpUpdate, DATA_RULES } from './worker-prompt.js'
+import { buildFollowUpUpdate, DATA_RULES, isPullRequestMergeTask } from './worker-prompt.js'
 import { reopenWorker } from './worker-reopen.js'
 
 // `resuming` may be retried: a follow-up there joins the resume already in
@@ -316,8 +316,9 @@ function resumingPrompt(record, text, replayRequirements, land, git = record.git
   const commit = baseCommit ?? record.baseCommit
   const base = record.baseBranch ?? sourceBranch
   const baseLine = base ? `${base}${commit ? ` (${commit})` : ''}` : commit ?? 'unknown'
-  const landingMode = record.mode === 'merge' && record.mergeOperation === 'pull-request' ? 'pull-request' : mode
-  if (record.mode === 'merge' && record.mergeOperation === 'pull-request') {
+  const pullRequestTask = isPullRequestMergeTask(record)
+  const landingMode = pullRequestTask ? 'pull-request' : mode
+  if (pullRequestTask) {
     return [
       `You are the ${role}.`,
       '',

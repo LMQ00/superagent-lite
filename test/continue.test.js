@@ -201,6 +201,25 @@ test('a pull-request merge task resumes with pull-request rules and no worktree 
   assert.doesNotMatch(text, /create_worktree|review_worker_commit|request_merge/)
 })
 
+test('a legacy pull-request merge task without mergeOperation resumes as pull-request', async () => {
+  const { createContinueTool } = await import('../src/continue.js')
+  const { updateTask } = await import('../src/task-store.js')
+  const id = '50000000000000ab'
+  await taskFixture(id, 'failed')
+  await updateTask(id, { mode: 'merge', deliveryIntent: 'pull-request', land: true })
+  const sends = []
+  const tool = createContinueTool(context(sends))
+  await tool.execute({ taskId: id, task: 'Use owner/repo for the pull request.' }, {
+    agent: { id: 'router' }, signal: new AbortController().signal,
+  })
+  const text = sends[0].text
+  assert.equal(text.split('\n')[0], 'You are the merge worker.')
+  assert.match(text, /pull-request task; no worktree, commit, or review/)
+  assert.match(text, /record the repository with request_pull_request/)
+  assert.match(text, /request_pull_request pushes each recorded target branch separately/)
+  assert.doesNotMatch(text, /create_worktree|review_worker_commit|request_merge/)
+})
+
 test('continue_worker rejects a landing flag that is not boolean', async () => {
   const { createContinueTool } = await import('../src/continue.js')
   const id = '6666666666666666'
