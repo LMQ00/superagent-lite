@@ -146,6 +146,12 @@ test('a report-only task completes through report_task without a branch, commit,
   assert.match(guard({ name: 'bash', arguments: { command: 'cp -t /etc x' } }), /may write only under \.\/tmp/)
   assert.equal(guard({ name: 'bash', arguments: { command: 'echo x > tmp/note.txt' } }), undefined)
   assert.equal(guard({ name: 'bash', arguments: { command: 'git status' } }), undefined)
+  for (const command of [
+    'git branch', 'git branch -r', 'git branch -vv', 'git branch -l', 'git branch --sort refname',
+    'git tag', 'git tag -n5', 'git tag -v v1.0.0', 'git tag --verify v1.0.0', 'git remote',
+  ]) {
+    assert.equal(guard({ name: 'bash', arguments: { command } }), undefined, command)
+  }
   assert.match(guard({ name: 'write' }), /Report-only tasks/)
   assert.match(guard({ name: 'edit' }), /Report-only tasks/)
   assert.equal(guard({ name: 'write', arguments: { file_path: join(repo, 'tmp', 'scratch.txt') } }), undefined)

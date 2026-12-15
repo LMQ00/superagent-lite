@@ -130,15 +130,15 @@ Router 的只读分支与 worktree 查询模块。`createBranchStatusTool` 提�
 
 ### `src/review-scope.js`
 
-定义 Reviewer 的「改动」：Git 项目是 Worktree 加 `base..head`，非 Git 项目是整个项目根的工作区。Reviewer 可以读取任意文件和运行任意命令；git 规则按子命令和参数区分：只读子命令直接放行，`branch`、`tag`、`stash`、`worktree`、`remote`、`config` 等混合子命令由参数判断只读写法（如 `git branch --list` 放行、`git branch dev` 被拒），其余子命令一律拒绝；并记录 Reviewer 是否真的读过 diff、改动文件或项目文件（`src/review-scope.js:1-451`）。
+定义 Reviewer 的「改动」：Git 项目是 Worktree 加 `base..head`，非 Git 项目是整个项目根的工作区。Reviewer 可以读取任意文件和运行任意命令；git 规则按子命令和参数区分：只读子命令直接放行，`branch`、`tag`、`stash`、`worktree`、`remote`、`config` 等混合子命令由参数判断只读写法（如 `git branch --list` 放行、`git branch dev` 被拒），其余子命令一律拒绝；并记录 Reviewer 是否真的读过 diff、改动文件或项目文件（`src/review-scope.js:1-462`）。
 
 ### `src/helper-guard.js`
 
-维护待认领 helper 队列并安装 guard。记忆对话没有审查范围，保持只读：放行只读工具集（`structured_output`、`read`、`read_image`、`glob`、`grep`、`skill`、`read_page`、`web_fetch`、`web_search`、`x_search`、`job_output`、`job_list`、`knowledge_query`、`knowledge_get`）和受限 shell，并强制 Session 的 `read-only` 沙箱；`skill` 只读取 catalog 中按名加载的 skill 正文，不写文件。helper 里的 `knowledge_write` 只对 memory 角色和 Dream 放行（report worker 的写入工具由 `index.js` 按模式单独注册）；`knowledge_query` / `knowledge_get` 是应用级工具，不依赖 helper 作用域。Reviewer 带审查范围时改用审查 guard：`write` / `edit` 只允许写 Worktree 下 `./tmp`，其余继承工具放行，shell 命令先交给 `review-scope` 检查 git 分支、引用与历史的变更，再用 `shellWriteDenial` 拒绝明显的 `./tmp` 外写操作（`src/helper-guard.js:7-22`、`src/helper-guard.js:94-144`、`index.js:47-51`、`src/tmp-write.js:1-209`）。
+维护待认领 helper 队列并安装 guard。记忆对话没有审查范围，保持只读：放行只读工具集（`structured_output`、`read`、`read_image`、`glob`、`grep`、`skill`、`read_page`、`web_fetch`、`web_search`、`x_search`、`job_output`、`job_list`、`knowledge_query`、`knowledge_get`）和受限 shell，并强制 Session 的 `read-only` 沙箱；`skill` 只读取 catalog 中按名加载的 skill 正文，不写文件。helper 里的 `knowledge_write` 只对 memory 角色和 Dream 放行（report worker 的写入工具由 `index.js` 按模式单独注册）；`knowledge_query` / `knowledge_get` 是应用级工具，不依赖 helper 作用域。Reviewer 带审查范围时改用审查 guard：`write` / `edit` 只允许写 Worktree 下 `./tmp`，其余继承工具放行，shell 命令先交给 `review-scope` 检查 git 分支、引用与历史的变更，再用 `shellWriteDenial` 拒绝明显的 `./tmp` 外写操作（`src/helper-guard.js:7-22`、`src/helper-guard.js:94-144`、`index.js:47-51`、`src/tmp-write.js:1-185`）。
 
 ### `src/tmp-write.js`
 
-报告和审查角色的临时文件范围：`isTmpWrite(root, file)` 判断 `write` / `edit` 的目标是否在 `root/tmp` 内并拒绝 `..` 越界；`shellWriteDenial(command, root)` 是保守的 shell 写 tripwire：拒绝 `./tmp` 外的重定向及 `rm`/`cp`/`mv`/`touch`/`tee`、会改 checkout 的 `git` 子命令等明显写操作，放行只读命令与构建/测试命令，由 report（`index.js`）与 reviewer（`helper-guard.js`）守卫调用；`ensureTmpFolder(root)` 在 worker 启动（项目根）和 reviewer 启动（Worktree 或项目根）前创建缺失的 `./tmp`；`isUntrackedTmpChange(line)` 识别 `git status --porcelain` / `--porcelain=v2` 里 `./tmp` 下的未跟踪临时文件，让派发的 stash 判断、合并与 report 的 checkout 校验、面板脏状态、review 的干净 Worktree 校验和分支/Worktree 删除都放行这些文件，同时仍把 `./tmp` 中已跟踪文件的改动算作改动；删除 Worktree 前 `src/merge.js` 用 `git clean -fd -- tmp` 清掉这些未跟踪文件，避免 git 因未跟踪文件拒绝移除（`src/tmp-write.js:1-209`、`index.js:304-307`、`src/helper-guard.js:129-144`、`src/launch-queue.js:168-172`、`src/review.js:198-202`、`src/review.js:55-58`、`src/report-tool.js:76-78`、`src/dispatch.js:252-267`、`src/merge.js:30-34`、`src/merge.js:39-43`）。
+报告和审查角色的临时文件范围：`isTmpWrite(root, file)` 判断 `write` / `edit` 的目标是否在 `root/tmp` 内并拒绝 `..` 越界；`shellWriteDenial(command, root)` 是保守的 shell 写 tripwire：拒绝 `./tmp` 外的重定向及 `rm`/`cp`/`mv`/`touch`/`tee`、会改 checkout 的 `git` 子命令等明显写操作，放行只读命令与构建/测试命令，由 report（`index.js`）与 reviewer（`helper-guard.js`）守卫调用；`ensureTmpFolder(root)` 在 worker 启动（项目根）和 reviewer 启动（Worktree 或项目根）前创建缺失的 `./tmp`；`isUntrackedTmpChange(line)` 识别 `git status --porcelain` / `--porcelain=v2` 里 `./tmp` 下的未跟踪临时文件，让派发的 stash 判断、合并与 report 的 checkout 校验、面板脏状态、review 的干净 Worktree 校验和分支/Worktree 删除都放行这些文件，同时仍把 `./tmp` 中已跟踪文件的改动算作改动；删除 Worktree 前 `src/merge.js` 用 `git clean -fd -- tmp` 清掉这些未跟踪文件，避免 git 因未跟踪文件拒绝移除（`src/tmp-write.js:1-185`、`index.js:304-307`、`src/helper-guard.js:129-144`、`src/launch-queue.js:168-172`、`src/review.js:198-202`、`src/review.js:55-58`、`src/report-tool.js:76-78`、`src/dispatch.js:252-267`、`src/merge.js:30-34`、`src/merge.js:39-43`）。
 
 ### `src/delivery.js`
 
@@ -181,7 +181,7 @@ merge worker 的 `request_pull_request` 工具和 PR 投递。工具只接受用
 
 ### `src/report-tool.js`
 
-结束 report 任务：检查活跃 Worker、report 模式、没有 Worktree，Git 项目还要求记录的基础 commit 仍是 HEAD 的祖先（同项目其他任务在检查期间推进 base branch 后仍可完成，HEAD 被改写或切到不相关历史时拒绝）、checkout 除 `./tmp` 下的未跟踪临时文件外未变；非 Git 项目跳过 git 校验，但比对 worker 启动时拍下的项目根文件快照（忽略 `./tmp`），新增、删除或改动文件时拒绝，未变才把结论和证据发给 Router 并写入 `completed`（`src/report-tool.js:4-96`、`src/tmp-write.js:23-209`）。
+结束 report 任务：检查活跃 Worker、report 模式、没有 Worktree，Git 项目还要求记录的基础 commit 仍是 HEAD 的祖先（同项目其他任务在检查期间推进 base branch 后仍可完成，HEAD 被改写或切到不相关历史时拒绝）、checkout 除 `./tmp` 下的未跟踪临时文件外未变；非 Git 项目跳过 git 校验，但比对 worker 启动时拍下的项目根文件快照（忽略 `./tmp`），新增、删除或改动文件时拒绝，未变才把结论和证据发给 Router 并写入 `completed`（`src/report-tool.js:4-96`、`src/tmp-write.js:24-185`）。
 
 ### `src/message-router.js`
 

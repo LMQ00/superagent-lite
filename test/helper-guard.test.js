@@ -242,6 +242,12 @@ test('the reviewer guard refuses obvious shell writes outside ./tmp', () => {
   assert.match(check({ name: 'bash', arguments: { command: 'git commit -m x' } }), /outside \.\/tmp|read-only/)
   assert.equal(check({ name: 'bash', arguments: { command: 'echo x > tmp/note.txt' } }), undefined)
   assert.equal(check({ name: 'bash', arguments: { command: 'npm test' } }), undefined)
+  for (const command of [
+    'git branch', 'git branch -r', 'git branch -vv', 'git branch -l', 'git branch --sort refname',
+    'git tag', 'git tag -n5', 'git tag -v v1.0.0', 'git tag --verify v1.0.0', 'git remote',
+  ]) {
+    assert.equal(check({ name: 'bash', arguments: { command } }), undefined, command)
+  }
 })
 
 test('the reviewer guard records evidence from inspected calls', () => {

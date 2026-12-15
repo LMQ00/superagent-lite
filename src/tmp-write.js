@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
+import { gitWriteSubcommandFromArgs } from './review-scope.js'
 
 // Report and review roles may write scratch files under ./tmp only; every other
 // path in the checkout or worktree stays off limits.
@@ -32,12 +33,6 @@ const SHELL_MOVERS = new Set(['mv'])
 const SHELL_MULTI_WRITERS = new Set(['tee'])
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'pwsh', 'powershell'])
 const SHELL_WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'nice', 'time', 'timeout'])
-const GIT_WRITERS = new Set([
-  'add', 'am', 'apply', 'checkout', 'switch', 'restore', 'reset', 'clean', 'rm', 'mv',
-  'stash', 'commit', 'merge', 'rebase', 'cherry-pick', 'revert', 'pull', 'push', 'clone',
-  'init', 'tag', 'branch', 'notes', 'worktree', 'remote', 'config', 'submodule',
-])
-
 function shellTokens(command) {
   const tokens = []
   let current = ''
@@ -146,27 +141,8 @@ function commandWriteDenial(name, args, root, depth) {
     return undefined
   }
   if (name === 'git') {
-    let index = 0
-    while (index < args.length) {
-      const arg = args[index]
-      if (arg === '-c' || arg === '-C' || arg === '--git-dir' || arg === '--work-tree' || arg === '--namespace') {
-        index += 2
-        continue
-      }
-      if (arg.startsWith('-')) {
-        index += 1
-        continue
-      }
-      break
-    }
-    const subcommand = args[index]
-    if (!subcommand || !GIT_WRITERS.has(subcommand)) return undefined
-    if (subcommand === 'branch' && args.some(arg => /^(?:--list|--all|-a|--show-current|--contains|--merged|--no-merged|--points-at)$/.test(arg))) return undefined
-    if (subcommand === 'tag' && args.some(arg => /^(?:-l|--list|--contains|--merged|--points-at)$/.test(arg))) return undefined
-    if (subcommand === 'stash' && args.some(arg => /^(?:list|show)$/.test(arg))) return undefined
-    if (subcommand === 'worktree' && args.some(arg => /^list$/.test(arg))) return undefined
-    if (subcommand === 'remote' && args.some(arg => /^(?:-v|--verbose|show|get-url)$/.test(arg))) return undefined
-    if (subcommand === 'config' && args.some(arg => /^(?:--get|--get-all|--get-regexp|--list|-l)$/.test(arg))) return undefined
+    const subcommand = gitWriteSubcommandFromArgs(args)
+    if (!subcommand) return undefined
     return `git ${subcommand} changes the checkout; read-only commands only`
   }
   return undefined
