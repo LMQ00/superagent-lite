@@ -116,7 +116,7 @@ Router Session 运行 `superagent-lite` 预设。派发守卫只对该预设生�
 - Git 项目的 `report_task` 要求记录的基础 commit 仍是 HEAD 的祖先（同项目其他任务在检查期间推进 base branch 后仍可完成），HEAD 被改写或切到不含基础 commit 的历史时拒绝；并且 checkout 除 `?? .agents/worktrees/.gitignore` 和 `./tmp` 下的未跟踪临时文件外没有改动，`./tmp` 里已被跟踪的文件改动仍算改动（`src/report-tool.js:24-45`、`src/tmp-write.js:23-25`）。非 Git 项目没有 HEAD 和工作区状态可校验，`report_task` 直接交付结论。
 - `report_task.images` 可选，是 worker 当前目录下的本地图片路径；插件保存附件后把它们附在结论文本之后发给 Router（`src/report-tool.js:12-20`、`src/report-tool.js:47-48`）。
 - `message_router` 的报告 1–4,000 字符；Worker 在工作结束时发一次，不发过程进度；报告和审查请求都可以携带本地图片。`COMPLETED` 只用于已审查且相关检查通过的实现，需要等待的任务不能报 `COMPLETED`（`src/message-router.js:7-40`、`src/message-images.js`）。
-- 任务产生产物时，Worker 把产物路径一并放进发给 Router 的最终报告（`message_router` 和 `report_task` 的 Reporting 段、续派和恢复消息的收尾规则都带这一条）；Router 有产物时把产物路径告诉用户，其余文件路径仍省略并留在 worker 报告里（`cordis.patch.yml:45-46`、`cordis.patch.yml:185`、`src/worker-prompt.js:10`、`src/worker-prompt.js:138`、`src/continue.js:280`、`src/continue.js:302`、`src/continue.js:328`）。
+- 任务产生产物时，Worker 把产物路径一并放进发给 Router 的最终报告（`message_router` 和 `report_task` 的 Reporting 段、续派和恢复消息的收尾规则都带这一条）；Router 有产物时把产物路径告诉用户，其余文件路径仍省略并留在 worker 报告里（`cordis.patch.yml:45-46`、`cordis.patch.yml:184`、`src/worker-prompt.js:10`、`src/worker-prompt.js:138`、`src/continue.js:280`、`src/continue.js:302`、`src/continue.js:328`）。
 - 不属于本 Task 的 follow-up 不执行，并在最终报告里说明。运行中的 Task 仍然完整时报告 `COMPLETED` 并带上未应用的 follow-up；恢复后的 Task 的 follow-up 不属于本 Task 时报告 `BLOCKED`（`src/worker-prompt.js:13-17`）。
 
 ## Review 规则
