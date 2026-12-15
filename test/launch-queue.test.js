@@ -185,6 +185,64 @@ test('a fresh resuming task keeps its slot while the worker starts', async () =>
   assert.equal(activations.length, 0)
 })
 
+test('a live process keeps its stale active record from another process scan', async () => {
+  const foreign = task({
+    status: 'running', updatedAt: staleAt(), title: 'Other Host running', ownerPid: process.ppid,
+  })
+  assert.equal(await createTask(foreign), true)
+
+  assert.equal(await reclaimStaleWorkers(commandContext(), await listTasks()), false)
+
+  const kept = await readTask(foreign.id)
+  assert.equal(kept.status, 'running')
+  assert.equal(kept.failure, undefined)
+})
+
+test('a stale task whose owner process exited is reclaimed', async () => {
+  const exited = spawnSync(process.execPath, ['-e', ''])
+  assert.equal(Number.isInteger(exited.pid), true)
+  const stale = task({
+    status: 'running', updatedAt: staleAt(), title: 'Dead Host running', ownerPid: exited.pid,
+  })
+  assert.equal(await createTask(stale), true)
+
+  assert.equal(await reclaimStaleWorkers(commandContext(), await listTasks()), true)
+
+  const reclaimed = await readTask(stale.id)
+  assert.equal(reclaimed.status, 'failed')
+  assert.match(reclaimed.failure, /stale running record was reclaimed/)
+})
+
+test('another live process keeps its fresh task out of this process slots', () => {
+  const now = Date.now()
+  const ctx = { agents: { get: () => undefined } }
+  assert.equal(occupiedSlots(ctx, [
+    { status: 'starting', workerSessionId: 'foreign', updatedAt: new Date(now).toISOString(), ownerPid: process.ppid },
+    { status: 'starting', workerSessionId: 'own', updatedAt: new Date(now).toISOString(), ownerPid: process.pid },
+  ], now), 1)
+})
+
+test('a queued task owned by another live process is not started by this queue', async () => {
+  await saveWorkerSettings({ workerModel: null, maxWorkers: 1 })
+  const foreign = task({
+    status: 'queued', title: 'Other Host queued', ownerPid: process.ppid,
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: new Date().toISOString(),
+  })
+  const own = task({
+    status: 'queued', title: 'Own queued',
+    createdAt: '2026-01-01T00:00:01.000Z', updatedAt: new Date().toISOString(),
+  })
+  for (const record of [foreign, own]) assert.equal(await createTask(record), true)
+  const activations = []
+
+  await pumpWorkers(context(activations))
+
+  assert.equal((await readTask(foreign.id)).status, 'queued')
+  assert.equal((await readTask(own.id)).status, 'starting')
+  assert.equal(activations.length, 1)
+  assert.equal(activations[0].childId, own.workerSessionId)
+})
+
 test('a stale starting record is reclaimed with its own reason', async () => {
   const stale = task({ status: 'starting', updatedAt: staleAt(), title: 'Stale start' })
   assert.equal(await createTask(stale), true)
