@@ -11,14 +11,14 @@ import { PACKAGE, TARGETS } from '../scripts/dsh-client-ui-chat-agent-message-ca
 const anchor = process.env.DSH_INSTALL_DIR
 const script = fileURLToPath(new URL('../scripts/dsh-client-ui-chat-agent-message-card.mjs', import.meta.url))
 const tmp = fileURLToPath(new URL('../tmp/', import.meta.url))
-const sourceVersions = ['0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5', '0.2.3-alpha.1', '0.3.0-rc.1']
+const sourceVersions = ['0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5', '0.2.3-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2']
 
-test('the version matrix maps rc.2 through 0.3.0-rc.1 to one source-and-bundle target and 0.2.2-rc.1 to the bundle-only target', () => {
+test('the version matrix maps rc.2 through 0.3.0-rc.2 to one source-and-bundle target and 0.2.2-rc.1 to the bundle-only target', () => {
   for (const version of sourceVersions) assert.equal(TARGETS[version], TARGETS['0.2.2-rc.3'])
   assert.equal(TARGETS['0.2.2-rc.3'].layout, 'source-and-bundle')
   assert.equal(TARGETS['0.2.2-rc.1'].layout, 'bundle-only')
   assert.deepEqual(TARGETS['0.2.2-rc.1'].files, ['lib/client.js'])
-  assert.deepEqual(Object.keys(TARGETS), ['0.3.0-rc.1', '0.2.3-alpha.1', '0.2.2-rc.5', '0.2.2-rc.4', '0.2.2-rc.3', '0.2.2-rc.2', '0.2.2-rc.1'])
+  assert.deepEqual(Object.keys(TARGETS), ['0.3.0-rc.2', '0.3.0-rc.1', '0.2.3-alpha.1', '0.2.2-rc.5', '0.2.2-rc.4', '0.2.2-rc.3', '0.2.2-rc.2', '0.2.2-rc.1'])
 })
 
 test('the bundle engines range covers the supported versions and rejects the neighbours', { skip: !anchor }, async (t) => {
@@ -33,10 +33,10 @@ test('the bundle engines range covers the supported versions and rejects the nei
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
   // DSH app-boot evaluates engines.dsh with includePrerelease: true.
   const satisfies = version => semver.satisfies(version, manifest.engines.dsh, { includePrerelease: true })
-  for (const version of ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5', '0.2.3-alpha.1', '0.3.0-rc.1']) {
+  for (const version of ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5', '0.2.3-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2']) {
     assert.equal(satisfies(version), true, `${version} must be supported`)
   }
-  for (const version of ['0.2.2-alpha.3', '0.2.3-alpha.2', '0.2.3', '0.3.0-alpha.1', '0.3.0']) {
+  for (const version of ['0.2.2-alpha.3', '0.2.3-alpha.2', '0.2.3', '0.3.0-alpha.1', '0.3.0-rc.3', '0.3.0']) {
     assert.equal(satisfies(version), false, `${version} must be rejected`)
   }
 })
@@ -352,12 +352,12 @@ test('versions outside the supported range are rejected without writing', async 
   const manifestPath = join(packageDir, 'package.json')
   const pristine = await readFile(join(packageDir, 'lib/client.js'), 'utf8')
 
-  for (const unsupported of ['0.2.2-alpha.3', '0.2.3-alpha.2', '0.3.0-alpha.1']) {
+  for (const unsupported of ['0.2.2-alpha.3', '0.2.3-alpha.2', '0.3.0-alpha.1', '0.3.0-rc.3']) {
     await writeFile(manifestPath, `${JSON.stringify({ name: PACKAGE, version: unsupported }, null, 2)}\n`)
     const result = run('--package', packageDir, '--check')
     assert.equal(result.status, 1)
     assert.match(result.stderr, new RegExp(unsupported.replaceAll('.', '\\.')))
-    assert.match(result.stderr, /supported versions are 0\.3\.0-rc\.1, 0\.2\.3-alpha\.1, 0\.2\.2-rc\.5, 0\.2\.2-rc\.4, 0\.2\.2-rc\.3, 0\.2\.2-rc\.2, 0\.2\.2-rc\.1/)
+    assert.match(result.stderr, /supported versions are 0\.3\.0-rc\.2, 0\.3\.0-rc\.1, 0\.2\.3-alpha\.1, 0\.2\.2-rc\.5, 0\.2\.2-rc\.4, 0\.2\.2-rc\.3, 0\.2\.2-rc\.2, 0\.2\.2-rc\.1/)
     assert.match(result.stderr, /Do not patch an unverified bundle/)
     assert.equal(await readFile(join(packageDir, 'lib/client.js'), 'utf8'), pristine)
   }

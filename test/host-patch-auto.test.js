@@ -209,21 +209,23 @@ test('0.2.3-alpha.1 reconciles the Chat card patch and leaves its native subagen
   assert.doesNotMatch(warnings[0], /subagent/)
 })
 
-test('0.3.0-rc.1 reconciles the Chat card patch and leaves its native subagent alone', async (t) => {
-  const { dshDir, subagentDir } = await makeHost(t, {
-    dshVersion: '0.3.0-rc.1',
-    chatVersion: '0.3.0-rc.1',
-    subagentVersion: '0.3.0-rc.1',
+for (const version of ['0.3.0-rc.1', '0.3.0-rc.2']) {
+  test(`${version} reconciles the Chat card patch and leaves its native subagent alone`, async (t) => {
+    const { dshDir, subagentDir } = await makeHost(t, {
+      dshVersion: version,
+      chatVersion: version,
+      subagentVersion: version,
+    })
+    const warnings = []
+    const result = await reconcileHostPatches({ logger: { warn: message => warnings.push(message) } }, { dshDir })
+    assert.deepEqual(result.subagent, { state: 'native', version })
+    assert.equal(result.chat.state, 'applied')
+    assert.match(await readFile(join(subagentDir, 'lib/index.js'), 'utf8'), /source: \{ kind: "user" \}/)
+    assert.equal(warnings.length, 1)
+    assert.match(warnings[0], /restart DSH/)
+    assert.doesNotMatch(warnings[0], /subagent/)
   })
-  const warnings = []
-  const result = await reconcileHostPatches({ logger: { warn: message => warnings.push(message) } }, { dshDir })
-  assert.deepEqual(result.subagent, { state: 'native', version: '0.3.0-rc.1' })
-  assert.equal(result.chat.state, 'applied')
-  assert.match(await readFile(join(subagentDir, 'lib/index.js'), 'utf8'), /source: \{ kind: "user" \}/)
-  assert.equal(warnings.length, 1)
-  assert.match(warnings[0], /restart DSH/)
-  assert.doesNotMatch(warnings[0], /subagent/)
-})
+}
 
 test('the subagent promptSource patch applies without a patch executable on PATH', async (t) => {
   const { dshDir, subagentDir } = await makeHost(t)
@@ -265,7 +267,7 @@ test('the real subagent package is patched or reported native from nested or hoi
     return
   }
   const version = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8')).version
-  if (version === '0.2.3-alpha.1' || version === '0.3.0-rc.1') {
+  if (version === '0.2.3-alpha.1' || version === '0.3.0-rc.1' || version === '0.3.0-rc.2') {
     assert.deepEqual(await reconcileSubagentPromptSource({ dshDir: anchor }), { state: 'native', version })
     return
   }
