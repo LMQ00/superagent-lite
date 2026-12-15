@@ -147,8 +147,8 @@ export function notifyWorkerStatus(ctx, task, status) {
   const guidance = status === 'failed'
     ? 'This is not a new user request, but it needs action, not just acknowledgment: call worker_status to confirm the task state first; if routing can recover it and no new user decision or authorization is needed, call continue_worker on this task with the missing context or correction; otherwise tell the user what failed and what they must decide. Handle the same failure once even if it also arrives as a stop notification.'
     : status === 'cancelled'
-      ? 'This is background status, not a new user request; the user stopped this task, so do not reopen it. Call worker_status for the current task state.'
-      : 'This is background status, not a new user request; no action is needed. Call worker_status for the current task state.'
+      ? 'This is background status, not a new user request; the user stopped this task, so it is cancelled: do not reopen it and no action is needed.'
+      : 'This is background status, not a new user request; the queued worker has started, so no action is needed.'
   const text = [
     `[superagent-lite] ${heading}: ${outcome}.`,
     guidance,

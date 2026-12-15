@@ -84,7 +84,7 @@ test('the router persona keeps the reply and landing rules concrete', async () =
 
 test('dispatch_worker description covers mechanics and returns, parameters carry the field constraints', () => {
   assert.equal(dispatch.description.includes('Route one task to one worker'), false)
-  assert.match(dispatch.description, /Start one worker for one new task, or append a merge or revert request to the running merge worker of the same project\. Calls in the same turn run in parallel\./)
+  assert.match(dispatch.description, /Start one worker for one new task, or append a merge, revert, or pull-request request to the running merge worker of the same project\. Calls in the same turn run in parallel\./)
   assert.match(dispatch.description, /One call creates one Task record and worker Session; mode=answer creates neither and returns delegated=false\./)
   assert.match(dispatch.description, /stashes them with git stash \(untracked files included; ignored files and \.agents\/worktrees stay in place\), returns stashedFiles/)
   assert.match(dispatch.description, /A new task gets its own worker even when it touches files a running worker is changing; separate worktrees keep the edits apart and merge refuses conflicts\./)
