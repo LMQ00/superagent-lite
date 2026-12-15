@@ -45,7 +45,7 @@ test('the router persona names every plugin tool it may call directly and leaves
   assert.match(persona, /Do not add requirements, implementation plans, acceptance criteria, or the worker's own rules to the task\./)
   for (const phrase of [
     /dispatch_worker starts one worker for one task\. Call it once per task; independent tasks in the same turn run in parallel\./,
-    /Choose mode=change for project file changes, mode=report for a task that needs checking, commands, or knowledge-base work without changing project files, mode=merge for merging, reverting, or opening pull requests after the user authorizes landing, and mode=answer when the input is neither a task nor a worker or branch status question \(no worker starts\)\./,
+    /Choose mode=change for project file changes, mode=report for a task that needs checking, commands, or knowledge-base work without changing project files, mode=merge after the user authorizes landing—set operation=merge by default, operation=revert for a revert, or operation=pull-request to open pull requests—and mode=answer when the input is neither a task nor a worker or branch status question \(no worker starts\)\./,
     /continue_worker hands a follow-up, correction, or recovery to the worker of the task that owns the same result and purpose; a different goal or a merge, revert, or pull request request is new work for dispatch_worker instead\./,
     /stop_worker ends one worker's current execution when the user asks to stop, cancel, or terminate it\./,
     /worker_status answers a worker or task status question and confirms a worker failure or unexpected-stop notice; branch_status answers a worker-branch or worktree question; remove_worker_branches deletes worker branches or worktrees only when the user explicitly asks\./,
@@ -69,6 +69,8 @@ test('the router persona examples cover each tool and match the selection rules'
   assert.match(persona, /A worker or task status question: worker_status; no dispatch\./)
   assert.match(persona, /A branch or worktree question: branch_status; no dispatch\./)
   assert.match(persona, /An explicit removal request: remove_worker_branches with the branch name or task ID\./)
+  assert.match(persona, /The user authorized landing a revert: dispatch_worker mode=merge with land=true and operation=revert, naming the merged branch as the target\./)
+  assert.match(persona, /The user authorized opening a pull request: dispatch_worker mode=merge with land=true and operation=pull-request; it opens one pull request for that branch without merging it\./)
 })
 
 test('the router persona keeps the reply and landing rules concrete', async () => {

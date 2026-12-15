@@ -13,11 +13,22 @@ const REMINDER = '[superagent-lite] Routing reminder, not new user input: no rou
 export const FAILURE_REMINDER = '[superagent-lite] Routing reminder, not new user input: a worker failure needs action. Call worker_status to confirm the task state, then continue_worker on that task when routing can recover it or tell the user what failed and what they must decide. Never reply with only an acknowledgment.'
 
 const QUESTION_WORD = /^(?:what|how|which|where|when|who|is|are|do|does|did|any|show|list|tell|display|帮我|请|麻烦|查|看看|看一下|列出|显示|告诉)/i
-const STATUS_STRONG = /\b(?:status|state|progress|happening|going|done|finished)\b|状态|进度|情况|怎么样|怎样|有哪些/i
-const STATUS_NOUN = /\b(?:status|state|progress|happening|going|done|finished|workers?|tasks?|branches?|worktrees?)\b|状态|进度|情况|任务|worker|分支|工作树|怎么样|怎样|有哪些/i
 const WORK_VERB = /\b(?:fix|add|change|update|remove|delete|merge|revert|open|create|implement|write|edit|push|commit|build|compile|run|investigate|diagnose|verify|refactor|test|review)\b|改|修|加|增加|删除|删|合并|回退|撤销|开|提|实现|写|编辑|推送|提交|编译|构建|运行|调查|核实|验证|审查|测试/i
 const WORK_START = /^(?:please\s+|帮我|请|麻烦)?(?:fix|add|change|update|remove|delete|merge|revert|open|create|implement|write|edit|push|commit|build|compile|run|investigate|diagnose|verify|refactor|test|review|改|修|加|增加|删除|删|合并|回退|撤销|开|提|实现|写|编辑|推送|提交|编译|构建|运行|调查|核实|验证|审查|测试)/i
 const CONJUNCTION = /\b(?:and|then|also)\b|并|然后|而且|同时|，|,/i
+const WORK_QUESTION = /\b(?:should|can|could|shall|would)\s+(?:i|we)\b|(?:怎么|如何|要不要|需不需要).{0,6}(?:改|修|加|删|合并|回退|开|提)/i
+const STATUS_INQUIRY = new RegExp([
+  "\\b(?:what(?:'s| is| are)|how(?:'s| is| are))\\s+(?:the\\s+)?(?:current\\s+)?(?:workers?|tasks?)?\\s*(?:status|state|progress)(?=\\s*(?:\\?|？|$|of\\b|for\\b|now\\b))",
+  "\\b(?:tell|show|give)\\s+me\\s+(?:the\\s+)?(?:current\\s+)?(?:workers?|tasks?)?\\s*(?:status|state|progress)(?=\\s*(?:\\?|？|$|of\\b|for\\b|now\\b))",
+  "\\b(?:what(?:'s| is| are))\\s+(?:happening|going on)\\b",
+  "\\b(?:how(?:'s| is| are))\\b[^?]*\\b(?:going|progress|doing)\\b",
+  "\\b(?:which|what|any|list|show|are there|do we have|have any)\\b[^?]*\\b(?:branches?|worktrees?)\\b",
+  "\\b(?:which|what|any|list|show|are there|do we have|have any)\\b[^?]*\\b(?:workers?|tasks?)\\b[^?]*\\b(?:running|queued|failed|cancelled|active|pending|done|finished|left|remain|exist|still|doing)\\b",
+  "\\b(?:is|are|has|have|do|does|did)\\b[^?]*\\b(?:workers?|tasks?|branches?|worktrees?)\\b[^?]*\\b(?:running|queued|failed|cancelled|active|pending|done|finished|left|remain|exist|still)\\b",
+  '(?:状态|进度|情况)(?:如何|怎么样|怎样|是什么|呢|吗)',
+  '(?:任务|worker|分支|工作树)[^，。？?]{0,8}(?:状态|进度|情况)',
+  '(?:哪些|有哪些|列出|显示|查看)[^，。？?]{0,12}(?:分支|工作树|worker|任务)',
+].join('|'), 'i')
 
 function messageText(data) {
   if (typeof data?.text === 'string') return data.text
@@ -33,12 +44,10 @@ function messageText(data) {
 function isStatusQuery(data) {
   const text = messageText(data).trim()
   if (!text) return false
-  if (WORK_START.test(text)) return false
-  const question = QUESTION_WORD.test(text) || /[?？]/.test(text)
-  if (!question || !STATUS_NOUN.test(text)) return false
-  if (WORK_VERB.test(text)) {
-    if (!STATUS_STRONG.test(text) || CONJUNCTION.test(text)) return false
-  }
+  if (WORK_START.test(text) || WORK_QUESTION.test(text)) return false
+  const question = QUESTION_WORD.test(text) || /[?？]/.test(text) || /(?:如何|怎么样|怎样|哪些|吗|呢)/.test(text)
+  if (!question || !STATUS_INQUIRY.test(text)) return false
+  if (WORK_VERB.test(text) && CONJUNCTION.test(text)) return false
   return true
 }
 
@@ -135,6 +144,9 @@ export function createDispatchGuard(ctx) {
               countsOf(pending, session.id).work += 1
             }
             missing.delete(session.id)
+          } else {
+            owed.delete(session.id)
+            missing.delete(session.id)
           }
           return
         }
@@ -147,13 +159,7 @@ export function createDispatchGuard(ctx) {
         }
         if (source?.kind === 'user') {
           const current = countsOf(pending, session.id)
-          const outstanding = owed.get(session.id)
-          if (outstanding) {
-            current.work += outstanding.work
-            current.status += outstanding.status
-            current.failure += outstanding.failure
-            owed.delete(session.id)
-          }
+          owed.delete(session.id)
           if (isStatusQuery(event.data)) current.status += 1
           else current.work += 1
           missing.delete(session.id)

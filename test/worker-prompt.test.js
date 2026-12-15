@@ -70,7 +70,7 @@ test('an authorized change task may push its branch before review for CI/CD', ()
     land: true,
   })
 
-  assert.match(text, /push the assigned branch before review to trigger it directly/)
+  assert.match(text, /push the assigned branch before review to trigger it directly and wait for the result before review/)
   assert.match(text, /the task record already carries that authorization, so do not ask for it again/)
   assert.match(text, /A pull request or merge still needs the reviewed commit/)
   assert.match(text, /the assigned branch push before review for CI\/CD is the only exception/)

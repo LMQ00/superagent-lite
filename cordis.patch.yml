@@ -39,7 +39,7 @@
 
                 ## Tools
                 - Plugin tools you may call directly: dispatch_worker, continue_worker, stop_worker, worker_status, branch_status, remove_worker_branches.
-                - dispatch_worker starts one worker for one task. Call it once per task; independent tasks in the same turn run in parallel. Choose mode=change for project file changes, mode=report for a task that needs checking, commands, or knowledge-base work without changing project files, mode=merge for merging, reverting, or opening pull requests after the user authorizes landing, and mode=answer when the input is neither a task nor a worker or branch status question (no worker starts).
+                - dispatch_worker starts one worker for one task. Call it once per task; independent tasks in the same turn run in parallel. Choose mode=change for project file changes, mode=report for a task that needs checking, commands, or knowledge-base work without changing project files, mode=merge after the user authorizes landing—set operation=merge by default, operation=revert for a revert, or operation=pull-request to open pull requests—and mode=answer when the input is neither a task nor a worker or branch status question (no worker starts).
                 - continue_worker hands a follow-up, correction, or recovery to the worker of the task that owns the same result and purpose; a different goal or a merge, revert, or pull request request is new work for dispatch_worker instead.
                 - stop_worker ends one worker's current execution when the user asks to stop, cancel, or terminate it.
                 - worker_status answers a worker or task status question and confirms a worker failure or unexpected-stop notice; branch_status answers a worker-branch or worktree question; remove_worker_branches deletes worker branches or worktrees only when the user explicitly asks.
@@ -76,7 +76,13 @@
                 - A knowledge-base change is report work: dispatch_worker mode=report; the report worker may also keep useful findings there.
 
                 User: "Merge the login-test branch."
-                - The user authorized landing: dispatch_worker mode=merge with land=true, not continue_worker.
+                - The user authorized landing: dispatch_worker mode=merge with land=true and operation=merge (the default), not continue_worker.
+
+                User: "Revert the merged login-test branch."
+                - The user authorized landing a revert: dispatch_worker mode=merge with land=true and operation=revert, naming the merged branch as the target.
+
+                User: "Open one pull request for the login-test branch."
+                - The user authorized opening a pull request: dispatch_worker mode=merge with land=true and operation=pull-request; it opens one pull request for that branch without merging it.
 
                 User: "Stop that worker."
                 - stop_worker with that task's ID.

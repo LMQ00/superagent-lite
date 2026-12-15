@@ -110,6 +110,54 @@ test('a mixed work request with a status question still needs a routing decision
   assert.equal(followups.length, 1)
 })
 
+test('a task question with status words is not a status query', () => {
+  for (const text of [
+    'What is the failing test that covers the login status change?',
+    'How do I fix the failing status test?',
+    'What branches should I merge?',
+  ]) {
+    const { guard, session, followups } = fixture()
+    const taskQuestion = {
+      type: 'user/message',
+      data: { id: 'task-status-words', source: { kind: 'user' }, content: [{ type: 'text', text }] },
+    }
+    guard.onEvent(session, taskQuestion)
+    guard.onEvent(session, call(1, 'worker_status'))
+    guard.onEvent(session, result(1, 'worker_status'))
+    guard.onEvent(session, end(1))
+    guard.onIdle(session.id)
+    assert.equal(followups.length, 1, text)
+  }
+})
+
+test('an exhausted reminder budget does not carry old requirements into the next input', () => {
+  const { guard, session, followups, event } = fixture()
+  guard.onEvent(session, input)
+  guard.onEvent(session, end(1))
+  guard.onIdle(session.id)
+  assert.equal(followups.length, 1)
+  guard.onEvent(session, event('user/message', { id: followups[0].id, source: { kind: 'superagent-lite-reminder' } }))
+  guard.onEvent(session, end(2))
+  guard.onIdle(session.id)
+  assert.equal(followups.length, 2)
+  guard.onEvent(session, event('user/message', { id: followups[1].id, source: { kind: 'superagent-lite-reminder' } }))
+  guard.onEvent(session, end(3))
+  guard.onIdle(session.id)
+  assert.equal(followups.length, 2)
+  guard.onEvent(session, event('user/message', {
+    id: 'next-input', source: { kind: 'user' }, content: [{ type: 'text', text: 'What did we decide about the retry policy?' }],
+  }))
+  guard.onEvent(session, event('tool/call', {
+    turn: 4, step: 1, callId: 'answer-next', name: 'dispatch_worker', arguments: '{"mode":"answer"}',
+  }))
+  guard.onEvent(session, event('tool/result', {
+    turn: 4, step: 1, message: { role: 'tool', toolCallId: 'answer-next', isError: false },
+  }))
+  guard.onEvent(session, end(4))
+  guard.onIdle(session.id)
+  assert.equal(followups.length, 2)
+})
+
 test('branch removal is a routing decision for an explicit task', () => {
   const { guard, session, followups } = fixture()
   guard.onEvent(session, input)
