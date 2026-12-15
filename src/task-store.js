@@ -71,7 +71,9 @@ export function createTaskStore(baseDir = join(homedir(), '.dsh', 'superagent-li
       } catch (error) {
         if (error.code !== 'ENOENT') throw error
       }
-      await writeAtomic(path, task)
+      // Record which process owns the Task so a second plugin process does not
+      // reclaim or claim work a live Host is still using.
+      await writeAtomic(path, { ...task, ownerPid: task.ownerPid === undefined ? process.pid : task.ownerPid })
       return true
     })
   }
@@ -97,7 +99,7 @@ export function createTaskStore(baseDir = join(homedir(), '.dsh', 'superagent-li
       // updatedAt drives the list order and the stale-Session window, so a
       // transition that changes no field must not rewrite or refresh it.
       if (JSON.stringify({ ...next, updatedAt: task.updatedAt }) === JSON.stringify(task)) return task
-      const saved = { ...next, updatedAt: new Date().toISOString() }
+      const saved = { ...next, ownerPid: process.pid, updatedAt: new Date().toISOString() }
       await writeAtomic(path, saved)
       return saved
     })
@@ -140,7 +142,7 @@ export function createTaskStore(baseDir = join(homedir(), '.dsh', 'superagent-li
       if (!STOPPABLE_STATUSES.has(task.status) && !(allowAwaitingMerge && task.status === 'awaiting-merge')) {
         throw new Error('The task has already finished')
       }
-      const cancelled = { ...task, status: 'cancelled', cancelledAt: new Date().toISOString() }
+      const cancelled = { ...task, status: 'cancelled', cancelledAt: new Date().toISOString(), ownerPid: process.pid }
       await writeAtomic(path, cancelled)
       return { task: cancelled, stopped: true }
     })

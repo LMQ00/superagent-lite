@@ -51,6 +51,23 @@ function lastUpdate(task) {
   return Number.isFinite(time) ? time : 0
 }
 
+function processAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  if (pid === process.pid) return true
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error.code === 'EPERM'
+  }
+}
+
+// Another live plugin process sharing the Task store owns its own records:
+// this process must neither reclaim nor start them.
+function ownedByAnotherProcess(task) {
+  return task.ownerPid !== process.pid && processAlive(task.ownerPid)
+}
+
 function reservesSlot(task, now) {
   return now - lastUpdate(task) <= STALE_ACTIVE_MS
 }
@@ -93,12 +110,12 @@ async function reclaimedOutcome(ctx, task) {
 export async function reclaimStaleWorkers(ctx, tasks, now = Date.now()) {
   let reclaimed = false
   for (const task of tasks) {
-    if (!staleActiveTask(task, now) || runningAgent(ctx, task)) continue
+    if (!staleActiveTask(task, now) || ownedByAnotherProcess(task) || runningAgent(ctx, task)) continue
     const outcome = await reclaimedOutcome(ctx, task)
     let wrote = false
     try {
       await updateTask(task.id, current => {
-        if (!staleActiveTask(current, now) || runningAgent(ctx, current)) return {}
+        if (!staleActiveTask(current, now) || ownedByAnotherProcess(current) || runningAgent(ctx, current)) return {}
         wrote = true
         return { ...outcome, finishedAt: new Date(now).toISOString() }
       })
@@ -117,6 +134,7 @@ export async function reclaimStaleTasks(ctx, now = Date.now()) {
 }
 export function occupiedSlots(ctx, tasks, now = Date.now()) {
   return tasks.filter(task => {
+    if (ownedByAnotherProcess(task)) return false
     if (task.status === 'starting' || task.status === 'resuming') {
       return runningAgent(ctx, task) || reservesSlot(task, now)
     }
@@ -235,12 +253,13 @@ async function run(ctx) {
     warnCapacityShortfall(ctx, settings.maxWorkers)
     if (occupiedSlots(ctx, tasks, now) >= settings.maxWorkers) return
     const next = tasks
-      .filter(task => task.status === 'queued')
+      .filter(task => task.status === 'queued' && !ownedByAnotherProcess(task))
       .sort((left, right) => (left.createdAt ?? '').localeCompare(right.createdAt ?? ''))[0]
     if (!next) return
     let task
     try {
-      task = await updateTask(next.id, current => current.status === 'queued' ? { status: 'starting' } : {})
+      task = await updateTask(next.id, current =>
+        current.status === 'queued' && !ownedByAnotherProcess(current) ? { status: 'starting' } : {})
     } catch (error) {
       if (error.code === 'ENOENT') continue
       throw error
