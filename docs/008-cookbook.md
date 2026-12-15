@@ -77,7 +77,7 @@ const readTask = registerConditional(createReadTaskTool(agent, task.id), ({ agen
 
 把 `readTask` 加进 `workers.set` 的 dispose 列表，与现有工具一起释放（`index.js:377-384`）。
 
-- **用 `registerConditional`，不要直接传 `when`。** 旧 Host 的 `register(definition, { when })` 会在每个 step 求值；`0.3.0-rc.1` 的 `register()` 只接收定义，第二个参数被忽略，直接传 `when` 会让不该出现的工具一直可见。helper 在注册时判定一次，并把旧 Host 的每步 `when` 一并交出去；条件变化时（例如非 git 任务后来改用 worktree）由 `reopenWorker` 重新判定（`index.js:328-342`）。
+- **用 `registerConditional`，不要直接传 `when`。** 旧 Host 的 `register(definition, { when })` 会在每个 step 求值；`0.3.0-rc.1` 和 `0.3.0-rc.2` 的 `register()` 只接收定义，第二个参数被忽略，直接传 `when` 会让不该出现的工具一直可见。helper 在注册时判定一次，并把旧 Host 的每步 `when` 一并交出去；条件变化时（例如非 git 任务后来改用 worktree）由 `reopenWorker` 重新判定（`index.js:328-342`）。
 - **条件只校验调用者。** 用 `candidate === agent`，不检查 Worktree，也不判断冻结；参考现有的 `review_worker_commit` / `message_router`，工具可以提前可见，由 execute 校验 Worktree 和状态。冻结由工具守卫统一拒绝（`index.js:295-318`）。
 - **模式决定工具是否存在。** report 任务的 `report_task` / `knowledge_write`、merge 任务的 `merge_branch` 等都在激活时按 Task 模式判定，不在工具内部再判断。
 - **注册位置在 `activate` 内。** `agent/created`、重载后的存活 agent 扫描和 `session/event` 兜底都走同一条路径，该路径已经完成 Task 归属核对；不要把工具注册到 `router.js`。
