@@ -14,9 +14,9 @@ import { createPullRequestTool } from './src/pull-request.js'
 import { createGitManager } from './src/git-actions.js'
 import { createDispatchGuard } from './src/turn-guard.js'
 import { createMessageRouterTool } from './src/message-router.js'
-import { createReportTool } from './src/report-tool.js'
+import { createReportTool, reportToolName } from './src/report-tool.js'
 import { forgetWorkerReopen, registerWorkerReopen } from './src/worker-reopen.js'
-import { isTmpWrite } from './src/tmp-write.js'
+import { isTmpWrite, shellWriteDenial } from './src/tmp-write.js'
 import { createSettingsPanelHandler } from './src/settings-panel.js'
 import { completionProjectedTasks } from './src/archive-cleanup.js'
 import { createMemoryPanelHandler } from './src/memory-panel.js'
@@ -298,6 +298,8 @@ export async function apply(ctx) {
         if (name === 'bash' || name === 'pwsh') {
           const denial = landingDenial(input)
           if (denial) return denial
+          const writeDenial = shellWriteDenial(input?.command, task.projectRoot)
+          if (writeDenial) return `Report-only tasks may write only under ./tmp: ${writeDenial}`
         }
         if (name === 'report_task' || externalReadTools.has(name) ||
             (inspectingProject() && inspectionTools.has(name))) return
@@ -362,7 +364,7 @@ export async function apply(ctx) {
         ctx.logger.warn(`superagent-lite memory extraction: ${error instanceof Error ? error.message : String(error)}`)
         return undefined
       }
-    }), ({ agent: candidate }) => candidate === agent)
+    }), ({ agent: candidate }) => candidate === agent && !reportOnly)
     const report = registerConditional(createReportTool(ctx, agent, task.id, () => !state.frozen, () => { state.frozen = true }), () => reportOnly)
     // A report task keeps its findings in the knowledge base instead of the
     // checkout, so only that mode gets the write tool.
@@ -381,7 +383,7 @@ export async function apply(ctx) {
         memory?.(); projectSkill?.(); report(); knowledgeWrite?.(); message(); review(); requestPullRequest(); requestMerge(); merge(); revert(); checkout(); guard()
       },
     })
-    markers.set(agent.id, 'message_router')
+    markers.set(agent.id, reportOnly ? reportToolName : 'message_router')
   }
 
   const activate = agent => {

@@ -145,9 +145,18 @@ test('worker_failure_reason is shown in worker_status and in the failure notice'
   const ctx = { logger: { warn() {} }, agents: { get: () => parent } }
   assert.equal(notifyWorkerStatus(ctx, broken, 'failed'), true)
   assert.equal(notices.length, 1)
-  assert.match(notices[0].content[0].text, /failed: provider timed out after 60s/)
-  assert.match(notices[0].content[0].text, new RegExp(broken.id))
+  const notice = notices[0].content[0].text
+  assert.match(notice, /Worker failure notice: task .* failed: provider timed out after 60s/)
+  assert.match(notice, new RegExp(broken.id))
+  assert.match(notice, /call worker_status to confirm the task state first/)
+  assert.match(notice, /call continue_worker on this task with the missing context or correction/)
+  assert.match(notice, /otherwise tell the user what failed and what they must decide/)
+  assert.match(notice, /not just acknowledgment/)
   assert.equal(notices[0].source.kind, 'superagent-lite-worker-status')
+  assert.equal(notices[0].source.status, 'failed')
+  assert.equal(notices[0].source.taskId, broken.id)
+  assert.equal(notices[0].source.requiresAction, true)
+  assert.equal(notices[0].source.failure, 'provider timed out after 60s')
 })
 
 test('workerStatusReport handles an empty router and a supplied task list without a store', () => {
@@ -180,6 +189,9 @@ test('stopping a task interrupts its worker, keeps a cancelled record and notifi
   assert.equal(notices.length, 1)
   assert.match(notices[0].content[0].text, /was cancelled; its worker was stopped and its concurrency slot is free/)
   assert.match(notices[0].content[0].text, new RegExp(running.id))
+  assert.match(notices[0].content[0].text, /background status, not a new user request/)
+  assert.match(notices[0].content[0].text, /the user stopped this task, so do not reopen it/)
+  assert.equal(notices[0].source.status, 'cancelled')
   assert.notEqual(notices[0].source.kind, 'user')
   assert.equal(notices[0].role, 'user')
 
@@ -210,7 +222,9 @@ test('a queued worker that starts notifies its router through the launch queue',
   assert.equal(notices.length, 1)
   assert.match(notices[0].content[0].text, /started and is no longer waiting for a slot/)
   assert.match(notices[0].content[0].text, new RegExp(queued.id))
+  assert.match(notices[0].content[0].text, /no action is needed/)
   assert.equal(notices[0].source.kind, 'superagent-lite-worker-status')
+  assert.equal(notices[0].source.status, 'starting')
 })
 
 test('a status notice without a live injector is skipped', () => {

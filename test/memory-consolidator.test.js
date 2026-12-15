@@ -294,7 +294,7 @@ test('the Dream prompt carries the fixed phases, tool-first inputs and filtered 
     projectMemoryPath: join(home, '.dsh', 'superagent-lite', 'memory', 'projects', 'digest.json'),
     sessionArchiveRoot: join(home, '.dsh', 'superagent-lite', 'task', 'archive', 'sessions'),
   })
-  assert.match(prompt, /You are Dream: periodically merge, correct and prune the saved memory, skills and knowledge of one project against its archived task records/)
+  assert.match(prompt, /^Periodically merge, correct and prune the saved memory, skills and knowledge of one project against its archived task records/m)
   assert.match(prompt, /You own cross-task consolidation for one project; you do not change project files, task records, or task state/)
   assert.match(prompt, /^## Tools$/m)
   assert.match(prompt, /Add, correct or delete knowledge with knowledge_write and an explicit scope/)
@@ -338,7 +338,7 @@ test('the Dream prompt carries the fixed phases, tool-first inputs and filtered 
   assert.match(prompt, /knowledge_query/)
   assert.match(prompt, /Call the skill tool with the exact name/)
   assert.doesNotMatch(prompt, /distill role that/)
-  assert.match(prompt, /You are Dream\.$/)
+  assert.equal(prompt.split('\n')[0], 'You are Dream.')
 
   assert.doesNotMatch(prompt, /中文对照|始终遵守|阶段 0 ——|输入（Inputs）/, 'the prompt stays English-only')
 })

@@ -60,7 +60,7 @@ test('stop_worker is a management tool paired with continue_worker', async () =>
   assert.match(stop.description, /directly ends the worker's current execution/)
   assert.match(stop.description, /panel counts the task as failed/)
   assert.match(followUp.description, /Send a follow-up on the same task to its worker/)
-  assert.match(followUp.description, /It is this task's routing decision/)
+  assert.match(stop.description, /Repeating a stop on a cancelled task is idempotent/)
 })
 
 test('stopping a running task interrupts its worker, frees the slot, and counts as failed on the panel', async () => {

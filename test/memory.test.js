@@ -93,7 +93,7 @@ test('the memory role describes both scopes, their fields and the storage rules'
     },
     projectSkillCount: 1,
   })
-  assert.match(prompt, /You are the memory role: after a worker task, read its session record and update the saved memory, skills, and knowledge of the project/)
+  assert.match(prompt, /^After a worker task, read its session record and update the saved memory, skills, and knowledge of the project/m)
   assert.match(prompt, /You own long-term memory quality; you do not change project files, task records, or task state/)
   assert.match(prompt, /^## Tools$/m)
   assert.match(prompt, /Query knowledge with knowledge_query, read a full entry with knowledge_get, and use knowledge_write with an explicit scope \(global or project\)/)
@@ -150,7 +150,7 @@ test('the memory role describes both scopes, their fields and the storage rules'
   assert.doesNotMatch(prompt, /"content":/)
   assert.doesNotMatch(prompt, /A verified command and a convention/)
   assert.doesNotMatch(prompt, /Conversation:/)
-  assert.match(prompt, /You are the memory role\.$/)
+  assert.equal(prompt.split('\n')[0], 'You are the memory role.')
 })
 
 test('extraction updates fields and skills, and reports only changed memory', async () => {

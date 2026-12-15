@@ -66,26 +66,44 @@ test('several dispatch calls in one turn count as decisions for one input', () =
   assert.equal(followups.length, 0)
 })
 
-test('a worker status query satisfies the decision for one input', () => {
+test('a worker status query does not satisfy a task input', () => {
   const { guard, session, followups } = fixture()
   guard.onEvent(session, input)
   guard.onEvent(session, call(1, 'worker_status'))
   guard.onEvent(session, result(1, 'worker_status'))
   guard.onEvent(session, end(1))
   guard.onIdle(session.id)
-  assert.equal(followups.length, 0)
+  assert.equal(followups.length, 1)
 })
 
-test('branch status and branch removal are routing decisions too', () => {
-  for (const name of ['branch_status', 'remove_worker_branches']) {
+test('a status question is satisfied by worker_status or branch_status', () => {
+  const statusInput = {
+    type: 'user/message',
+    data: { id: 'status-1', source: { kind: 'user' }, content: [{ type: 'text', text: "What's the status of the login fix?" }] },
+  }
+  const branchInput = {
+    type: 'user/message',
+    data: { id: 'status-2', source: { kind: 'user' }, content: [{ type: 'text', text: 'Which worker branches does this project still have?' }] },
+  }
+  for (const name of ['worker_status', 'branch_status']) {
     const { guard, session, followups } = fixture()
-    guard.onEvent(session, input)
+    guard.onEvent(session, name === 'branch_status' ? branchInput : statusInput)
     guard.onEvent(session, call(1, name))
     guard.onEvent(session, result(1, name))
     guard.onEvent(session, end(1))
     guard.onIdle(session.id)
     assert.equal(followups.length, 0, name)
   }
+})
+
+test('branch removal is a routing decision for an explicit task', () => {
+  const { guard, session, followups } = fixture()
+  guard.onEvent(session, input)
+  guard.onEvent(session, call(1, 'remove_worker_branches'))
+  guard.onEvent(session, result(1, 'remove_worker_branches'))
+  guard.onEvent(session, end(1))
+  guard.onIdle(session.id)
+  assert.equal(followups.length, 0)
 })
 
 test('stopping an existing task\'s worker is a routing decision too', () => {
@@ -98,12 +116,43 @@ test('stopping an existing task\'s worker is a routing decision too', () => {
   assert.equal(followups.length, 0)
 })
 
-test('a worker status notice is background and does not arm an input', () => {
+test('started and cancelled worker status notices are background and do not arm an input', () => {
+  for (const status of [undefined, 'starting', 'cancelled']) {
+    const { guard, session, followups, event } = fixture()
+    guard.onEvent(session, event('user/message', {
+      source: { kind: 'superagent-lite-worker-status', ...(status ? { status } : {}) },
+    }))
+    guard.onEvent(session, end(1))
+    guard.onIdle(session.id)
+    assert.equal(followups.length, 0, status)
+  }
+})
+
+test('a failed worker notice needs a decision and reminds with the failure rule', () => {
   const { guard, session, followups, event } = fixture()
-  guard.onEvent(session, event('user/message', { source: { kind: 'superagent-lite-worker-status' } }))
+  guard.onEvent(session, event('user/message', { source: { kind: 'superagent-lite-worker-status', status: 'failed' } }))
   guard.onEvent(session, end(1))
   guard.onIdle(session.id)
-  assert.equal(followups.length, 0)
+  assert.equal(followups.length, 1)
+  const text = followups[0].content[0].text
+  assert.match(text, /worker failure needs action/)
+  assert.match(text, /Call worker_status to confirm the task state/)
+  assert.match(text, /continue_worker on that task/)
+  assert.match(text, /tell the user what failed/)
+  assert.match(text, /Never reply with only an acknowledgment/)
+  assert.ok(text.length <= 300)
+})
+
+test('a failed worker notice is satisfied by worker_status or continue_worker', () => {
+  for (const name of ['worker_status', 'continue_worker']) {
+    const { guard, session, followups, event } = fixture()
+    guard.onEvent(session, event('user/message', { source: { kind: 'superagent-lite-worker-status', status: 'failed' } }))
+    guard.onEvent(session, call(1, name))
+    guard.onEvent(session, result(1, name))
+    guard.onEvent(session, end(1))
+    guard.onIdle(session.id)
+    assert.equal(followups.length, 0, name)
+  }
 })
 
 test('a completed turn without a decision is reopened once the agent is idle', () => {
@@ -117,8 +166,7 @@ test('a completed turn without a decision is reopened once the agent is idle', (
   assert.match(followups[0].content[0].text, /dispatch_worker/)
   assert.match(followups[0].content[0].text, /continue_worker/)
   assert.match(followups[0].content[0].text, /stop_worker/)
-  assert.doesNotMatch(followups[0].content[0].text, /worker_status|branch_status|remove_worker_branches/)
-  assert.doesNotMatch(followups[0].content[0].text, /mode=remove/)
+  assert.match(followups[0].content[0].text, /task or branch status: worker_status or branch_status/)
   assert.match(followups[0].content[0].text, /dispatch_worker once per task/)
   assert.match(followups[0].content[0].text, /independent tasks in parallel/)
   assert.match(followups[0].content[0].text, /no task: answer and record mode=answer/)

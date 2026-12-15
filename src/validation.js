@@ -4,7 +4,7 @@ const MODES = ['change', 'report', 'answer', 'merge']
 // A merge task is the singleton git-operation mode: one worker merges some
 // branches and reverts the merge of others, and the plugin performs the
 // reviewed result after the worker ends.
-const OPERATIONS = ['merge', 'revert']
+const OPERATIONS = ['merge', 'revert', 'pull-request']
 const BRANCH_NAME = /^[A-Za-z0-9._/-]{1,200}$/
 const TASK_ID = /^[a-f0-9]{16}$/
 const MAX_TARGETS = 20
@@ -76,7 +76,7 @@ export function validateDispatchArguments(args) {
   if (mode === 'merge') {
     if (!land) throw new TypeError('merge tasks require land=true')
     const operation = args.operation === undefined ? 'merge' : args.operation
-    if (!OPERATIONS.includes(operation)) throw new TypeError('operation must be merge or revert')
+    if (!OPERATIONS.includes(operation)) throw new TypeError('operation must be merge, revert, or pull-request')
     if (operation === 'revert' && args.branches === undefined) {
       throw new TypeError('operation=revert requires branches naming at least one merged branch or task ID')
     }

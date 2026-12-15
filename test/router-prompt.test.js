@@ -18,54 +18,41 @@ after(async () => {
   await rm(home, { recursive: true, force: true })
 })
 
-test('the router prompt describes each worker and when to call it', () => {
+test('the router prompt is a compact fallback reminder of tool selection and notice handling', () => {
   const text = routerPromptText()
-  assert.match(text, /dispatch_worker mode=change: a worker that edits project files and delivers code\. Call it for a task that must change files; one call per task, and independent tasks in the same turn run in parallel\./)
-  assert.match(text, /dispatch_worker mode=report: a worker that checks the repository, runs commands, or verifies facts without changing project files, and returns a conclusion; it may also add, correct, or delete knowledge-base entries\. Call it for a task that needs an answer verified, or a request to change the knowledge base\./)
-  assert.match(text, /dispatch_worker mode=merge: a worker that merges, reverts, or opens pull requests for worker branches after review\. Call it only when the user authorizes landing; it is new work even when it names an existing task\./)
-  assert.match(text, /dispatch_worker mode=answer: no worker starts\. Call it when the input is not a task/)
-  assert.match(text, /continue_worker: hands a follow-up to the worker whose task owns the same result and purpose\. Call it when the input adds to or corrects that task/)
-  assert.match(text, /stop_worker: ends one worker's current execution\. Call it when the user asks to stop, cancel, or terminate that worker\./)
-  for (const tool of ['worker_status', 'branch_status', 'remove_worker_branches']) {
-    assert.doesNotMatch(text, new RegExp(tool), `${tool} belongs in its tool description, not the routing reminder`)
-  }
+  assert.match(text, /^Routing reminder for this turn:/)
+  assert.match(text, /Fallback reminder: route every task in user input before answering;/)
+  assert.match(text, /one dispatch_worker call per new task, independent tasks in parallel in the same turn/)
+  assert.match(text, /continue_worker for the same task, stop_worker to stop a worker/)
+  assert.match(text, /worker_status or branch_status for status or branch questions/)
+  assert.match(text, /remove_worker_branches only on an explicit deletion request/)
+  assert.match(text, /dispatch_worker mode=answer when the input is not a task/)
+  assert.match(text, /deliver a worker report outcome to the user once/)
+  assert.match(text, /for a worker failure or unexpected-stop notice call worker_status to confirm the task state first, then continue_worker when routing can recover it or tell the user what happened/)
+  assert.match(text, /never reply with only an acknowledgment, and do not reopen a task the user stopped/)
   assert.doesNotMatch(text, /verbatim|self-contained prompt|aspect/)
 })
 
-test('the router prompt no longer carries the task-admission or status-tool catalog', () => {
-  const text = routerPromptText()
-  assert.doesNotMatch(text, /An explicit request to do something/)
-  assert.doesNotMatch(text, /A concern, comment, evaluation, statement of information/)
-  assert.doesNotMatch(text, /worker_status|branch_status|remove_worker_branches/)
-})
-
-test('the dispatch tool keeps the request verbatim and asks for only the context a worker needs', () => {
-  const text = routerPromptText()
-  assert.doesNotMatch(text, /verbatim/)
-  assert.doesNotMatch(text, /self-contained prompt/)
-  assert.doesNotMatch(text, /aspect/)
-
+test('the dispatch tool keeps mechanics in its description and prompt-building constraints in parameters', () => {
   const dispatch = createDispatchTool({})
-  assert.match(dispatch.description, /Copy the user's original request into the task verbatim/)
-  assert.match(dispatch.description, /do not correct, rewrite, summarize, or omit anything/)
-  assert.match(dispatch.description, /add only the context a worker without this conversation needs to understand it/)
-  assert.match(dispatch.description, /combine both into one self-contained task prompt/)
-  assert.match(dispatch.description, /Do not add features, requirements, a plan, or acceptance criteria the user did not state/)
-  assert.doesNotMatch(dispatch.description, /correct grammar, wording, and illogical phrasing into fluent, logical sentences/)
-  assert.match(dispatch.parameters.properties.task.description, /one self-contained prompt for the worker/)
-  assert.match(dispatch.parameters.properties.task.description, /copied verbatim/)
-  assert.match(dispatch.parameters.properties.task.description, /a worker without this conversation needs to understand it/)
+  assert.doesNotMatch(routerPromptText(), /verbatim|self-contained prompt/)
+  assert.match(dispatch.description, /One call creates one Task record and worker Session; mode=answer creates neither and returns delegated=false\./)
+  assert.match(dispatch.description, /stashes them with git stash/)
+  assert.match(dispatch.parameters.properties.task.description, /Start with the user's original request copied verbatim/)
+  assert.match(dispatch.parameters.properties.task.description, /do not correct, rewrite, summarize, or omit it/)
+  assert.match(dispatch.parameters.properties.task.description, /add only the context a worker without this conversation needs to understand it/)
+  assert.match(dispatch.parameters.properties.task.description, /Do not add features, requirements, or a plan the user did not state/)
 })
 
 test('the router prompt marks its first assembly of a turn so the snapshot is written every turn', () => {
   const firstTurn = new AbortController().signal
   const secondTurn = new AbortController().signal
   const assembled = routerPromptText({ signal: firstTurn })
-  assert.match(assembled, /^Routing reminder for this user input \(new for this turn, created at \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\):\n/)
+  assert.match(assembled, /^Routing reminder for this turn \(new for this turn, created at \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\):\n/)
   assert.deepEqual(assembled.split('\n').slice(1), ROUTER_PROMPT)
   assert.equal(routerPromptText({ signal: firstTurn }), assembled, 'the reminder stays stable within one turn')
   assert.notEqual(routerPromptText({ signal: secondTurn }), assembled, 'each turn assembles a fresh reminder')
-  assert.equal(routerPromptText(), 'Routing reminder for this user input:\n' + ROUTER_PROMPT.join('\n'))
+  assert.equal(routerPromptText(), 'Routing reminder for this turn:\n' + ROUTER_PROMPT.join('\n'))
 })
 
 test('two turns assembled in the same millisecond still get distinct reminders', t => {
@@ -103,7 +90,7 @@ test('the router plugin registers the prompt for router sessions', async () => {
   assert.ok(prompt, 'the router plugin must register the routing prompt')
   assert.equal(prompt.required, true)
   assert.equal(typeof prompt.text, 'function')
-  assert.match(prompt.text({ signal: new AbortController().signal }), /^Routing reminder for this user input \(new for this turn, created at /)
+  assert.match(prompt.text({ signal: new AbortController().signal }), /^Routing reminder for this turn \(new for this turn, created at /)
   assert.equal(prompt.text(), routerPromptText())
   assert.deepEqual(tools.map(tool => tool.name).sort(), ['branch_status', 'continue_worker', 'dispatch_worker', 'remove_worker_branches', 'stop_worker', 'worker_status'])
   const source = await readFile(new URL('../router.js', import.meta.url), 'utf8')
