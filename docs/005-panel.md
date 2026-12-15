@@ -49,7 +49,7 @@
 | 部分 | 行为 |
 | --- | --- |
 | 选择 | Task 标题前的复选框；正在合并或发布的 Task 不可勾选（`client.js:1526-1535`） |
-| 状态 | 六个状态之一，带状态点或 spinner；「未确认」是运行中 Task 的警告标签，「排队中」表示正在等待并发名额，「已取消」表示用户停止，三者都不是第七个状态。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有 Worker Session 时，插件启动扫描和派发、Task 结束、停止任务、Worker 释放名额或保存设置触发的队列检查会读 Review、分支和 Worktree HEAD 后把它回收为「未合并」或失败；之后的读取显示回收后的状态而不是一直「未确认」（`client.js:961-966`、`client.js:1541-1545`、`src/launch-queue.js:58-117`、`index.js:511-512`） |
+| 状态 | 六个状态之一，带状态点或 spinner；「未确认」是运行中 Task 的警告标签，「排队中」表示正在等待并发名额，「已取消」表示用户停止，三者都不是第七个状态。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有 Worker Session 时，插件启动扫描和派发、Task 结束、停止任务、Worker 释放名额或保存设置触发的队列检查会读 Review、分支和 Worktree HEAD 后把它回收为「未合并」或失败；之后的读取显示回收后的状态而不是一直「未确认」；`ownerPid` 属于其他仍存活插件进程的记录不回收、不启动也不占本进程名额，DSH 未重启时其他对话不会被误改（`client.js:961-966`、`client.js:1541-1545`、`src/launch-queue.js:54-134`、`index.js:511-512`） |
 | 标题 | 标题；没有标题时显示 Task ID |
 | 项目 | 项目根，即任务行显示和项目筛选所用的绝对路径 |
 | 更新时间 | 存储的 `updatedAt`，缺失时用 `createdAt`，按本地时间；只读刷新不会改写它，列表排序因此保持稳定 |
@@ -91,13 +91,13 @@
 
 ### 停止任务
 
-运行中、排队中、以及已经向 Router 报告但 worker 仍在跑 memory 收尾的 Task 行显示「停止」，其他状态没有这个按钮。点击后不打开确认弹窗，直接向 `/superagent-lite/tasks` 发送 `POST`，body 为 `{"taskId":"<id>","action":"stop"}`；成功后该行保留在列表里，状态按 Host 返回的 `cancelled` 就地更新为「失败」分组并加上「已取消」标签，显示「任务已停止；worker 已中断，并发名额已释放。」，不刷新页面、不重新加载列表；在「排队中」筛选下操作后该行离开排队列表，筛选显示空状态。服务端只接受 owner，在 Task 锁内把 `queued`、`starting`、`running` 或 `resuming`（或 worker 仍活着的 `awaiting-merge`）写成 `cancelled`，调用 `ctx.subagents.interrupt` 中断 Worker 当前执行，并立即触发启动队列；已经取消的 Task 重复停止返回 200，不会报错。Router 直接说停止时走 `stop_worker`，与面板共用同一停止路径。停止不删除记录、Session 映射、worker 分支或 Worktree，也不会恢复已停止的 Task（`client.js:1181-1213`、`client.js:1554-1558`、`src/board.js:23-71`、`src/task-store.js:125-147`、`src/worker-stop.js`、`src/worker-control.js:5-20`）。
+运行中、排队中、以及已经向 Router 报告但 worker 仍在跑 memory 收尾的 Task 行显示「停止」，其他状态没有这个按钮。点击后不打开确认弹窗，直接向 `/superagent-lite/tasks` 发送 `POST`，body 为 `{"taskId":"<id>","action":"stop"}`；成功后该行保留在列表里，状态按 Host 返回的 `cancelled` 就地更新为「失败」分组并加上「已取消」标签，显示「任务已停止；worker 已中断，并发名额已释放。」，不刷新页面、不重新加载列表；在「排队中」筛选下操作后该行离开排队列表，筛选显示空状态。服务端只接受 owner，在 Task 锁内把 `queued`、`starting`、`running` 或 `resuming`（或 worker 仍活着的 `awaiting-merge`）写成 `cancelled`，调用 `ctx.subagents.interrupt` 中断 Worker 当前执行，并立即触发启动队列；已经取消的 Task 重复停止返回 200，不会报错。Router 直接说停止时走 `stop_worker`，与面板共用同一停止路径。停止不删除记录、Session 映射、worker 分支或 Worktree，也不会恢复已停止的 Task（`client.js:1181-1213`、`client.js:1554-1558`、`src/board.js:23-71`、`src/task-store.js:127-149`、`src/worker-stop.js`、`src/worker-control.js:5-20`）。
 
 「已取消」是明确的用户停止终态，不是 worker 回合失败：停止写入 `cancelled` 和 `cancelledAt`，没有失败原因，也不会自动恢复；worker 失败（`failed`）和交付阻塞（`delivery-blocked`、`merge-conflict`）由回合或交付事件写入并保留失败原因。
 
 ### 删除任务
 
-每行都显示「删除任务」。正在合并或发布（存储状态 `merging` 或 `publishing`）时按钮禁用，原因放在 `title`。点击后打开确认弹窗；任务仍运行或排队时，弹窗说明会先停止 worker，确认后发送 `DELETE /superagent-lite/tasks?taskId=<id>`。Host 先在 Task 锁内停止任务并中断 worker，再等待 worker 离开运行态；等待超过 10 秒返回 `409` 并保留记录。确认已停后移除任务记录和 worker 会话映射，不删除 worker 分支或 Worktree；删除前把项目根写进 `~/.dsh/superagent-lite/projects.json`，所以删光某个项目的任务后，分支标签页仍能看到该项目的 Worktree 和 `sl-*` 分支。面板关闭弹窗并就地移除该行（`client.js:1372-1521`、`client.js:1596-1600`、`src/board.js:72-128`、`src/worker-control.js:22-42`、`src/task-store.js:106-122`）。
+每行都显示「删除任务」。正在合并或发布（存储状态 `merging` 或 `publishing`）时按钮禁用，原因放在 `title`。点击后打开确认弹窗；任务仍运行或排队时，弹窗说明会先停止 worker，确认后发送 `DELETE /superagent-lite/tasks?taskId=<id>`。Host 先在 Task 锁内停止任务并中断 worker，再等待 worker 离开运行态；等待超过 10 秒返回 `409` 并保留记录。确认已停后移除任务记录和 worker 会话映射，不删除 worker 分支或 Worktree；删除前把项目根写进 `~/.dsh/superagent-lite/projects.json`，所以删光某个项目的任务后，分支标签页仍能看到该项目的 Worktree 和 `sl-*` 分支。面板关闭弹窗并就地移除该行（`client.js:1372-1521`、`client.js:1596-1600`、`src/board.js:72-128`、`src/worker-control.js:22-42`、`src/task-store.js:108-124`）。
 
 合并或发布正在执行（存储状态为 `merging` 或 `publishing`）时，服务端拒绝删除；空 ID 或未知 ID 分别返回 400 和 404。
 
@@ -143,7 +143,7 @@
 | 项 | 行为 |
 | --- | --- |
 | Worker 模型 | 服务商、模型和可选的推理强度三个输入框，带模型目录建议；三项都留空时保存 `null`，新 worker 跟随 DSH 默认模型（`src/settings-panel.js`、`src/worker-settings.js`） |
-| 并发 worker 上限 | 1–16，默认 3；超出的新 Task 显示「排队中」，有空闲名额后按创建顺序启动；review 和 Dream 都不占 worker 名额（Dream 是 Router helper，不创建 Task），但它们和 worker 一起计入 DSH Host 的 `maxActiveSubagents`（官方默认 8）；Host 报 `ACTIVATION_LIMIT_REACHED` 时任务保持「排队中」等下一次队列检查，不显示失败；失联的 `starting`、`running` 或 `resuming` 超过 2 分钟会在启动和下一次队列检查中按交付事实回收为「未合并」或失败，失联的 `starting`/`resuming` 不再占名额（`src/launch-queue.js:58-117`、`src/launch-queue.js:229-251`、`src/subagent-capacity.js`） |
+| 并发 worker 上限 | 1–16，默认 3；超出的新 Task 显示「排队中」，有空闲名额后按创建顺序启动；review 和 Dream 都不占 worker 名额（Dream 是 Router helper，不创建 Task），但它们和 worker 一起计入 DSH Host 的 `maxActiveSubagents`（官方默认 8）；Host 报 `ACTIVATION_LIMIT_REACHED` 时任务保持「排队中」等下一次队列检查，不显示失败；失联的 `starting`、`running` 或 `resuming` 超过 2 分钟会在启动和下一次队列检查中按交付事实回收为「未合并」或失败，失联的 `starting`/`resuming` 不再占名额；其他仍存活插件进程拥有的记录不回收、不启动也不占名额（`src/launch-queue.js:54-134`、`src/launch-queue.js:247-270`、`src/subagent-capacity.js`） |
 | 存档占用上限 | 固定档位单选 10M、100M、500M、1G、5G、10G 或无限制，默认 1G；其他值返回 400。保存时和每次 Worker 回合写入归档后，服务端按 `task/archive/` 的磁盘占用从最旧存档开始清理，直到不超过上限；运行中或未完成任务相关的存档保留。选「无限制」不做自动清理（`src/worker-settings.js`、`src/settings-panel.js`、`src/archive-cleanup.js`、`src/memory-store.js`、`src/memory.js`） |
 | 一键清理 | 立即删除已完成、已取消任务和没有任务记录的存档，保留运行中或未完成任务相关的存档；结果统计清理的条目数和释放体积。与保存设置共用 owner-only 端点，发送 `POST {"action":"clean"}`（`client.js:1322-1351`、`client.js:1772-1796`、`src/settings-panel.js`、`src/archive-cleanup.js`、`src/memory-store.js`） |
 | 保存 | 设置页底部只有一个「保存」按钮：先保存 worker 模型、并发上限和存档上限，再在 Dream 设置有改动时写全局间隔、模式和名单；只影响之后启动的 worker 的模型选择，已有 worker 保持原模型。存档上限保存后立即生效并可能当场清理超限存档；Dream 设置保存不触发整理。Dream 运行中共享保存按钮禁用；失败原因显示在保存按钮上方（`client.js:1260-1321`、`client.js:1352-1424`、`src/settings-panel.js`、`src/memory-consolidator-panel.js`） |

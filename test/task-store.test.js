@@ -17,6 +17,7 @@ test('task store creates private records and resolves a worker session', async (
 
     assert.deepEqual(await store.taskForSession(undefined, 'worker-1'), {
       ...task,
+      ownerPid: process.pid,
       workerSessionId: 'worker-1',
       status: 'running',
       updatedAt: (await store.readTask(task.id)).updatedAt,
@@ -98,12 +99,34 @@ test('task store rejects path-shaped identities', async () => {
   }
 })
 
+test('task writes name the writing process as the owner, while a no-op keeps it', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'superagent-lite-'))
+  const store = createTaskStore(root)
+  try {
+    const foreign = {
+      id: '0123456789abcdef', status: 'running', title: 'Foreign',
+      ownerPid: process.ppid,
+      updatedAt: '2026-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z',
+    }
+    assert.equal(await store.createTask(foreign), true)
+    assert.equal((await store.readTask(foreign.id)).ownerPid, process.ppid)
+    assert.equal((await store.updateTask(foreign.id, {})).ownerPid, process.ppid)
+    assert.equal((await store.updateTask(foreign.id, { status: 'resuming' })).ownerPid, process.pid)
+    const updated = await store.readTask(foreign.id)
+    assert.equal(updated.ownerPid, process.pid)
+    assert.notEqual(updated.updatedAt, foreign.updatedAt)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('a no-op transition does not rewrite the record or refresh updatedAt', async () => {
   const root = await mkdtemp(join(tmpdir(), 'superagent-lite-'))
   const store = createTaskStore(root)
   try {
     const task = {
       id: '0123456789abcdef', status: 'awaiting-merge', title: 'Settled',
+      ownerPid: process.pid,
       updatedAt: '2026-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z',
     }
     assert.equal(await store.createTask(task), true)
