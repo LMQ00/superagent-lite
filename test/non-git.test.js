@@ -19,7 +19,7 @@ const { createDispatchTool } = await import('../src/dispatch.js')
 const { createTask, linkWorkerSession, listTasks, readTask, removeTask, updateTask } = await import('../src/task-store.js')
 const { WORKSPACE_REVISION, createReviewResultTool, createReviewTool } = await import('../src/review.js')
 const { claimHelper, registerReviewGuard } = await import('../src/helper-guard.js')
-const { createReportTool } = await import('../src/report-tool.js')
+const { assertWorkspaceUnchanged, createReportTool, snapshotWorkspace } = await import('../src/report-tool.js')
 const { createGitManager } = await import('../src/git-actions.js')
 const { reopenWorker } = await import('../src/worker-reopen.js')
 
@@ -373,7 +373,9 @@ test('a non-git review inspects the project files and records a workspace verdic
   assert.equal(activations[0].cwd, projectRoot)
   const text = activations[0].prompt[0].text
   assert.match(text, /This project is not a git repository, so there is no commit and no diff/)
-  assert.match(text, /^You are an independent reviewer for one worker change: inspect it, verify it, and judge it against the original requirements\./)
+  assert.equal(text.split('\n')[0], 'You are the reviewer.')
+  assert.match(text, /^Inspect the change, verify it, and judge it against the requirements below\. The worker owns the change; you own the verdict\./m)
+  assert.match(text, /## Requirements \(the verdict standard\)\nOriginal requirements:\nUpdate notes\.txt\.\n\nFollow-ups:\n- none/)
   assert.match(text, /## What to review/)
   assert.match(text, /^## Tool examples$/m)
   assert.match(text, /## Verdict/)
@@ -384,7 +386,7 @@ test('a non-git review inspects the project files and records a workspace verdic
   assert.match(text, /render a page or UI and inspect a screenshot/)
   assert.match(text, /put generated files under \.\/tmp or remove them/)
   assert.match(text, /workspace":true/)
-  assert.match(text, /You are the reviewer\.$/)
+  assert.equal(text.split('\n')[0], 'You are the reviewer.')
   assert.doesNotMatch(text, /git diff/)
   assert.doesNotMatch(text, /baseCommit/)
 })
@@ -459,6 +461,43 @@ test('report_task finishes a non-git report without asking git for HEAD or statu
     text: `Report-only task ${taskId} (no branch, commit, review, or pull request):\n结论：notes.txt 只是说明文件。`,
   }])
   assert.equal((await readTask(taskId)).status, 'completed')
+})
+
+test('report_task rejects a non-git checkout changed after the worker started', async () => {
+  const projectRoot = await projectFixture('report-snapshot')
+  const taskId = '1000000000000004'
+  await createTask({
+    id: taskId,
+    title: 'Diagnose notes',
+    task: 'Explain notes.txt.',
+    mode: 'report',
+    git: false,
+    parentSessionId: 'router',
+    projectRoot,
+    workerSessionId: 'worker-native-report-snapshot',
+    status: 'running',
+    createdAt: new Date().toISOString(),
+  })
+  const snapshot = await snapshotWorkspace(projectRoot)
+  await mkdir(join(projectRoot, 'tmp'), { recursive: true })
+  await writeFile(join(projectRoot, 'tmp', 'scratch.txt'), 'scratch\n')
+  await assertWorkspaceUnchanged(projectRoot, snapshot)
+  await writeFile(join(projectRoot, 'notes.txt'), 'changed\n')
+  const delivered = []
+  const worker = { id: 'worker-native-report-snapshot', session: { id: 'worker-native-report-snapshot' } }
+  const tool = createReportTool({
+    subagents: {
+      async sendMessage() {
+        delivered.push('sent')
+      },
+    },
+  }, worker, taskId, () => true, undefined, () => assertWorkspaceUnchanged(projectRoot, snapshot))
+  await assert.rejects(
+    tool.execute({ report: '结论：notes.txt 被改了。' }, { agent: worker, signal: new AbortController().signal }),
+    /Report-only tasks must leave the project checkout unchanged/,
+  )
+  assert.deepEqual(delivered, [])
+  assert.equal((await readTask(taskId)).status, 'running')
 })
 
 async function applyHarness(projectRoot, memoryOutput = {}, worktrees) {

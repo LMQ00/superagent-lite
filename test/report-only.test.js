@@ -140,6 +140,18 @@ test('a report-only task completes through report_task without a branch, commit,
   assert.equal(guard({ name: 'job_list' }), undefined)
   assert.match(guard({ name: 'bash', arguments: { command: 'git push origin main' } }), /Landing is not authorized/)
   assert.match(guard({ name: 'bash', arguments: { command: 'git merge HEAD' } }), /Landing is not authorized/)
+  assert.match(guard({ name: 'bash', arguments: { command: 'echo x > notes.txt' } }), /may write only under \.\/tmp/)
+  assert.match(guard({ name: 'bash', arguments: { command: 'rm -rf src' } }), /may write only under \.\/tmp/)
+  assert.match(guard({ name: 'bash', arguments: { command: "bash -lc 'rm -rf src'" } }), /may write only under \.\/tmp/)
+  assert.match(guard({ name: 'bash', arguments: { command: 'cp -t /etc x' } }), /may write only under \.\/tmp/)
+  assert.equal(guard({ name: 'bash', arguments: { command: 'echo x > tmp/note.txt' } }), undefined)
+  assert.equal(guard({ name: 'bash', arguments: { command: 'git status' } }), undefined)
+  for (const command of [
+    'git branch', 'git branch -r', 'git branch -vv', 'git branch -l', 'git branch --sort refname',
+    'git tag', 'git tag -n5', 'git tag -v v1.0.0', 'git tag --verify v1.0.0', 'git remote',
+  ]) {
+    assert.equal(guard({ name: 'bash', arguments: { command } }), undefined, command)
+  }
   assert.match(guard({ name: 'write' }), /Report-only tasks/)
   assert.match(guard({ name: 'edit' }), /Report-only tasks/)
   assert.equal(guard({ name: 'write', arguments: { file_path: join(repo, 'tmp', 'scratch.txt') } }), undefined)
@@ -240,9 +252,8 @@ test('a follow-up queued before report_task reopens the frozen report worker', a
   // worker is still admitted so the follow-up step can report once thawed,
   // while the guard keeps every call denied until then.
   assert.equal(registered.get('report_task').options.when(), true)
-  assert.equal(registered.get('message_router').options.when({ agent: worker }), true)
+  assert.equal(registered.has('message_router'), false, 'report-only workers finish with report_task')
   assert.match(guard({ name: 'report_task' }), /frozen/)
-  assert.match(guard({ name: 'message_router' }), /frozen/)
 
   // The queued follow-up opens the next step: the delivered report task is
   // reopened and the worker is thawed before that step's tools execute.

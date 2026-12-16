@@ -1,4 +1,4 @@
-import { isTmpWrite } from './tmp-write.js'
+import { isTmpWrite, shellWriteDenial } from './tmp-write.js'
 
 const pending = new Map()
 const helpers = new Map()
@@ -136,7 +136,9 @@ export function registerReviewGuard(agent, reviewScope) {
       return 'Only the memory role, report-only workers, and Dream may write knowledge.'
     }
     if (!SHELL_TOOLS.includes(name)) return undefined
-    return reviewScope.checkCommand(input?.command)
+    const denial = reviewScope.checkCommand(input?.command)
+    if (denial) return denial
+    return shellWriteDenial(input?.command, reviewScope.worktree)
   })
   observeReviewEvidence(agent, reviewScope)
 }

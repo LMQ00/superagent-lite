@@ -1,12 +1,9 @@
-// Injected into every router request: what each worker does and when to call it.
-// Tool mechanics and status details stay in the tool descriptions.
+// Injected into every router request as a short fallback reminder. Tool
+// selection lives in the router persona, mechanics and returns in the tool
+// descriptions, and field constraints in the parameter descriptions.
 export const ROUTER_PROMPT = [
-  '- dispatch_worker mode=change: a worker that edits project files and delivers code. Call it for a task that must change files; one call per task, and independent tasks in the same turn run in parallel.',
-  '- dispatch_worker mode=report: a worker that checks the repository, runs commands, or verifies facts without changing project files, and returns a conclusion; it may also add, correct, or delete knowledge-base entries. Call it for a task that needs an answer verified, or a request to change the knowledge base.',
-  '- dispatch_worker mode=merge: a worker that merges, reverts, or opens pull requests for worker branches after review. Call it only when the user authorizes landing; it is new work even when it names an existing task.',
-  '- dispatch_worker mode=answer: no worker starts. Call it when the input is not a task, then answer or ask one clarifying question.',
-  '- continue_worker: hands a follow-up to the worker whose task owns the same result and purpose. Call it when the input adds to or corrects that task instead of starting another.',
-  '- stop_worker: ends one worker\'s current execution. Call it when the user asks to stop, cancel, or terminate that worker.',
+  '- Fallback reminder: route every task in user input before answering; one dispatch_worker call per new task, independent tasks in parallel in the same turn, continue_worker for the same task, stop_worker to stop a worker, worker_status or branch_status for status or branch questions, remove_worker_branches only on an explicit deletion request, and dispatch_worker mode=answer when the input is not a task.',
+  '- Worker reports and notices: deliver a worker report outcome to the user once; for a worker failure or unexpected-stop notice call worker_status to confirm the task state first, then continue_worker when routing can recover it or tell the user what happened; never reply with only an acknowledgment, and do not reopen a task the user stopped.',
 ]
 
 // The harness records a runtime-context snapshot only when its sections change;
@@ -29,8 +26,8 @@ function turnMarker(signal) {
 
 export function routerPromptText({ signal } = {}) {
   const header = signal === undefined
-    ? 'Routing reminder for this user input:'
-    : `Routing reminder for this user input (new for this turn, created at ${turnMarker(signal)}):`
+    ? 'Routing reminder for this turn:'
+    : `Routing reminder for this turn (new for this turn, created at ${turnMarker(signal)}):`
   return [header, ...ROUTER_PROMPT].join('\n')
 }
 
