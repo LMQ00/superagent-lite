@@ -9,7 +9,7 @@ import { adoptGitTask } from './git-mode.js'
 import { validateLandFlag } from './validation.js'
 import { attachmentPathLines, collectUserAttachments } from './input-attachments.js'
 import { fileBlocksFromReferences, imageBlocksFromReferences } from './message-images.js'
-import { buildFollowUpUpdate, DATA_RULES, isPullRequestMergeTask } from './worker-prompt.js'
+import { buildFollowUpUpdate, DATA_RULES, isPullRequestMergeTask, mergeTaskContext } from './worker-prompt.js'
 import { reopenWorker } from './worker-reopen.js'
 
 // `resuming` may be retried: a follow-up there joins the resume already in
@@ -326,6 +326,8 @@ function resumingPrompt(record, text, replayRequirements, land, git = record.git
       `Project folder: ${record.projectRoot} (pull-request task; no worktree, commit, or review)`,
       `Base: ${baseLine}`,
       '',
+      ...mergeTaskContext(record),
+      '',
       'Rules:',
       APPLY_FOLLOW_UP_RULE,
       FOLLOW_UP_OVERRIDE,
@@ -350,6 +352,8 @@ function resumingPrompt(record, text, replayRequirements, land, git = record.git
     `Worktree: ${path ?? 'not created yet'}`,
     `Base: ${baseLine}`,
     '',
+    ...mergeTaskContext(record),
+    ...(record.mode === 'merge' ? [] : ['']),
     'Rules:',
     APPLY_FOLLOW_UP_RULE,
     FOLLOW_UP_OVERRIDE,
@@ -547,4 +551,3 @@ export function createContinueTool(ctx) {
     },
   }
 }
-

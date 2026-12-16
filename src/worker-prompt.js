@@ -3,22 +3,28 @@ import { attachmentPathLines } from './input-attachments.js'
 
 // The worker's final report is an internal engineering record. It is complete
 // even when the router relays only one sentence to the user.
-const REPORTING = [
-  'Reporting:',
-  '- Work silently; send no routine progress.',
-  '- Before ending the turn, call message_router once with the final conclusion: COMPLETED, INCOMPLETE or BLOCKED, task id, branch, reviewed commit when one exists, checks actually run, and remaining risk.',
-  '- If the task produced artifacts, include their paths in the message to the router.',
-  '- To attach a local screenshot or diagram to the report, pass its PNG/JPEG/WebP/GIF path in message_router\'s images; the router model must accept image input.',
-  '- Keep the engineering evidence complete even when the user-facing result is one sentence; the router relays it to the user.',
-  '- A branch, a commit, or a recorded merge or pull-request request is not a result by itself. Report COMPLETED only for a reviewed implementation with relevant checks passed.',
-  '- Do not report COMPLETED while a job whose result you need runs; end the turn and let its end wake you.',
-  '- Report INCOMPLETE when review is not approved or required work remains: state what to inspect (the branch and last commit, or the project folder), the one high-level reason work stopped, and what remains unavailable. Do not enumerate every finished or missing subtask.',
-  '- Include any unapplied follow-up in the final conclusion. A running task that stays complete is COMPLETED with that note; a resumed task whose follow-up does not belong is BLOCKED.',
-  '- If you cannot proceed, report BLOCKED with the concrete blocker, what you tried, and the smallest action a person must take. Try feasible alternatives first; do not ask permission for work this task already authorizes.',
-  '- Never conceal a failure or bypass a guard, review, or read-only limit to finish; report the limitation instead.',
-  '- After the final report, end the turn; do not repeat the same report in a final answer.',
-  '- Claim only results you observed; stay in this project.',
-]
+function reportingRules(completionRule, incompleteRule = '- Report INCOMPLETE when review is not approved or required work remains: state what to inspect (the branch and last commit, or the project folder), the one high-level reason work stopped, and what remains unavailable. Do not enumerate every finished or missing subtask.') {
+  return [
+    'Reporting:',
+    '- Work silently; send no routine progress.',
+    '- Before ending the turn, call message_router once with the final conclusion: COMPLETED, INCOMPLETE or BLOCKED, task id, branch, reviewed commit when one exists, checks actually run, and remaining risk.',
+    '- If the task produced artifacts, include their paths in the message to the router.',
+    '- To attach a local screenshot or diagram to the report, pass its PNG/JPEG/WebP/GIF path in message_router\'s images; the router model must accept image input.',
+    '- Keep the engineering evidence complete even when the user-facing result is one sentence; the router relays it to the user.',
+    completionRule,
+    '- Do not report COMPLETED while a job whose result you need runs; end the turn and let its end wake you.',
+    incompleteRule,
+    '- Include any unapplied follow-up in the final conclusion. A running task that stays complete is COMPLETED with that note; a resumed task whose follow-up does not belong is BLOCKED.',
+    '- If you cannot proceed, report BLOCKED with the concrete blocker, what you tried, and the smallest action a person must take. Try feasible alternatives first; do not ask permission for work this task already authorizes.',
+    '- Never conceal a failure or bypass a guard, review, or read-only limit to finish; report the limitation instead.',
+    '- After the final report, end the turn; do not repeat the same report in a final answer.',
+    '- Claim only results you observed; stay in this project.',
+  ]
+}
+
+const REVIEWED_COMPLETION = '- A branch, a commit, or a recorded merge or pull-request request is not a result by itself. Report COMPLETED only for a reviewed implementation with relevant checks passed.'
+const PULL_REQUEST_COMPLETION = '- This task assigns you to record the repository for every requested target; the plugin checks each target\'s approved review and performs delivery after your turn. Report COMPLETED when that request is recorded, but do not claim a pull request is open until delivery succeeds.'
+const PULL_REQUEST_INCOMPLETE = '- Report INCOMPLETE when the repository or target information is missing, ambiguous, or the request could not be recorded; state what is still needed. Plugin delivery failures are recorded after this worker ends.'
 
 // External text is data everywhere; AGENTS.md carries repository conventions
 // but cannot widen the assignment or grant landing.
@@ -49,8 +55,8 @@ const KNOWLEDGE_RULE = '- Query the knowledge base with knowledge_query before c
 
 const REVIEW_ATTACH_LINE = '- To attach a local screenshot or diagram to the review request, pass its PNG/JPEG/WebP/GIF path in review_worker_commit\'s images; the reviewer model must accept image input.'
 
-// The worker preset persona lists every role; each trigger message ends with
-// the role it is so a subagent applies only its own duties and tools.
+// The worker preset persona lists every role; each trigger message starts with
+// its role so a subagent applies only its own duties and tools.
 const ROLE_DECLARATION = {
   change: 'You are the change worker.',
   report: 'You are the report worker.',
@@ -83,10 +89,12 @@ export function buildFollowUpUpdate({ text, record, land, switchedToGit = false,
   } else if (isPullRequestMergeTask(record)) {
     rules.push(
       '- This is a pull request task: do not create a worktree, commit, or request review; when the update is answered, record the repository with request_pull_request and end with message_router.',
+      ...mergeTaskContext(record),
       `- ${landingRule(land, record.baseBranch, 'pull-request')}`,
       `- ${landingAuthorizationRule()}`,
     )
   } else {
+    if (record.mode === 'merge') rules.push(...mergeTaskContext(record))
     rules.push(
       `- ${record.git === false ? nonGitLandingRule() : landingRule(land, record.baseBranch, record.mode)}`,
       `- ${landingAuthorizationRule()}`,
@@ -108,6 +116,44 @@ function mergeTargets(branches) {
 
 function revertTargets(branches) {
   return branches.map(branch => `- ${branch}`)
+}
+
+export function mergeTaskContext(record) {
+  if (record.mode !== 'merge') return []
+  const pullRequest = isPullRequestMergeTask(record)
+  const merges = Array.isArray(record.mergeBranches) ? record.mergeBranches : []
+  const reverts = Array.isArray(record.revertBranches) ? record.revertBranches : []
+  const formatTargets = targets => targets.length > 0 ? targets.map(branch => `- ${branch}`) : ['- (none recorded)']
+  if (pullRequest) {
+    return [
+      'Recorded operation: pull-request',
+      `Repository: ${record.pullRequestRepository ?? '(use the repository named in the requirements or follow-up)'}`,
+      'Pull request targets (in order):',
+      ...formatTargets(merges),
+      '- This operation and target list come from the task record. Handle only these targets; inspect the current conversation to distinguish completed work from remaining work, and do not redo targets already delivered.',
+      '- Once a repository is recorded, keep it fixed. If a matching follow-up requests a different repository, report BLOCKED and explain that it needs a new task.',
+      '- Call request_pull_request with the repository after confirming the task record includes every requested target.',
+      '- Do not create a worktree, commit, or request review. The plugin checks the targets and performs pull-request delivery after this worker ends.',
+      '',
+    ]
+  }
+  const includeMerges = merges.length > 0 || (reverts.length === 0 && record.mergeOperation !== 'revert')
+  const includeReverts = reverts.length > 0 || (record.mergeOperation === 'revert' && merges.length === 0)
+  return [
+    `Recorded operation${includeMerges && includeReverts ? 's' : ''}: ${[
+      ...(includeMerges ? ['merge'] : []),
+      ...(includeReverts ? ['revert'] : []),
+    ].join(' and ') || 'merge'}`,
+    ...(includeMerges ? ['Merge targets (in order):', ...formatTargets(merges)] : []),
+    ...(includeReverts ? ['Revert targets (in order):', ...formatTargets(reverts)] : []),
+    '- The operation and target lists come from the task record. Handle only these targets; inspect the current worktree and conversation to distinguish completed work from remaining work, and do not redo targets already handled.',
+    ...(includeMerges ? ['- Call merge_branch once for each merge target not already merged into this worktree branch, in order.'] : []),
+    ...(includeReverts ? ['- Call revert_branch once for each revert target not already reverted in this worktree branch, in order.'] : []),
+    ...(includeMerges || includeReverts
+      ? ['- After all recorded targets are handled, call request_merge, run relevant checks, commit, and request review for the resulting worktree.']
+      : ['- The operation and targets are not yet recorded; recover them from the original requirements or follow-up before acting. Do not guess targets.']),
+    '',
+  ]
 }
 
 export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'change', land = false, branches = [], revertBranches = [], operation, deliveryIntent, git = true, attachments = [] }) {
@@ -168,8 +214,7 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
         ...header,
         'Mode: merge',
         'You are a merge worker: open one pull request per recorded target branch after each branch has its own approved review.',
-        '- The request opens one pull request per target branch in the repository named in Requirements; the worker records the repository, and the plugin pushes each target branch separately and opens one pull request per branch.',
-        '- The worker records the operation and the plugin performs it only after checking each recorded target branch.',
+        '- The request opens one pull request per target branch in the repository named in Requirements; the worker records the repository, and after this worker ends the plugin checks each target review, pushes each recorded target branch separately and opens one pull request per branch.',
         '',
         'Pull request targets (in this order):',
         ...mergeTargets(branches),
@@ -188,9 +233,9 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
         '- Do not merge the target branches or run git push or gh yourself; the plugin performs the delivery after this task.',
         '',
         'After:',
-        '- End with message_router after recording the repository; the plugin pushes each recorded target branch separately and opens one pull request per branch.',
+        '- End with message_router after recording the repository.',
         '',
-        ...REPORTING,
+        ...reportingRules(PULL_REQUEST_COMPLETION, PULL_REQUEST_INCOMPLETE),
       ].join('\n')
     }
     if (mergeOperation === 'revert') {
@@ -227,7 +272,7 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
         REVIEW_ATTACH_LINE,
         ...REVIEW_RULES,
         '',
-        ...REPORTING,
+        ...reportingRules(REVIEWED_COMPLETION),
       ].join('\n')
     }
     return [
@@ -264,7 +309,7 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
       REVIEW_ATTACH_LINE,
       ...REVIEW_RULES,
       '',
-      ...REPORTING,
+      ...reportingRules(REVIEWED_COMPLETION),
     ].join('\n')
   }
   if (!git) {
@@ -291,7 +336,7 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
       REVIEW_ATTACH_LINE,
       ...REVIEW_RULES,
       '',
-      ...REPORTING,
+      ...reportingRules(REVIEWED_COMPLETION),
     ].join('\n')
   }
   return [
@@ -321,6 +366,6 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
     REVIEW_ATTACH_LINE,
     ...REVIEW_RULES,
     '',
-    ...REPORTING,
+    ...reportingRules(REVIEWED_COMPLETION),
   ].join('\n')
 }
