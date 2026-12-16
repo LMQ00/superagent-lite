@@ -46,7 +46,7 @@ Bundle 的 `engines.dsh` 是 `>=0.2.2-rc.1 <=0.2.3-alpha.1 || 0.3.0-rc.1 || 0.3.
 
 `npm install -g @deepseek-ai/dsh` 会整包替换 `dsh-subagent` 和 `dsh-client-ui-chat`，上表中的补丁随之丢失。Bundle 启动时由 `src/host-patch.js` 从运行入口解析已安装的 `@deepseek-ai/dsh`，对区间内的 npm Host 自动执行同样的检测和应用：客户端补丁仍调用自带的版本检查脚本，子代理 `promptSource` 补丁改为进程内片段比对和写入，Windows 也不需要 `patch.exe`。应用后写入 Host 日志 `superagent-lite host patch: applied ...; restart DSH to load it`。`0.2.2` Host 的 subagent 补丁要下次启动才生效，客户端补丁也要重启后才加载，所以看到该日志后再重启一次 DSH，卡片才会恢复；`0.2.3-alpha.1`、`0.3.0-rc.1` 和 `0.3.0-rc.2` 只需补客户端卡片补丁，子代理初始任务已由 Host 原生记录。只有 npm 安装会走这条自动补丁路径，也才会出现这条日志：桌面版和只读安装无法写入，插件改为在「项目任务」面板显示只读提示，见下文「桌面版与只读布局」。DSH-go 的 rootfs 保持只读，不自动修补，仍按上面两个 Host 补丁文档手动运行。
 
-Bundle 自带 worktree 服务，不要与另一个挂载 worktree 服务的 bundle 同时启用。
+Bundle 的 worktree 行使用与 DSH 官方 `@deepseek-ai/dsh-experimental-forge-bundle`、`@deepseek-ai/dsh-experimental-tool-worktree` 相同的条目 id `worktree`（都挂载 `@deepseek-ai/dsh-experimental-worktree`）。DSH Loader 按 id 去重，forge bundle 开或不开都只注册一个 `worktrees` 服务，不会出现重复注册冲突。forge bundle 关闭时由本 bundle 的行提供目录 `.agents/worktrees`、前缀 `sl-` 和 `retainOnArchive: true`；开启时若官方 bundle 的行排在 `dsh.profile.bundles` 后面则由该行生效（目录默认同为 `.agents/worktrees`，本插件任务显式传入 `sl-*` 名字，不依赖自动命名前缀；`retainOnArchive` 取生效行的配置，可在 profile 的 `cordis.patch.yml` 给 `worktree` 行设置 `retainOnArchive: true`）。
 
 ## 安装
 
@@ -67,7 +67,7 @@ git merge-tree --write-tree HEAD HEAD >/dev/null && echo "merge-tree ok"
 4. 在插件管理器里启用这个 bundle。
 5. 新建 Session，在预设里选择「Superagent 轻量版」或「Superagent 轻量版 worker」。
 
-安装成功的判据：预设列表出现两个预设，侧栏出现「项目任务」。Bundle 会插入自己的 worktree 服务，目录 `.agents/worktrees`，`retainOnArchive: true`；新任务的 Worktree 和分支名由 `sl-<worktreeName>-<Task ID 前 12 位>` 组成（`cordis.patch.yml:1-7`、`src/worktree-tool.js:43-47`）。
+安装成功的判据：预设列表出现两个预设，侧栏出现「项目任务」。Bundle 会插入 `id: worktree` 的 worktree 服务行，与官方 forge/tool-worktree bundle 共用 id，Loader 去重后只保留一个服务；本 bundle 行生效时目录 `.agents/worktrees`，`retainOnArchive: true`；新任务的 Worktree 和分支名由 `sl-<worktreeName>-<Task ID 前 12 位>` 组成（`cordis.patch.yml:1-7`、`src/worktree-tool.js:43-47`）。
 
 ## 发布
 
@@ -142,6 +142,8 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | `engines.dsh` | 是，`>=0.2.2-rc.1 <=0.2.3-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2` | Bundle 面向的 Host 版本区间 |
 | 面板「设置」 | 否 | worker 模型（留空跟随 DSH 默认模型）、并发 worker 上限（1–16，默认 3）与存档占用上限（10M、100M、500M、1G、5G、10G 或无限制，默认 1G），保存在 `~/.dsh/superagent-lite/worker-settings.json`；存档超限时按最旧优先清理，面板「一键清理」立即清理已完成任务和无任务记录的存档；Dream 的全局自动整理间隔（仅手动或 1/3/7/14/30 天）、黑名单/白名单模式与名单归属、各项目上次尝试时间和最近整理日志保存在 `~/.dsh/superagent-lite/memory-consolidation.json`，默认仅手动，手动启动需要 live Router；设置页底部共用一个「保存」按钮，Dream 是 Router helper、不创建 Task、不占面板的并发 worker 名额；DSH Host 的 `maxActiveSubagents`（默认 8）是另一层共享上限，插件不改写，Host 报限额时任务保持排队 |
 | Router skill 根 | 是 | Router 预设只扫描全局 skill 根（`~/.dsh/skills` 与 `~/.agents/skills`），不扫描项目 skill；Worker 预设保留项目 + 全局 skill 根（`cordis.patch.yml`） |
+
+`cordis.patch.yml` 的 worktree 行与官方 forge/tool-worktree bundle 共用 id `worktree`：Loader 按 id 去重，只注册一个 `worktrees` 服务；本 bundle 行生效时使用上表配置，官方 bundle 的行排在 `dsh.profile.bundles` 后面时以该行为准，需要固定配置可在 profile 的 `cordis.patch.yml` 按 id `worktree` 覆盖（`cordis.patch.yml:1-7`）。
 
 外部设置单独完成：
 

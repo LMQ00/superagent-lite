@@ -30,4 +30,4 @@ Superagent 轻量版把项目工作拆成一条固定链路：用户输入先在
 - **Router Session 的文件策略就是交付权限。** 合并、发送 PR、审查和删除分支都要求 `danger-full-access`；否则动作被拒绝（`src/git-actions.js:152-156`）。
 - **账号由运维提供。** 发送 PR 使用本机 `gh` 的登录态，推送使用所选 remote 的 push URL（`src/github.js:1-100`、`src/git-actions.js:528-582`）。
 - **运行记录要备份。** Task 在 `~/.dsh/superagent-lite/tasks/`，记忆在 `~/.dsh/superagent-lite/memory/`，归档在 `~/.dsh/superagent-lite/task/archive/`；升级前备份这些文件。
-- **Worktree 要保留。** 合并和恢复依赖 worker 分支与 Worktree，因此 worktree 服务配置 `retainOnArchive: true`（`cordis.patch.yml:1-7`）。
+- **Worktree 要保留。** 合并和恢复依赖 worker 分支与 Worktree，因此本 bundle 的 `worktree` 服务行配置 `retainOnArchive: true`（`cordis.patch.yml:1-7`）；该行与官方 forge/tool-worktree bundle 共用 id `worktree`，DSH 按 id 去重，官方 bundle 的行排在 `dsh.profile.bundles` 后面时以该行的配置为准，需要固定保留策略可在 profile 的 `cordis.patch.yml` 给 `worktree` 行设置 `retainOnArchive: true`。
