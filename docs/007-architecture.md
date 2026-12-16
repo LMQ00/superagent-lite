@@ -165,7 +165,7 @@ merge worker 的 `request_pull_request` 工具和 PR 投递。工具只接受用
 
 ### `src/git-actions.js`
 
-推导每个 Task 的六个面板状态（Git 的 change 任务在 review 通过并向 Router 报告后即显示未合并，随后的 memory 收尾不影响），采纳同一 commit 由另一个 Task 记录的通过审查，读取本地分支、remote 和 `gh` 账号，并执行面板的 `merge`、`publish`、`review` 和 `delete-branch`。非 Git 任务没有分支，读取时不调用 git/gh，也没有这些交付动作；`delete-branch` 不要求分支已合并，运行中的 Task 禁用；删除后返回与重新读取一致的行视图，供面板就地更新。读取任务列表时每个 Worktree 只执行一条 `git status --porcelain=v2 --branch`（同时得到 HEAD、当前分支和脏状态，`./tmp` 下的未跟踪临时文件不算脏），每个项目用一条 `for-each-ref` 取得 base 分支 tip；它缓存 PR 事实 30 秒且已合并 Task 不再查询 GitHub，把精确 PR 状态只用于显示（读路径不写任务记录），用共用的 `deliverableHead` 检查状态、审查和 HEAD，再检查目标或 remote，按 Task 串行化动作；发送 PR 额外检查 `gh` 账号；状态推导和审查索引在 `src/status.js`（`src/git-actions.js:111-812`）。
+推导每个 Task 的六个面板状态（Git 的 change 任务在 review 通过并向 Router 报告后即显示未合并，随后的 memory 收尾不影响），采纳同一 commit 由另一个 Task 记录的通过审查，读取本地分支、remote 和 `gh` 账号，并执行面板的 `merge`、`publish`、`review` 和 `delete-branch`。非 Git 任务没有分支，读取时不调用 git/gh，也没有这些交付动作；`delete-branch` 不要求分支已合并，运行中的 Task 禁用；删除后返回与重新读取一致的行视图，供面板就地更新。读取任务列表时每个 Worktree 只执行一条 `git status --porcelain=v2 --branch`（同时得到 HEAD、当前分支和脏状态，`./tmp` 下的未跟踪临时文件不算脏），每个项目用一条 `for-each-ref` 取得 base 分支 tip；它缓存 PR 事实 30 秒且已合并 Task 不再查询 GitHub，把精确 PR 状态只用于显示（读路径不写任务记录），用共用的 `deliverableHead` 检查状态、审查和 HEAD，再检查目标或 remote，按 Task 串行化动作；发送 PR 额外检查 `gh` 账号；状态推导和审查索引在 `src/status.js`。「分支 / worktree」标签页用同一合并判定核对分支 tip 是否已进入任务的 base branch，已合入的分支即使记录仍是 `awaiting-merge` 也显示「已完成」，读取不写回记录（`src/git-actions.js:111-823`）。
 
 ### `src/github.js`
 
@@ -246,7 +246,7 @@ merge worker 的 `request_pull_request` 工具和 PR 投递。工具只接受用
 | `src/continue.js` | 把 follow-up 送给运行中或空闲 Worker，每次投递前核对 worker 分支是否已合入或已删除（worker 仍在运行、没有 approved review 时也核对），处理恢复记录和发送失败回滚；已经交付报告的 report 任务可恢复，追加后解冻 worker 并重新打开任务；merge `operation=pull-request` 的恢复消息保持 PR 规则；项目后来成为 Git 仓库的非 Git 任务先切换为 Git 模式。 |
 | `src/delivery.js` | 所有交付入口共用的状态分类（可交付/可修复）与「已批准审查的 head 是否就是当前 HEAD」判定；面板按钮与动作、merge 任务落地、worker 落地守卫和 PR 投递都读这里。 |
 | `src/dispatch.js` | 校验派发并识别 Git/非 Git 项目；Git 项目的 checkout 有未提交改动时先自动 stash，并把文件清单作为 `stashedFiles` 随结果返回；`mode=answer` 直接回答，`change`/`report` 创建 Task 记录并启动 Worker Session（需要核实的问题或明确要求的不改项目文件查证/编译/命令任务作为新任务时走 `report`）；非 Git 项目拒绝 `merge`/`land`；`mode=merge` 在 operation 兼容时把新请求追加给运行中的 merge worker，不兼容时拒绝，没有运行中的才新派发。 |
-| `src/git-actions.js` | 构建面板视图（非 Git 任务不调用 git/gh），执行合并、发送 PR、审查和删除分支动作；为「分支 / worktree」标签页推导本插件创建的 Worktree 与 `sl-*` 分支，并执行只删 Worktree、一步删除 Worktree 和分支或只删分支的动作。 |
+| `src/git-actions.js` | 构建面板视图（非 Git 任务不调用 git/gh），执行合并、发送 PR、审查和删除分支动作；为「分支 / worktree」标签页推导本插件创建的 Worktree 与 `sl-*` 分支（含按分支 tip 是否已合入 base 推导任务状态），并执行只删 Worktree、一步删除 Worktree 和分支或只删分支的动作。 |
 | `src/git-mode.js` | 重新识别项目根是否已成为 Git 仓库；把记录为 `git: false` 的 change 任务切到 Git 模式，清掉标记并写入当前基础分支和基础 commit，同时让当前进程里的 Worker 由直接改目录切到 Worktree 守卫。 |
 | `src/github.js` | 把 reviewed commit 交付到所选 GitHub remote 的 Pull request。 |
 | `src/helper-guard.js` | 计数待认领 helper；记忆对话保持只读，Reviewer 的写改工具只允许写 `./tmp` 并按子命令和参数禁止创建或改变分支、引用与历史的 git 命令。 |
