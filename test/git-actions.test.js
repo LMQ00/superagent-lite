@@ -1306,6 +1306,19 @@ test('the branch inventory lists only plugin Worktrees and sl-* branches with th
   assert.equal(rows.some(row => row.path === facts.userWorktree), false)
 })
 
+test('the branch inventory shows a branch merged into its base branch as completed', async () => {
+  const facts = await setupPluginRepo()
+  await git(['merge', '--no-ff', '-m', 'merge feature', 'sl-feature'], facts.repo)
+  const record = pluginRecordFor(facts)
+  const manager = managerFor(taskStore([record]))
+  const rows = await manager.branches(signal)
+  assert.equal(rows.find(row => row.branch === 'sl-feature').task.status, 'completed')
+  const removed = await manager.removeWorktree({
+    projectRoot: facts.repo, branch: 'sl-feature', path: facts.worktree,
+  }, signal)
+  assert.equal(removed.row.task.status, 'completed')
+})
+
 test('the branch inventory keeps a project whose last task record is gone', async () => {
   const facts = await setupPluginRepo()
   const rows = await managerFor(taskStore([]), { projects: async () => [facts.repo] }).branches(signal)
