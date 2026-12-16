@@ -227,6 +227,29 @@ test('the reviewer guard only refuses write/edit tools outside ./tmp', () => {
   assert.deepEqual(scope.commands, ['git diff base..head', 'git diff base..head', 'npm test', 'git commit -m x'])
 })
 
+test('the reviewer guard refuses obvious shell writes outside ./tmp', () => {
+  const scope = {
+    worktree: '/repo',
+    checkCommand: () => undefined,
+    record() {},
+    hasEvidence: () => false,
+  }
+  const { check } = registerReviewer(scope)
+  assert.match(check({ name: 'bash', arguments: { command: 'echo x > notes.txt' } }), /outside \.\/tmp/)
+  assert.match(check({ name: 'bash', arguments: { command: 'rm -rf src' } }), /outside \.\/tmp/)
+  assert.match(check({ name: 'bash', arguments: { command: "bash -lc 'rm -rf src'" } }), /outside \.\/tmp/)
+  assert.match(check({ name: 'bash', arguments: { command: 'cp -t /etc x' } }), /outside \.\/tmp/)
+  assert.match(check({ name: 'bash', arguments: { command: 'git commit -m x' } }), /outside \.\/tmp|read-only/)
+  assert.equal(check({ name: 'bash', arguments: { command: 'echo x > tmp/note.txt' } }), undefined)
+  assert.equal(check({ name: 'bash', arguments: { command: 'npm test' } }), undefined)
+  for (const command of [
+    'git branch', 'git branch -r', 'git branch -vv', 'git branch -l', 'git branch --sort refname',
+    'git tag', 'git tag -n5', 'git tag -v v1.0.0', 'git tag --verify v1.0.0', 'git remote',
+  ]) {
+    assert.equal(check({ name: 'bash', arguments: { command } }), undefined, command)
+  }
+})
+
 test('the reviewer guard records evidence from inspected calls', () => {
   let recorded = 0
   const scope = {

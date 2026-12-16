@@ -39,9 +39,9 @@ test('memory updates reject unknown fields, relative roots and invalid documents
   await assert.rejects(store.writeProject('relative', { responsibilities: 'x' }), /absolute project root/)
   await assert.rejects(store.writeProject(project, { responsibilities: 1 }), /must be a string/)
   const longResponsibility = 'x'.repeat(4_001)
-  await store.writeProject(project, { responsibilities: longResponsibility })
-  assert.equal((await store.readProject(project)).responsibilities, longResponsibility,
-    'the 4000-character budget is advisory and does not reject a write')
+  await assert.rejects(store.writeProject(project, { responsibilities: longResponsibility }), /at most 4000 characters/)
+  assert.equal((await store.readProject(project)).responsibilities, '',
+    'the 4000-character budget rejects the write')
   await mkdir(join(root, 'data', 'memory'), { recursive: true })
   await writeFile(join(root, 'data', 'memory', 'global.json'), '{bad json')
   await assert.rejects(store.readGlobal(), /Invalid memory storage JSON/)
@@ -266,9 +266,9 @@ test('memory writes named skills to their own directories with the memory author
   assert.equal(await store.projectSkillCount(project), 2)
   await assert.rejects(store.writeSkill('project', project, { description: 'x'.repeat(501), content: 'x' }), /at most 500/)
   const longBody = 'y'.repeat(4_001)
-  await store.writeSkill('project', project, { name: 'long-body-skill', description: 'Long body.', content: longBody })
-  assert.equal((await store.readSkill('project', project, 'long-body-skill')).content, longBody,
-    'skill content beyond the 4000-character budget is still saved')
+  await assert.rejects(store.writeSkill('project', project, { name: 'long-body-skill', description: 'Long body.', content: longBody }), /at most 4000 characters/)
+  assert.equal(await store.readSkill('project', project, 'long-body-skill'), undefined,
+    'skill content beyond the 4000-character budget is rejected')
 })
 
 test('a same-name conflict does not overwrite a skill memory does not manage', async () => {

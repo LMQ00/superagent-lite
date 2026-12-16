@@ -246,6 +246,33 @@ test('mode=merge operation=revert dispatches a worker that undoes an already mer
   assert.match(prompt, /call revert_branch for each revert target branch in order/)
 })
 
+test('mode=merge operation=pull-request dispatches a pull-request worker without merge instructions', async () => {
+  const facts = await repoFixture('pull-request-dispatch')
+  const { ctx, activations } = context(facts.repo)
+  const result = await createDispatchTool(ctx).execute({
+    mode: 'merge',
+    operation: 'pull-request',
+    title: 'Open pull requests',
+    worktreeName: 'open-pull-requests',
+    project: facts.repo,
+    task: 'Open one pull request per delivered branch in owner/repo.',
+    land: true,
+    branches: [facts.branch],
+  }, exec('pull-request-dispatch-call'))
+  assert.equal(result.delegated, true)
+  assert.equal(result.operation, 'pull-request')
+  const task = await readTask(result.taskId)
+  assert.equal(task.mergeOperation, 'pull-request')
+  assert.deepEqual(task.mergeBranches, [facts.branch])
+  assert.equal(task.revertBranches, undefined)
+  const prompt = activations[0].prompt[0].text
+  assert.equal(prompt.split('\n')[0], 'You are the merge worker.')
+  assert.match(prompt, /Pull request targets \(in this order\):/)
+  assert.ok(prompt.includes(`- ${facts.branch}`))
+  assert.match(prompt, /Call request_pull_request once with the repository named in Requirements\./)
+  assert.doesNotMatch(prompt, /create_worktree|merge_branch|revert_branch|review_worker_commit/)
+})
+
 test('mode=merge operation=revert refuses a branch that is not merged into the base branch', async () => {
   const facts = await repoFixture('revert-unmerged')
   const { ctx } = context(facts.repo)
@@ -308,11 +335,53 @@ test('mode=merge operation=revert appends its target to a running merge worker',
   assert.match(sends[0].text, /The task's recorded revert targets are now, in order:/)
   assert.ok(sends[0].text.includes(`- ${merged} (new)`))
   assert.match(sends[0].text, /Call revert_branch for each added target/)
-  assert.match(sends[0].text, /You are the merge worker\.$/)
+  assert.equal(sends[0].text.split('\n')[0], 'You are the merge worker.')
   const task = await readTask(mergeId)
   assert.deepEqual(task.revertBranches, [merged])
   assert.equal(task.followUps.length, 1)
   assert.equal(task.followUps[0].text, 'Also undo the merge of the extra branch.')
+})
+
+test('mode=merge operation=pull-request is refused while a merge worker is running', async () => {
+  const facts = await repoFixture('pull-request-running-merge')
+  const mergeId = '4444444444444445'
+  await createTask({
+    id: mergeId,
+    title: 'Merge the delivered branch',
+    task: 'Merge the delivered branch into main.',
+    mode: 'merge',
+    mergeOperation: 'merge',
+    land: true,
+    landAuthorizedAt: new Date().toISOString(),
+    landAuthorizedVia: 'dispatch',
+    mergeBranches: [facts.branch],
+    parentSessionId: 'router',
+    projectRoot: facts.repo,
+    baseCommit: facts.baseCommit,
+    baseBranch: 'main',
+    workerSessionId: 'worker-merge-running',
+    status: 'running',
+    createdAt: new Date().toISOString(),
+  })
+  const { ctx, activations, sends } = context(facts.repo)
+  await assert.rejects(
+    createDispatchTool(ctx).execute({
+      mode: 'merge',
+      operation: 'pull-request',
+      title: 'Open pull requests',
+      worktreeName: 'open-pull-requests',
+      project: facts.repo,
+      task: 'Open a pull request for the delivered branch.',
+      land: true,
+      branches: [facts.branch],
+    }, exec('pull-request-during-merge')),
+    /running merge task records a merge or revert/,
+  )
+  const task = await readTask(mergeId)
+  assert.equal(task.mergeOperation, 'merge')
+  assert.equal(task.followUps, undefined)
+  assert.equal(activations.length, 0)
+  assert.equal(sends.length, 0)
 })
 
 test('mode=merge operation=revert refuses a branch merged after the running worker started', async () => {
@@ -433,10 +502,10 @@ test('mode=merge appends a new request to a running merge worker instead of disp
   assert.equal(sends[0].sender, 'router')
   assert.equal(sends[0].targetId, 'worker-merge')
   assert.match(sends[0].text, /appended to this running merge task/)
-  assert.match(sends[0].text, /When this task merges, call merge_branch for each added target/)
+  assert.match(sends[0].text, /Call merge_branch for each added target/)
   assert.ok(sends[0].text.includes(`- ${extra}`))
   assert.match(sends[0].text, /Landing is authorized for this task/)
-  assert.match(sends[0].text, /You are the merge worker\.$/)
+  assert.equal(sends[0].text.split('\n')[0], 'You are the merge worker.')
   const task = await readTask(mergeId)
   assert.deepEqual(task.mergeBranches, [facts.branch, extra])
   assert.equal(task.followUps.length, 1)

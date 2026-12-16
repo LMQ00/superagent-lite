@@ -276,13 +276,24 @@ function gitSubcommand(tokens, start) {
   return { subcommand: tokens[index]?.toLowerCase(), args: tokens.slice(index + 1) }
 }
 
-function gitDenial(tokens, start) {
+function gitWriteSubcommand(tokens, start) {
   const { subcommand, args } = gitSubcommand(tokens, start)
   if (!subcommand) return undefined
   if (READ_ONLY_GIT_SUBCOMMANDS.has(subcommand)) return undefined
   const reader = GIT_ARGUMENT_READERS.get(subcommand)
   if (reader?.(args)) return undefined
-  return `Review scope: the reviewer may not create or change git branches, history, or repository state; "git ${subcommand}" is refused.`
+  return subcommand
+}
+
+export function gitWriteSubcommandFromArgs(args) {
+  return gitWriteSubcommand(['git', ...args], 0)
+}
+
+function gitDenial(tokens, start) {
+  const subcommand = gitWriteSubcommand(tokens, start)
+  return subcommand
+    ? `Review scope: the reviewer may not create or change git branches, history, or repository state; "git ${subcommand}" is refused.`
+    : undefined
 }
 
 function inspectSegment(segment) {

@@ -49,7 +49,7 @@
 | 部分 | 行为 |
 | --- | --- |
 | 选择 | Task 标题前的复选框；正在合并或发布的 Task 不可勾选（`client.js:1526-1535`） |
-| 状态 | 六个状态之一，带状态点或 spinner；「未确认」是运行中 Task 的警告标签，「排队中」表示正在等待并发名额，「已取消」表示用户停止，三者都不是第七个状态。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有 Worker Session 时，插件启动扫描和派发、Task 结束、停止任务、Worker 释放名额或保存设置触发的队列检查会读 Review、分支和 Worktree HEAD 后把它回收为「未合并」或失败；之后的读取显示回收后的状态而不是一直「未确认」；`ownerPid` 属于其他仍存活插件进程的记录不回收、不启动也不占本进程名额，DSH 未重启时其他对话不会被误改（`client.js:961-966`、`client.js:1541-1545`、`src/launch-queue.js:54-134`、`index.js:511-512`） |
+| 状态 | 六个状态之一，带状态点或 spinner；「未确认」是运行中 Task 的警告标签，「排队中」表示正在等待并发名额，「已取消」表示用户停止，三者都不是第七个状态。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有 Worker Session 时，插件启动扫描和派发、Task 结束、停止任务、Worker 释放名额或保存设置触发的队列检查会读 Review、分支和 Worktree HEAD 后把它回收为「未合并」或失败；之后的读取显示回收后的状态而不是一直「未确认」；`ownerPid` 属于其他仍存活插件进程的记录不回收、不启动也不占本进程名额，DSH 未重启时其他对话不会被误改（`client.js:961-966`、`client.js:1541-1545`、`src/launch-queue.js:54-134`、`index.js:520-521`） |
 | 标题 | 标题；没有标题时显示 Task ID |
 | 项目 | 项目根，即任务行显示和项目筛选所用的绝对路径 |
 | 更新时间 | 存储的 `updatedAt`，缺失时用 `createdAt`，按本地时间；只读刷新不会改写它，列表排序因此保持稳定 |
@@ -143,7 +143,7 @@
 | 项 | 行为 |
 | --- | --- |
 | Worker 模型 | 服务商、模型和可选的推理强度三个输入框，带模型目录建议；三项都留空时保存 `null`，新 worker 跟随 DSH 默认模型（`src/settings-panel.js`、`src/worker-settings.js`） |
-| 并发 worker 上限 | 1–16，默认 3；超出的新 Task 显示「排队中」，有空闲名额后按创建顺序启动；review 和 Dream 都不占 worker 名额（Dream 是 Router helper，不创建 Task），但它们和 worker 一起计入 DSH Host 的 `maxActiveSubagents`（官方默认 8）；Host 报 `ACTIVATION_LIMIT_REACHED` 时任务保持「排队中」等下一次队列检查，不显示失败；失联的 `starting`、`running` 或 `resuming` 超过 2 分钟会在启动和下一次队列检查中按交付事实回收为「未合并」或失败，失联的 `starting`/`resuming` 不再占名额；其他仍存活插件进程拥有的记录不回收、不启动也不占名额（`src/launch-queue.js:54-134`、`src/launch-queue.js:247-270`、`src/subagent-capacity.js`） |
+| 并发 worker 上限 | 1–16，默认 3；超出的新 Task 显示「排队中」，有空闲名额后按创建顺序启动；review 和 Dream 都不占 worker 名额（Dream 是 Router helper，不创建 Task），但它们和 worker 一起计入 DSH Host 的 `maxActiveSubagents`（官方默认 8）；Host 报 `ACTIVATION_LIMIT_REACHED` 时任务保持「排队中」等下一次队列检查，不显示失败；失联的 `starting`、`running` 或 `resuming` 超过 2 分钟会在启动和下一次队列检查中按交付事实回收为「未合并」或失败，失联的 `starting`/`resuming` 不再占名额；其他仍存活插件进程拥有的记录不回收、不启动也不占名额（`src/launch-queue.js:54-134`、`src/launch-queue.js:249-272`、`src/subagent-capacity.js`） |
 | 存档占用上限 | 固定档位单选 10M、100M、500M、1G、5G、10G 或无限制，默认 1G；其他值返回 400。保存时和每次 Worker 回合写入归档后，服务端按 `task/archive/` 的磁盘占用从最旧存档开始清理，直到不超过上限；运行中或未完成任务相关的存档保留。选「无限制」不做自动清理（`src/worker-settings.js`、`src/settings-panel.js`、`src/archive-cleanup.js`、`src/memory-store.js`、`src/memory.js`） |
 | 一键清理 | 立即删除已完成、已取消任务和没有任务记录的存档，保留运行中或未完成任务相关的存档；结果统计清理的条目数和释放体积。与保存设置共用 owner-only 端点，发送 `POST {"action":"clean"}`（`client.js:1322-1351`、`client.js:1772-1796`、`src/settings-panel.js`、`src/archive-cleanup.js`、`src/memory-store.js`） |
 | 保存 | 设置页底部只有一个「保存」按钮：先保存 worker 模型、并发上限和存档上限，再在 Dream 设置有改动时写全局间隔、模式和名单；只影响之后启动的 worker 的模型选择，已有 worker 保持原模型。存档上限保存后立即生效并可能当场清理超限存档；Dream 设置保存不触发整理。Dream 运行中共享保存按钮禁用；失败原因显示在保存按钮上方（`client.js:1260-1321`、`client.js:1352-1424`、`src/settings-panel.js`、`src/memory-consolidator-panel.js`） |

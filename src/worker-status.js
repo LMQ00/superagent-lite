@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { listCancelledTasks, listTasks } from './task-store.js'
 
 const TASK_ID = /^[a-f0-9]{16}$/
-const STATUS_SOURCE = 'superagent-lite-worker-status'
+export const WORKER_STATUS_SOURCE = 'superagent-lite-worker-status'
+const STATUS_SOURCE = WORKER_STATUS_SOURCE
 const RUNNING = new Set(['starting', 'running', 'resuming'])
 const DELIVERED = new Set([
   'review-required', 'awaiting-merge', 'awaiting-ci', 'merge-queued', 'publishing', 'merging', 'merged', 'completed',
@@ -101,7 +102,7 @@ export function workerStatusReport(tasks, cancelled = []) {
 export function createWorkerStatusTool() {
   return {
     name: 'worker_status',
-    description: 'Report the workers and tasks dispatched by this Router Session across the projects it manages. It groups queued, running, delivered, cancelled, and failed tasks by project, with each task\'s ID, title, project, mode, worker Session, lifecycle status, and the stored failure reason for a failed task; pass taskId to inspect one task.\n\nUse it for a worker or task status question instead of dispatching, and call branch_status separately for the worker branches and worktrees of a project. A task stopped from the panel, a queued worker that starts, and a worker that fails also arrive as background worker-status notices.',
+    description: 'Report the workers and tasks dispatched by this Router Session across the projects it manages. It groups queued, running, delivered, cancelled, and failed tasks by project, with each task\'s ID, title, project, mode, worker Session, lifecycle status, and the stored failure reason for a failed task.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -142,16 +143,27 @@ export function notifyWorkerStatus(ctx, task, status) {
     : status === 'failed'
       ? `task ${task.id} ("${title}") failed: ${oneLine(task.failure) || 'no failure reason was recorded'}`
       : `queued task ${task.id} ("${title}") started and is no longer waiting for a slot`
+  const heading = status === 'failed' ? 'Worker failure notice' : 'Worker status notice'
+  const guidance = status === 'failed'
+    ? 'This is not a new user request, but it needs action, not just acknowledgment: call worker_status to confirm the task state first; if routing can recover it and no new user decision or authorization is needed, call continue_worker on this task with the missing context or correction; otherwise tell the user what failed and what they must decide. Handle the same failure once even if it also arrives as a stop notification.'
+    : status === 'cancelled'
+      ? 'This is background status, not a new user request; the user stopped this task, so it is cancelled: do not reopen it and no action is needed.'
+      : 'This is background status, not a new user request; the queued worker has started, so no action is needed.'
   const text = [
-    `[superagent-lite] Worker status notice: ${outcome}.`,
-    'This is background status, not a new user request; call worker_status for the current task state.',
+    `[superagent-lite] ${heading}: ${outcome}.`,
+    guidance,
   ].join('\n')
   try {
     parent.inject({
       id: randomUUID(),
       role: 'user',
       content: [{ type: 'text', text }],
-      source: { kind: STATUS_SOURCE },
+      source: {
+        kind: STATUS_SOURCE,
+        status,
+        taskId: task.id,
+        ...(status === 'failed' ? { requiresAction: true, failure: oneLine(task.failure) || undefined } : {}),
+      },
     })
     return true
   } catch (error) {

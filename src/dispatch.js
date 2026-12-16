@@ -8,6 +8,7 @@ import { runCommand } from './process.js'
 import { validateDispatchArguments } from './validation.js'
 import { attachmentPathLines, collectUserAttachments } from './input-attachments.js'
 import { isUntrackedTmpChange } from './tmp-write.js'
+import { isPullRequestMergeTask } from './worker-prompt.js'
 
 const TASK_ID = /^[a-f0-9]{16}$/
 const ACTIVE_MERGE_STATUSES = new Set(['starting', 'running', 'resuming'])
@@ -53,16 +54,21 @@ function otherOperationField(operation) {
 }
 
 function appendedMergeMessage({ task, operation, targets, added, baseBranch, land }) {
-  const action = operation === 'revert' ? 'revert' : 'merge'
+  const action = operation === 'revert' ? 'revert' : operation === 'pull-request' ? 'pull request' : 'merge'
+  const targetLabel = operation === 'revert'
+    ? "The task's recorded revert targets are now, in order:"
+    : operation === 'pull-request'
+      ? "The task's recorded pull request targets are now, in order:"
+      : "The task's recorded merge targets are now, in order:"
   const lines = [
-    `A new ${action} request was appended to this running merge task. Keep this task and its worktree; do not start another worker or ${action} a branch outside the task's recorded ${action} targets.`,
+    'You are the merge worker.',
+    '',
+    `A new ${action} request was appended to this running merge task. Keep this task${operation === 'pull-request' ? '' : ' and its worktree'}; do not start another worker or handle a branch outside the task's recorded ${action} targets.`,
     '',
     'Appended request:',
     task,
     '',
-    operation === 'revert'
-      ? "The task's recorded revert targets are now, in order:"
-      : "The task's recorded merge targets are now, in order:",
+    targetLabel,
     ...targets.map(branch => added.includes(branch) ? `- ${branch} (new)` : `- ${branch}`),
     '',
   ]
@@ -73,25 +79,30 @@ function appendedMergeMessage({ task, operation, targets, added, baseBranch, lan
       "Call request_merge again if it is still the recorded delivery. This task's other recorded targets keep their operation; handle only the new revert targets now.",
       '',
     )
+  } else if (added.length > 0 && operation === 'pull-request') {
+    lines.push(
+      "Call request_pull_request again with the repository named in the added request; the plugin pushes each recorded target branch separately and opens one pull request per branch after checking each branch's approved review. Do not merge or combine the added targets into one branch for a pull request.",
+      'If the running task already merged a target branch into its worktree branch, report BLOCKED instead of combining targets for a pull request; one pull request covers one branch.',
+      '',
+    )
   } else if (added.length > 0) {
     lines.push(
-      'When this task merges, call merge_branch for each added target after the targets you already merged, and call request_merge again if it is still the recorded delivery.',
-      "When this task opens pull requests, do not merge the added targets together: record the repository with request_pull_request and the plugin opens one pull request per target branch after checking each branch's approved review.",
+      'Call merge_branch for each added target after the targets you already merged, and call request_merge again if it is still the recorded delivery.',
       'If you already committed or requested review for the earlier targets, merge the added targets into your worktree branch, resolve any conflicts, commit, run the relevant tests, and request review again so the reviewed commit includes them.',
       '',
     )
   } else if (operation === 'revert') {
     lines.push('No revert target was added; do not revert another branch. Continue with the recorded targets.', '')
+  } else if (operation === 'pull-request') {
+    lines.push('No target was added; do not prepare another pull request. Continue with the recorded targets.', '')
   } else {
     lines.push('No target was added; do not merge another branch. Continue with the recorded targets.', '')
   }
   lines.push(
-    `- ${landingRule(land, baseBranch, 'merge')}`,
+    `- ${landingRule(land, baseBranch, operation === 'pull-request' ? 'pull-request' : 'merge')}`,
     `- ${landingAuthorizationRule()}`,
     '',
     'This appended request is the only authoritative instruction for applying it; the original requirements are in the earlier conversation. Do not redo completed work.',
-    '',
-    'You are the merge worker.',
   )
   return lines.join('\n')
 }
@@ -121,8 +132,15 @@ async function appendMergeRequest(ctx, parent, task, { text, operation, branches
       if (conflict) {
         throw new Error(`The branch "${conflict}" is already a ${operation === 'revert' ? 'merge' : 'revert'} target of this task; finish that request instead of reversing it in the same worker`)
       }
-      if (operation === 'revert' && latest.deliveryIntent === 'pull-request') {
+      const pullRequestTask = isPullRequestMergeTask(latest)
+      if (operation === 'pull-request' && !pullRequestTask) {
+        throw new Error('The running merge task records a merge or revert; wait for it to finish or stop it before dispatching pull requests as a new merge task')
+      }
+      if (operation === 'revert' && pullRequestTask) {
         throw new Error('The running merge task records pull requests; a revert is delivered by merging, so wait for it to finish and dispatch the revert as a new merge task')
+      }
+      if (operation === 'merge' && pullRequestTask) {
+        throw new Error('The running merge task records pull requests; wait for it to finish and dispatch the merge as a new merge task')
       }
       targets = [...current, ...added.filter(branch => !current.includes(branch))]
       return {
@@ -261,20 +279,20 @@ async function stashCheckout(ctx, projectRoot, taskId, signal) {
 export function createDispatchTool(ctx) {
   return {
     name: 'dispatch_worker',
-description: 'Route one task to one worker. Call it once per task; calls in the same turn run in parallel. A non-task input gets one mode=answer call instead, which starts no worker.\n\nModes:\n- change: the request needs project files changed or code delivered.\n- report: any other task that needs a worker without changing project files, such as a question that needs the repository checked, a command run, or a fact verified, or an explicit request to investigate, diagnose, compile, build, or run a command, or to add, correct, or delete knowledge-base entries; the worker returns a conclusion and may keep useful findings in the knowledge base.\n- answer: the input is not a task—a concern, comment, evaluation, statement of information, or a question this conversation or your knowledge already answers without verification; no worker, worktree, or task is created.\n- merge: the user explicitly authorizes merging delivered worker branches into the base branch, opening pull requests for them, or reverting a branch already merged into the base branch. A new merge worker records the operation; the plugin performs it after review.\n\nA merge or revert request is new work even when it names an existing task: use mode=merge instead of continuing the task that owns the branch. When a merge worker is already running for this project, dispatch appends the request to it instead of starting a second one; when the user names no branches, every unmerged worker branch is used, and a revert never guesses targets.\n\nA new task gets its own worker even when it touches files a running worker is changing; separate worktrees keep the edits apart and merge refuses conflicts.\n\nWhen the project checkout has uncommitted changes, dispatch stashes them with git stash (untracked files included; ignored files and .agents/worktrees stay in place) and returns the stashed file list in stashedFiles, so tell the user their changes are in the stash and can be restored with git stash pop.\n\nFor change, report, and merge, pass project as the absolute path of the target project; omit it for mode=answer. Files and images in the input are forwarded to the worker and reviewer automatically; do not pass them as tool arguments.\n\nDecide from the input alone; do not inspect the repository. Copy the user\'s original request into the task verbatim: do not correct, rewrite, summarize, or omit anything. Then add only the context a worker without this conversation needs to understand it—what the request refers to, which part of the input this task owns, and decisions already made—and combine both into one self-contained task prompt. Do not add features, requirements, a plan, or acceptance criteria the user did not state, and do not repeat the worker\'s own rules.',
+description: 'Start one worker for one new task, or append a merge, revert, or pull-request request to the running merge worker of the same project. Calls in the same turn run in parallel.\n\nOne call creates one Task record and worker Session; mode=answer creates neither and returns delegated=false. The plugin resolves the project root, records the Task, and starts or queues the worker within the concurrency limit. When the project checkout has uncommitted changes, dispatch stashes them with git stash (untracked files included; ignored files and .agents/worktrees stay in place), returns stashedFiles, and the router tells the user the changes are in the stash and can be restored with git stash pop. A new task gets its own worker even when it touches files a running worker is changing; separate worktrees keep the edits apart and merge refuses conflicts.\n\nFor mode=merge, when a merge worker is already running for this project, the request is appended to it instead of starting a second one; when the user names no branches, every unmerged worker branch is used, and a revert never guesses targets.\n\nReturns the Task ID, worker Session ID, status, project, mode, and appended or stashedFiles when applicable.',
 
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
         mode: { type: 'string', enum: ['change', 'report', 'answer', 'merge'], description: 'Required. change: only when project files must change; report: any other task that needs a worker without changing project files—a question that needs the repository checked, a command run, or a fact verified, or an explicit request to investigate, diagnose, compile, build, or run a command—checked read-only, with scratch files under ./tmp allowed and web search, page reads, and read-only commands permitted, returning a conclusion; the worker may also write the knowledge base, and a request to add, correct, or delete knowledge-base entries is report work too; answer: answer directly without a worker or task when the input is not a task—a concern, comment, evaluation, statement of information, or a question this conversation or your knowledge already answers without verification; ask one clarifying question only when needed; merge: a new worker merges delivered branches into the base branch, reverts branches that are already merged into it, or opens pull requests for them, with the operation recorded and executed by the plugin after review.' },
-        title: { type: 'string', description: 'For mode=change, report, or merge: short task title.' },
+        title: { type: 'string', description: 'Required for mode=change, report, or merge: short task title, 1-120 characters.' },
         worktreeName: { type: 'string', description: 'For mode=change or merge, required: the worker branch and worktree name: 1–4 short English words in lowercase kebab-case, at most 32 characters, e.g. fix-plan-color. Translate Chinese titles into English; no Chinese, pinyin, or generic names.' },
         project: { type: 'string', description: 'For mode=change, report, or merge, required: the project root as an absolute path, exactly the value the project task panel uses to filter projects. The worker belongs to this project, so its memory, skills, and knowledge are scoped to it; another project than the Router directory is allowed. For mode=answer it must be omitted.' },
-        task: { type: 'string', description: 'For mode=change, report, or merge: one self-contained prompt for the worker. Start with the user\'s original request copied verbatim—do not correct, rewrite, summarize, or omit it—then add only the context a worker without this conversation needs to understand it: what the request refers to, which part of the input this task owns, and decisions already made. Do not add features, requirements, or a plan the user did not state.' },
-        branches: { type: 'array', items: { type: 'string' }, description: 'For mode=merge: optional when operation is merge; omit it when the user did not name branches so every unmerged worker branch in the project is used, and name branches or 16-character task IDs only when the user named them. For mode=merge with operation=revert: required, and each target must already be merged into the base branch. Merge order applies to merge only.' },
-        operation: { type: 'string', enum: ['merge', 'revert'], description: 'For mode=merge: merge (the default) merges the branches in branches into the base branch; revert undoes the merge of each branch in branches, and those branches must already be merged into the base branch. Do not pass it for other modes.' },
-        land: { type: 'boolean', description: 'For mode=change or report: true only when the user\'s own input explicitly authorizes pushing the assigned branch (including pushing it to trigger GitHub CI/CD) or a pull request; for mode=merge: required true and limited to merging, reverting, or opening pull requests for the recorded targets. Omit or set false otherwise.' },
+        task: { type: 'string', description: 'Required for mode=change, report, or merge: one self-contained prompt for the worker, 1-20,000 characters. Decide from the input alone; do not inspect the repository. Start with the user\'s original request copied verbatim—do not correct, rewrite, summarize, or omit it—then add only the context a worker without this conversation needs to understand it: what the request refers to, which part of the input this task owns, and decisions already made. Do not add features, requirements, or a plan the user did not state, and do not repeat the worker\'s own rules.' },
+        branches: { type: 'array', items: { type: 'string' }, description: 'For mode=merge: at most 20 targets. Optional when operation is merge; omit it when the user did not name branches so every unmerged worker branch in the project is used, and name branches or 16-character task IDs only when the user named them. For mode=merge with operation=revert: required, and each target must already be merged into the base branch. Merge order applies to merge only.' },
+        operation: { type: 'string', enum: ['merge', 'revert', 'pull-request'], description: 'For mode=merge: merge (the default) merges the branches in branches into the base branch; revert undoes the merge of each branch in branches, and those branches must already be merged into the base branch; pull-request opens one pull request per target branch without merging them, creating a worktree, committing, or reviewing. Do not pass it for other modes.' },
+        land: { type: 'boolean', description: 'For mode=change: true only when the user\'s own input explicitly authorizes pushing the assigned branch (including pushing it to trigger GitHub CI/CD) or opening a pull request; for mode=merge: required true and limited to merging, reverting, or opening pull requests for the recorded targets; for mode=report: omit it, report tasks cannot land. Omit or set false otherwise.' },
       },
       required: ['mode'],
     },
@@ -304,7 +322,7 @@ description: 'Route one task to one worker. Call it once per task; calls in the 
           text: (!value.delegated
             ? 'No worker started; answered this turn directly.'
             : value.appended
-              ? `${value.operation === 'revert' ? 'Revert' : 'Merge'} request appended to the running merge worker ${value.workerSessionId} for task ${value.taskId}; status ${value.status}.`
+              ? `${value.operation === 'revert' ? 'Revert' : value.operation === 'pull-request' ? 'Pull request' : 'Merge'} request appended to the running merge worker ${value.workerSessionId} for task ${value.taskId}; status ${value.status}.`
               : value.status === 'queued'
                 ? `Worker queued for ${value.project}; task ${value.taskId}; session ${value.workerSessionId}.`
                 : `Worker started for ${value.project}; task ${value.taskId}; session ${value.workerSessionId}.`) + stashed,
@@ -347,7 +365,11 @@ description: 'Route one task to one worker. Call it once per task; calls in the 
             branches === undefined ? await unmergedWorkerBranches(ctx, projectRoot, baseBranch, exec.signal) : branches,
             exec.signal,
           )
-          if (mergeBranches.length === 0) throw new Error('There are no unmerged worker branches to merge in this project')
+          if (mergeBranches.length === 0) {
+            throw new Error(operation === 'pull-request'
+              ? 'There are no unmerged worker branches to open pull requests for in this project'
+              : 'There are no unmerged worker branches to merge in this project')
+          }
         }
       }
       const inputAttachments = await collectUserAttachments(ctx, exec.agent.session, {
@@ -363,6 +385,7 @@ description: 'Route one task to one worker. Call it once per task; calls in the 
         mode,
         land,
         ...(land ? { landAuthorizedAt: new Date().toISOString(), landAuthorizedVia: 'dispatch' } : {}),
+        ...(mode === 'merge' ? { mergeOperation: operation } : {}),
         ...(mergeBranches ? { mergeBranches } : {}),
         ...(revertBranches ? { revertBranches } : {}),
         ...(inputAttachments.images.length > 0 ? { images: inputAttachments.images.map(block => block.attachment) } : {}),

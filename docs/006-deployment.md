@@ -4,7 +4,7 @@
 
 ## 运行什么
 
-Bundle 运行在一个 DeepSeek Harness Web 进程内，增加两个预设、一个 worktree 服务、路由工具、Worker 工具、Task 存储、记忆存储和面板。它不启动独立守护进程，也不开放自己的端口（`cordis.patch.yml:1-179`、`index.js:1-35`）。
+Bundle 运行在一个 DeepSeek Harness Web 进程内，增加两个预设、一个 worktree 服务、路由工具、Worker 工具、Task 存储、记忆存储和面板。它不启动独立守护进程，也不开放自己的端口（`cordis.patch.yml:1-171`、`index.js:1-35`）。
 
 
 | 组件 | 作用 |
@@ -202,7 +202,7 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 5. 重载或重启 DSH Web；如果升级同时重装了 DSH，启动日志出现 `superagent-lite host patch: applied ...; restart DSH to load it` 时再重启一次，让 Host 导入补好的 subagent bundle。这条日志只属于 npm 安装；桌面版和只读安装不会写补丁，而是在「项目任务」面板显示只读提示。
 6. 打开「项目任务」，确认已有 Task 和分支仍在列表里。
 
-升级不改写 Task 或记忆文件，它们留在 `~/.dsh/superagent-lite/`；全局和项目 skill 也保留在各自的 skill 目录，旧的固定名字在下次 memory 写入时补上 `author: memory`。重启时仍在运行的 Worker 可能显示「未确认」；Worker Session 可用时可以用 `continue_worker` 继续，否则需要重新派发。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动时扫描一次，之后派发、Worker 结束、停止任务或保存设置触发的启动队列也会扫描：读 Review 记录、worker 分支和 Worktree HEAD，Review 通过且 HEAD 与 `review.head` 一致时落为 `awaiting-merge`，否则落为 `failed`，回收在 Task 锁内复核，不碰真正在跑的会话；`ownerPid` 属于其他仍存活插件进程的记录也不会被回收或启动，升级或重载期间其他未重启 DSH 的对话不受影响（`src/board.js:140-158`、`src/launch-queue.js:54-134`、`src/launch-queue.js:247-270`、`index.js:511-512`）。
+升级不改写 Task 或记忆文件，它们留在 `~/.dsh/superagent-lite/`；全局和项目 skill 也保留在各自的 skill 目录，旧的固定名字在下次 memory 写入时补上 `author: memory`。重启时仍在运行的 Worker 可能显示「未确认」；Worker Session 可用时可以用 `continue_worker` 继续，否则需要重新派发。失联的 `starting`、`running` 或 `resuming` 超过 2 分钟没有活着的 Worker Session 时，插件启动时扫描一次，之后派发、Worker 结束、停止任务或保存设置触发的启动队列也会扫描：读 Review 记录、worker 分支和 Worktree HEAD，Review 通过且 HEAD 与 `review.head` 一致时落为 `awaiting-merge`，否则落为 `failed`，回收在 Task 锁内复核，不碰真正在跑的会话；`ownerPid` 属于其他仍存活插件进程的记录也不会被回收或启动，升级或重载期间其他未重启 DSH 的对话不受影响（`src/board.js:140-158`、`src/launch-queue.js:54-134`、`src/launch-queue.js:249-272`、`index.js:520-521`）。
 
 回滚：停用 bundle，检出上一个 commit，必要时恢复备份，再重载 DSH Web。
 
@@ -282,17 +282,22 @@ Bundle 的组成和提示词配置是 `cordis.patch.yml` 和源文件；面板�
 | `Merge only a branch recorded in this task's merge targets` | merge worker 只能合并任务记录里的目标；用户点名目标时由 Router 写进 `branches`，没有点名时默认使用所有未合并的 worker 分支 |
 | `Revert only a branch recorded in this task's revert targets` | `operation=revert` 的 worker 只能回退 `revertBranches` 里的分支；由 Router 在 `branches` 中给出 |
 | `The revert target branch "<name>" is not merged into the base branch; only a branch merged with a merge commit can be reverted` | 回退只能撤销已合入 base 且带 merge commit 的分支；先确认该分支已经合并，fast-forward 合入的分支没有 merge commit 可回退 |
+| `The running merge task records a merge or revert; wait for it to finish or stop it before dispatching pull requests as a new merge task` | 运行中的 merge worker 处理合并/回退，不能在同一 Task 里改做 PR；等它结束、停止它，或等结束后新派发 `operation=pull-request` 的 merge 任务 |
+| `The running merge task records pull requests; wait for it to finish and dispatch the merge as a new merge task` | 运行中的 merge worker 是 PR 任务，不能追加合并目标；等它结束或停止后新派发 merge 任务 |
 | `The revert target branch "<name>" is not merged into the running merge worker's base commit <hash>; ... The branch was merged after this worker started; wait for it to finish and dispatch the revert as a new merge task` | 该分支在运行中的 merge worker 启动之后才合入 base，不在它的分支历史里；等它结束再作为新 merge 任务回退，或停止后重新派发 |
 | `This merge task records delivery with request_merge or request_pull_request; ...` | merge worker 的 shell 落地一律拒绝；用 `request_merge` 或 `request_pull_request` 记录意图，由插件在审查通过后执行 |
 | `This task records a pull request; do not merge the target branches into one branch` | PR 任务不能合并目标分支；一个 PR 只对应一个分支，多个分支要逐个开 PR |
 | `The target branch <branch> has no approved review; open a pull request only after its review passes` | PR 投递前目标分支必须已有通过的审查且 HEAD 等于 reviewed HEAD；先审查该分支 |
 | `There are no unmerged worker branches to merge in this project` | 用户只说合并但项目里没有未合并的 worker 分支；点名要处理的分支或先交付 worker 分支 |
+| `There are no unmerged worker branches to open pull requests for in this project` | `operation=pull-request` 但项目里没有未合并的 worker 分支；点名要开 PR 的分支或先交付 worker 分支 |
+| `operation must be merge, revert, or pull-request` | `mode=merge` 的 `operation` 只接受 `merge`、`revert` 或 `pull-request`；开 PR 用 `operation=pull-request` |
+| `Report-only tasks may write only under ./tmp: ...` | report 任务的 shell 命令被保守写 tripwire 判定会写到 `./tmp` 之外（重定向、`rm`/`cp`/`mv`/`touch`/`tee`、会改 checkout 的 `git` 子命令等）；把临时文件写到 `./tmp` 或用只读命令 |
 | `There are no merged branches to revert in this project` | `operation=revert` 但 `branches` 解析后为空；回退必须点名已合入 base 的分支或 Task ID |
 | `Only a task that finished its worker turn can be delivered` | Task 处于 `resuming`、`running`、`publishing`、`merging`、`failed`、`delivery-blocked` 等非交付状态；review 通过的 change 任务在向 Router 报告后才进入可交付状态，等报告送达或刷新面板后重试 |
 | `The task left its deliverable state during preparation` | 交付准备期间 Task 被续派发或状态变化；重新确认后重试，本次没有执行写操作 |
 | `The review changed during delivery` | 准备期间 Review 被替换或 HEAD 移动；重新审查当前 HEAD |
 | `GitHub authentication is required to publish: ...` | 运行 `gh auth login` 后重试；本地合并不需要 `gh` |
-| `Report-only tasks inspect the checkout and external sources read-only, may write only under ./tmp and to the knowledge base, and end with report_task.` | report 任务在 `./tmp` 和知识库之外写文件、提交或创建 Worktree 等；只用只读检查、`./tmp` 下的临时文件、`knowledge_write`、联网检索和只读命令，并以 `report_task` 结束 |
+| `Report-only tasks inspect the checkout and external sources read-only, may write only under ./tmp and to the knowledge base, and end with report_task.` | report 任务在 `./tmp` 和知识库之外写文件、提交或创建 Worktree 等；只用只读检查、`./tmp` 下的临时文件、`knowledge_write`、联网检索和只读命令，并以 `report_task` 结束（`message_router` 不注册给 report 任务） |
 | `Report-only tasks must not rewrite HEAD or switch to unrelated history` | 检查期间 checkout 的 HEAD 被改写（amend、rebase、reset）或切到不含记录基础 commit 的历史；恢复原来的历史后重试，或重新派发报告任务。另一任务正常推进 base branch 不会触发这条拒绝 |
 | `Report-only tasks must leave the project checkout unchanged` | checkout 里有 `./tmp` 未跟踪临时文件以外的改动；还原这些改动后再调用 `report_task` |
 | `Report-only task ended without report_task` | 回合结束前必须调用 `report_task`；重新派发报告任务 |
