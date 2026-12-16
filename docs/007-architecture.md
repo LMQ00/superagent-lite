@@ -350,6 +350,7 @@ merge worker 的 `request_pull_request` 工具和 PR 投递。工具只接受用
 | `test/branch-status.test.js` | `branch_status` 按项目列出 Git 分支和 worktree（对应 Task ID、tip、是否已合入 base、worktree 干净/脏）、非 Git 项目跳过、忽略另一个 Router 的 Task ID，以及无 Git 项目时的空结果。 |
 | `test/worker-stop.test.js` | 停止运行中 worker 后中断会话并释放名额、停止排队任务后不再启动、重复停止幂等和等待 worker 停止。 |
 | `test/worktree-tool.test.js` | 可读 Worktree 与分支名、重复调用重新进入，以及旧 Task 的原命名回退。 |
+| `test/worktree-compat.test.js` | `cordis.patch.yml` 的 worktree 服务行使用与官方 forge/tool-worktree bundle 相同的 id `worktree`、模块和本 bundle 配置，且只插入一行；在 `DSH_INSTALL_DIR` 下与官方 bundle 的补丁按两种顺序组合时只出现一个去重后的 worktree 服务行。 |
 
 ## 持久化
 
