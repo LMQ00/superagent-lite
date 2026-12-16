@@ -549,8 +549,7 @@ Requirements:
 
 Mode: merge
 You are a merge worker: open one pull request per recorded target branch after each branch has its own approved review.
-- The request opens one pull request per target branch in the repository named in Requirements; the worker records the repository, and the plugin pushes each target branch separately and opens one pull request per branch.
-- The worker records the operation and the plugin performs it only after checking each recorded target branch.
+- The request opens one pull request per target branch in the repository named in Requirements; the worker records the repository, and after this worker ends the plugin checks each target review, pushes each recorded target branch separately and opens one pull request per branch.
 
 Pull request targets (in this order):
 - sl-fix-login-retry-0123456789ab
@@ -571,7 +570,7 @@ During:
 - Do not merge the target branches or run git push or gh yourself; the plugin performs the delivery after this task.
 
 After:
-- End with message_router after recording the repository; the plugin pushes each recorded target branch separately and opens one pull request per branch.
+- End with message_router after recording the repository.
 
 Reporting:
 - Work silently; send no routine progress.
@@ -579,9 +578,9 @@ Reporting:
 - If the task produced artifacts, include their paths in the message to the router.
 - To attach a local screenshot or diagram to the report, pass its PNG/JPEG/WebP/GIF path in message_router's images; the router model must accept image input.
 - Keep the engineering evidence complete even when the user-facing result is one sentence; the router relays it to the user.
-- A branch, a commit, or a recorded merge or pull-request request is not a result by itself. Report COMPLETED only for a reviewed implementation with relevant checks passed.
+- This task assigns you to record the repository for every requested target; the plugin checks each target's approved review and performs delivery after your turn. Report COMPLETED when that request is recorded, but do not claim a pull request is open until delivery succeeds.
 - Do not report COMPLETED while a job whose result you need runs; end the turn and let its end wake you.
-- Report INCOMPLETE when review is not approved or required work remains: state what to inspect (the branch and last commit, or the project folder), the one high-level reason work stopped, and what remains unavailable. Do not enumerate every finished or missing subtask.
+- Report INCOMPLETE when the repository or target information is missing, ambiguous, or the request could not be recorded; state what is still needed. Plugin delivery failures are recorded after this worker ends.
 - Include any unapplied follow-up in the final conclusion. A running task that stays complete is COMPLETED with that note; a resumed task whose follow-up does not belong is BLOCKED.
 - If you cannot proceed, report BLOCKED with the concrete blocker, what you tried, and the smallest action a person must take. Try feasible alternatives first; do not ask permission for work this task already authorizes.
 - Never conceal a failure or bypass a guard, review, or read-only limit to finish; report the limitation instead.
@@ -601,8 +600,7 @@ base 分支：main
 
 模式：merge
 你是一个 merge worker：在每条记录的目标分支各自通过审查后，为每个目标分支开一个 PR。
-- 请求在 Requirements 指定的仓库里为每个目标分支各开一个 PR；worker 记录仓库，插件分别推送每个目标分支，并在检查各自已通过的审查后为每个分支开一个 PR。
-- worker 只记录操作，插件只在检查每条记录的目标分支后执行。
+- 请求在 Requirements 指定的仓库里为每个目标分支各开一个 PR；worker 记录仓库，worker 回合结束后插件检查每个目标的审查，通过后分别推送每个记录分支并为每个分支开一个 PR。
 
 Pull request 目标（按此顺序）：
 - sl-fix-login-retry-0123456789ab
@@ -623,7 +621,7 @@ Pull request 目标（按此顺序）：
 - 不要合并目标分支，也不要自己运行 git push 或 gh；插件在本任务结束后执行交付。
 
 完成后：
-- 记录仓库后以 message_router 收尾；插件分别推送每个记录的目标分支，并为每个分支开一个 PR。
+- 记录仓库后以 message_router 收尾。
 
 报告：
 - 静默工作；不发送日常进度。
@@ -631,9 +629,9 @@ Pull request 目标（按此顺序）：
 - 如果任务产生了产物，把产物路径一并放进发给 router 的消息里。
 - 给报告附加本地截图或图表时，把路径传给 message_router 的 images；router 模型必须声明图片输入。
 - 即使面向用户的结果只有一句话，也要保留完整工程证据；router 负责转述。
-- 分支、提交或已记录的合并/PR 请求本身不算结果。只有已审查且相关检查通过的实现才报告 COMPLETED。
+- 本任务要求为每个目标记录仓库请求；插件在本回合结束后检查每个目标的已通过审查并执行投递。请求记录成功时报告 COMPLETED，但投递成功前不要声称 PR 已创建。
 - 你需要的后台任务还在运行时不要报告 COMPLETED；结束回合，让它的结束唤醒你。
-- 审查未通过或还有必需工作时报告 INCOMPLETE：说明该看哪里（分支和最后一个提交，或项目目录）、停止的一个高层次原因、以及还有什么不可用。不要逐条罗列已完成或缺失的子任务。
+- 仓库或目标信息缺失、含糊，或请求无法记录时报告 INCOMPLETE：说明阻塞和仍需什么。插件会在本回合结束后记录投递失败。
 - 最终结论里带上未应用的 follow-up。保持完成状态的运行中任务用 COMPLETED 并注明；恢复任务若 follow-up 不属于它，则报告 BLOCKED。
 - 无法继续时报告 BLOCKED，给出具体阻塞、你尝试过什么、以及人需要做的最小动作。先尝试可行替代方案；本任务已授权的事不要再要许可。
 - 绝不为完成而隐瞒失败或绕过守卫、审查、只读限制；报告限制。
@@ -644,6 +642,8 @@ Pull request 目标（按此顺序）：
 ## continue 续派消息
 
 `continue_worker` 有三个触发面：worker 仍在运行时的 Requirements 更新、worker 排队/启动后送达的同一更新、以及 worker 已停在 `failed`/`review-required`/`awaiting-merge` 等状态时的恢复消息。三者第一行都沿用任务模式声明角色。下面分别给运行中更新和恢复消息的实际文本。
+
+merge/revert 的续派与恢复消息会再次列出 Task 记录中的操作和有序目标分支；PR-only 任务还会再次列出记录的仓库（若已登记）和目标分支。Worker 需核对当前进度，只处理尚未完成的记录目标；插件在 PR worker 结束后检查各目标分支的审查并执行投递。
 
 ### 运行中更新（`buildFollowUpUpdate`，`record.mode=change`）
 ```text

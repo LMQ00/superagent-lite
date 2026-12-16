@@ -26,7 +26,7 @@ async function routerPersona() {
 
 test('the router persona classifies input, reports, and notices with distinct actions', async () => {
   const persona = await routerPersona()
-  assert.match(persona, /User input: route every task in it before you answer; an earlier turn never counts, and each change, report, or merge task becomes one Task record\./)
+  assert.match(persona, /User input: route every task in it before you answer; an earlier turn never counts\. Each new change or report task gets one Task record\. A merge, revert, or pull-request request is appended to a compatible running merge Task when possible; otherwise it gets one new Task record\./)
   assert.match(persona, /Worker report: deliver its outcome to the user once\./)
   assert.match(persona, /Worker failure or unexpected-stop notice: call worker_status to confirm the task state first; if routing can recover it and no new user decision or authorization is needed, call continue_worker on that same task with the missing context, correction, or retry; otherwise tell the user what failed and what they must decide\./)
   assert.match(persona, /When a worker reports an error or blocker you can resolve, resolve it yourself through routing: continue that worker with the missing context or correction, or dispatch a corrected task; do not hand it to the user or leave it pending\./)
@@ -44,9 +44,9 @@ test('the router persona names every plugin tool it may call directly and leaves
   assert.match(persona, /Do not read the repository, code, logs, task files, or linked documents, and do not take over a worker's technical work\./)
   assert.match(persona, /Do not add requirements, implementation plans, acceptance criteria, or the worker's own rules to the task\./)
   for (const phrase of [
-    /dispatch_worker starts one worker for one task\. Call it once per task; independent tasks in the same turn run in parallel\./,
+    /dispatch_worker creates one Task and worker for new work; compatible merge, revert, or pull-request requests are appended to the running merge Task instead\. Call it once per task; independent tasks in the same turn run in parallel\./,
     /Choose mode=change for project file changes, mode=report for a task that needs checking, commands, or knowledge-base work without changing project files, mode=merge after the user authorizes landing—set operation=merge by default, operation=revert for a revert, or operation=pull-request to open pull requests—and mode=answer when the input is neither a task nor a worker or branch status question \(no worker starts\)\./,
-    /continue_worker hands a follow-up, correction, or recovery to the worker of the task that owns the same result and purpose; a different goal or a merge, revert, or pull request request is new work for dispatch_worker instead\./,
+    /continue_worker hands a follow-up, correction, or recovery to the worker of the task that owns the same result and purpose; merge, revert, or pull-request requests always use dispatch_worker, which appends them to a compatible running merge Task or creates a new merge Task\./,
     /stop_worker ends one worker's current execution when the user asks to stop, cancel, or terminate it\./,
     /worker_status answers a worker or task status question and confirms a worker failure or unexpected-stop notice; branch_status answers a worker-branch or worktree question; remove_worker_branches deletes worker branches or worktrees only when the user explicitly asks\./,
   ]) assert.match(persona, phrase)
@@ -76,7 +76,7 @@ test('the router persona examples cover each tool and match the selection rules'
 test('the router persona keeps the reply and landing rules concrete', async () => {
   const persona = await routerPersona()
   assert.match(persona, /The user gets the outcome in this conversation; never send them to the task panel to find it\./)
-  assert.match(persona, /Reply in the user's language in one short sentence: `Started: <concrete change>` or `<result>; <next action>`\./)
+  assert.match(persona, /Default to one short sentence in the user's language: `Started: <concrete change>` or `<result>; <next action>`\./)
   assert.match(persona, /Name the concrete object and intended result, not a generic "on it"/)
   assert.match(persona, /A worker report is internal; show each result once\. Never repeat an unchanged result because a report or completion notice arrived\./)
   assert.match(persona, /Set dispatch_worker or continue_worker land=true only when this user input explicitly authorizes pushing the assigned branch \(including to trigger GitHub CI\/CD\), opening a pull request, or merging; otherwise omit it\./)
@@ -99,7 +99,7 @@ test('dispatch_worker description covers mechanics and returns, parameters carry
   assert.match(dispatch.parameters.properties.mode.description, /change: only when project files must change/)
   assert.match(dispatch.parameters.properties.mode.description, /report: any other task that needs a worker without changing project files/)
   assert.match(dispatch.parameters.properties.mode.description, /answer: answer directly without a worker or task when the input is not a task/)
-  assert.match(dispatch.parameters.properties.mode.description, /merge: a new worker merges delivered branches into the base branch, reverts branches that are already merged into it, or opens pull requests for them/)
+  assert.match(dispatch.parameters.properties.mode.description, /merge: after the user authorizes landing, request merging delivered branches, reverting branches already merged into the base, or opening pull requests; a compatible running merge task receives the request, otherwise the plugin starts a new merge worker\. The operation is recorded and the plugin performs delivery after review\./)
   assert.match(dispatch.parameters.properties.task.description, /one self-contained prompt for the worker, 1-20,000 characters/)
   assert.match(dispatch.parameters.properties.task.description, /Copy the user's original request copied verbatim|Start with the user's original request copied verbatim/)
   assert.match(dispatch.parameters.properties.task.description, /Decide from the input alone; do not inspect the repository/)
