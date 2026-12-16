@@ -1,6 +1,6 @@
 - insert:
-    - id: superagent-lite-worktree
-      name: '@deepseek-ai/dsh-experimental-worktree'
+    - id: worktree
+      name: '@deepseek-ai/dsh-experimental-worktree' # 与官方 forge/tool-worktree bundle 共用同一 id，DSH 按 id 去重，避免重复注册 worktrees 服务
       config:
         directory: .agents/worktrees
         namePrefix: sl-

@@ -139,7 +139,7 @@ Worker 每个回合结束时归档整个回合。`archiveWorkerTurn` 从 `turn/e
 - 嵌套深度由 Host 的子代理上限约束；Reviewer、memory 角色和 Dream 都以深度 2 启动（`src/review.js`、`src/memory.js`）。
 - 面板的 Git 动作按 Task ID 串行，单次 HTTP 超时 15 分钟（`src/git-actions.js:124-134`、`src/board.js:242`）。
 - 面板的合并、Worktree 删除和分支删除按 Project 根串行，共享 checkout 不会被两个面板动作同时切换；merge worker 的目标分支合并与回退发生在自己的 worktree 内，不占共享 checkout（`src/merge.js:57-69`、`src/merge-tool.js:19-178`）。
-- Worktree 服务配置 `retainOnArchive: true`，Worker 结束后保留分支和检出，供恢复和交付读取（`cordis.patch.yml:1-7`）。
+- 本 bundle 的 `worktree` 行配置 `retainOnArchive: true`，Worker 结束后保留分支和检出，供恢复和交付读取（`cordis.patch.yml:1-7`）；该行与官方 forge/tool-worktree bundle 共用 id `worktree`，DSH 按 id 去重，官方 bundle 的行排在后面时 `retainOnArchive` 取该行配置，可在 profile 的 `cordis.patch.yml` 给 `worktree` 行设置 `retainOnArchive: true`。
 
 ## 结束条件
 
