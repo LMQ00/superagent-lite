@@ -84,7 +84,7 @@ function recordForBranch(records, target) {
     typeof record.worktree?.branch === 'string' && record.worktree.branch === target?.branch)
 }
 
-function pluginRow(projectRoot, branch, record) {
+function pluginRow(projectRoot, branch, record, merged = false) {
   const task = record ? {
     id: record.id,
     title: typeof record.title === 'string' && record.title ? record.title : record.id,
@@ -93,7 +93,7 @@ function pluginRow(projectRoot, branch, record) {
       mode: record.mode,
       report: record.report,
       git: record.git === false ? false : undefined,
-    }, { reviewed: record.review?.approved === true }),
+    }, { reviewed: record.review?.approved === true, merged }),
     running: false,
   } : undefined
   return {
@@ -697,18 +697,25 @@ export function createGitManager(ctx, dependencies = {}) {
     for (const root of roots) {
       const [listing, refs] = await Promise.all([
         git(['worktree', 'list', '--porcelain'], root, signal).catch(() => ''),
-        git(['for-each-ref', '--format=%(refname:short)', 'refs/heads/'], root, signal).catch(() => ''),
+        git(['for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads/'], root, signal).catch(() => ''),
       ])
+      const tips = new Map()
+      for (const line of refs.split('\n')) {
+        const separator = line.indexOf(' ')
+        if (separator > 0) tips.set(line.slice(0, separator), line.slice(separator + 1))
+      }
       const prefix = `${root.replace(/[\\/]+$/, '')}/${PLUGIN_WORKTREE}`
       const worktrees = parseWorktrees(listing)
         .filter(entry => typeof entry.branch === 'string' && PLUGIN_BRANCH.test(entry.branch) && entry.path.startsWith(prefix))
-      const names = new Set(refs.split('\n').filter(name => PLUGIN_BRANCH.test(name)))
+      const names = new Set([...tips.keys()].filter(name => PLUGIN_BRANCH.test(name)))
       for (const worktree of worktrees) names.add(worktree.branch)
       const scoped = records.filter(record => record.projectRoot === root)
       for (const branch of [...names].sort((left, right) => left.localeCompare(right))) {
         const worktree = worktrees.find(entry => entry.branch === branch)
         const record = scoped.find(candidate => candidate.worktree?.branch === branch)
         const running = record !== undefined && RUNNING_STATUSES.includes(record.status)
+        const merged = record !== undefined &&
+          await isMerged(record, tips.get(branch), { tips }, signal)
         const task = record ? {
           id: record.id,
           title: typeof record.title === 'string' && record.title ? record.title : record.id,
@@ -717,7 +724,7 @@ export function createGitManager(ctx, dependencies = {}) {
             mode: record.mode,
             report: record.report,
             git: record.git === false ? false : undefined,
-          }, { reviewed: record.review?.approved === true }),
+          }, { reviewed: record.review?.approved === true, merged }),
           running,
         } : undefined
         rows.push({
@@ -756,11 +763,16 @@ export function createGitManager(ctx, dependencies = {}) {
     const removed = await removeWorkerWorktree(ctx, {
       projectRoot: target.projectRoot, branch: target.branch, path: target.path, task: record,
     }, signal)
+    const merged = record
+      ? await branchTipsFor(target.projectRoot, signal)
+        .then(tips => isMerged(record, tips.get(target.branch), { tips }, signal))
+        .catch(() => false)
+      : false
     return {
       branch: removed.branch,
       path: removed.path,
       deleted: removed.deleted,
-      row: pluginRow(target.projectRoot, target.branch, record),
+      row: pluginRow(target.projectRoot, target.branch, record, merged),
       message: removed.deleted
         ? `Deleted the worktree at ${removed.path} for ${removed.branch}.`
         : `The worktree at ${removed.path} no longer existed.`,
