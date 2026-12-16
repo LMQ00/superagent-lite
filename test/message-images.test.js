@@ -185,6 +185,21 @@ test('message_router delivers the report text followed by its images', async () 
   assert.equal(ctx.sends[0].content[1].attachment.name, 'result.png')
 })
 
+test('message_router clears a stale failure when the reviewed task moves to awaiting-merge', async () => {
+  const id = '2000000000000004'
+  const agent = await runningTask(id, {
+    git: undefined,
+    failure: 'provider timed out',
+    review: { head: 'a'.repeat(40), reviewerSessionId: 'reviewer', approved: true },
+  })
+  const ctx = context({ attachments: attachmentStore(), cwd: home })
+  const tool = createMessageRouterTool(ctx, agent, id)
+  await tool.execute({ message: 'COMPLETED after retry' }, { agent, signal: new AbortController().signal })
+  const task = await readTask(id)
+  assert.equal(task.status, 'awaiting-merge')
+  assert.equal(task.failure, undefined)
+})
+
 test('report_task delivers the conclusion followed by its images and completes the task', async () => {
   const directory = join(home, 'report-images')
   await mkdir(directory)
@@ -201,7 +216,27 @@ test('report_task delivers the conclusion followed by its images and completes t
   assert.match(ctx.sends[0].content[0].text, /^Report-only task 2000000000000002/)
   assert.equal(ctx.sends[0].content[1].type, 'image')
   assert.equal(ctx.sends[0].content[1].attachment.mediaType, 'image/webp')
-  assert.equal((await readTask('2000000000000002')).status, 'completed')
+  const stored = await readTask('2000000000000002')
+  assert.equal(stored.status, 'completed')
+  assert.equal(stored.failure, undefined)
+})
+
+test('report_task clears a stale failure from a resumed report task', async () => {
+  const directory = join(home, 'report-resumed')
+  await mkdir(directory)
+  const id = '2000000000000005'
+  await createTask({
+    id, title: 'Resumed report', task: 'Report again.', mode: 'report', git: false,
+    parentSessionId: 'router', projectRoot: home, workerSessionId: 'worker',
+    status: 'running', failure: 'provider timed out', createdAt: new Date().toISOString(),
+  })
+  const agent = worker('worker')
+  const ctx = context({ attachments: attachmentStore(), cwd: directory })
+  const tool = createReportTool(ctx, agent, id, () => true, () => {})
+  await tool.execute({ report: 'Recovered conclusion' }, { agent, signal: new AbortController().signal })
+  const stored = await readTask(id)
+  assert.equal(stored.status, 'completed')
+  assert.equal(stored.failure, undefined)
 })
 
 function routerWithUserContent(content) {

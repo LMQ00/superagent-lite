@@ -142,10 +142,10 @@ export async function apply(ctx) {
       if (current?.status === 'completed') {
         if (current.mode !== 'report') return next()
         await updateTask(entry.taskId, latest =>
-          latest.mode === 'report' && latest.status === 'completed' ? { status: 'running' } : {})
+          latest.mode === 'report' && latest.status === 'completed' ? { status: 'running', failure: undefined } : {})
       } else if (current?.status === 'starting' || current?.status === 'resuming') {
         await updateTask(entry.taskId, latest =>
-          latest.status === current.status ? { status: 'running' } : {})
+          latest.status === current.status ? { status: 'running', failure: undefined } : {})
       } else {
         return next()
       }
@@ -230,7 +230,7 @@ export async function apply(ctx) {
       // A stop can win the race against this event; never resurrect it to running.
       try {
         current = await updateTask(task.id, latest =>
-          latest.status === 'starting' || latest.status === 'resuming' ? { status: 'running' } : {})
+          latest.status === 'starting' || latest.status === 'resuming' ? { status: 'running', failure: undefined } : {})
       } catch (error) {
         if (error.code !== 'ENOENT') throw error
         skipped.add(agent.id)
@@ -465,7 +465,7 @@ export async function apply(ctx) {
         // The delivered branch was deleted during the memory step; the read path
         // already settles that record, so only write the ending facts.
         if (reported && !task.worktree) {
-          await publish(stopped)
+          await publish({ ...stopped, failure: undefined })
           return
         }
         if (task.mode === 'report') {
@@ -481,8 +481,8 @@ export async function apply(ctx) {
             return
           }
           await publish(task.review?.approved === true
-            ? { ...stopped, status: 'completed' }
-            : { ...stopped, status: 'review-required' })
+            ? { ...stopped, status: 'completed', failure: undefined }
+            : { ...stopped, status: 'review-required', failure: undefined })
           return
         }
         // A pull-request merge task records its repository and ends without a
@@ -502,17 +502,17 @@ export async function apply(ctx) {
           return
         }
         if (reviewedHead(task) === undefined && !pullRequestDelivery) {
-          await publish({ ...stopped, status: 'review-required' })
+          await publish({ ...stopped, status: 'review-required', failure: undefined })
           return
         }
         const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(15 * 60_000)])
         let current
         try {
           if (reviewedHead(task) !== undefined && !isReviewedHead(task, await worktreeHead(ctx, task, signal))) {
-            await publish({ ...stopped, status: 'review-required' })
+            await publish({ ...stopped, status: 'review-required', failure: undefined })
             return
           }
-          current = await publish({ ...stopped, status: 'awaiting-merge' })
+          current = await publish({ ...stopped, status: 'awaiting-merge', failure: undefined })
           await runRecordedDelivery(ctx, current, signal)
         } catch (error) {
           await fail({ ...stopped, status: 'delivery-blocked', failure: error.message })

@@ -477,6 +477,18 @@ test('Git action handler passes the chosen merge target or PR remote and reports
   assert.deepEqual(JSON.parse(failure.body), { error: 'Merge would conflict' })
 })
 
+test('board hides a stored failure when the panel status is no longer failed', async () => {
+  const rows = [
+    { id: 'a'.repeat(16), status: 'completed', failure: 'turn failed' },
+    { id: 'b'.repeat(16), status: 'awaiting-merge', failure: 'turn failed', workerSessionId: 'w' },
+    { id: 'c'.repeat(16), status: 'failed', failure: 'still failed' },
+  ]
+  const handler = createBoardHandler({ admit: () => ({ peer: { principal: { kind: 'owner' } } }) }, { get: () => undefined }, () => rows)
+  const tasks = JSON.parse((await request(handler)).body).tasks
+  assert.deepEqual(tasks.map(row => row.status), ['completed', 'unmerged', 'failed'])
+  assert.deepEqual(tasks.map(row => row.failure), [undefined, undefined, 'still failed'])
+})
+
 test('board lets the derived view clear a stale failure without writing it back', async () => {
   const rows = [{ id: 'a'.repeat(16), status: 'failed', failure: 'stale failure', workerSessionId: 'w' }]
   const git = {

@@ -142,7 +142,7 @@ export function createTaskStore(baseDir = join(homedir(), '.dsh', 'superagent-li
       if (!STOPPABLE_STATUSES.has(task.status) && !(allowAwaitingMerge && task.status === 'awaiting-merge')) {
         throw new Error('The task has already finished')
       }
-      const cancelled = { ...task, status: 'cancelled', cancelledAt: new Date().toISOString(), ownerPid: process.pid }
+      const cancelled = { ...task, status: 'cancelled', cancelledAt: new Date().toISOString(), failure: undefined, ownerPid: process.pid }
       await writeAtomic(path, cancelled)
       return { task: cancelled, stopped: true }
     })

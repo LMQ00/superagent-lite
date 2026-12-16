@@ -31,7 +31,7 @@ export function createMessageRouterTool(ctx, agent, taskId, onReported) {
       if (task.mode === 'change' && task.git !== false && task.review?.approved === true) {
         await updateTask(taskId, latest => latest.status === 'running' && latest.mode === 'change' &&
           latest.git !== false && latest.review?.approved === true
-          ? { status: 'awaiting-merge', finishedAt: undefined, stopReason: undefined }
+          ? { status: 'awaiting-merge', finishedAt: undefined, stopReason: undefined, failure: undefined }
           : {})
       }
       await onReported?.(text, exec)

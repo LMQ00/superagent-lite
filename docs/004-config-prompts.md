@@ -85,7 +85,7 @@ Host 的消息内容支持图片块 `{ type: 'image', attachment }` 和文件块
 
 ## Worker 状态查询
 
-`worker_status` 是 Router 的路由工具之一，不派发工作。它查询本 Router Session 派发的任务（包括派到其他项目的任务），先按项目分组，项目内再按 `queued`、`running`、`delivered`、`cancelled`、`failed` 分组，返回 Task ID、标题、项目路径、模式、Worker Session、存储状态和失败任务保存的 `failure` 原因；传 `taskId` 只查一个任务。`branch_status` 是独立的只读工具：按项目列出任务所在 Git 项目的 worker 分支和 worktree，给出分支名、对应任务 ID、tip、worktree 路径、是否已合入 base、worktree 是否干净，非 Git 项目不列。`remove_worker_branches` 是独立的删除工具，只在用户明确要求时删除 worker 分支和干净 Worktree。任务被停止、排队中的 Worker 开始、Worker 回合失败时，插件向 Router 注入 `source.kind = superagent-lite-worker-status` 的通知；通知不打开新回合、不算新输入，但按输入类型区分处置：开始/取消通知无需动作（用户停止的 cancelled 不自动重开），失败通知带 `status=failed`、`requiresAction`、`taskId`、`failure` 等结构化字段，Router 需先用 `worker_status` 确认任务状态，能恢复且无需新用户决定/授权时用 `continue_worker` 恢复同一任务，否则明确告诉用户发生了什么，不能只回「已知悉」；同一失败同时有原生 stop 通知和插件通知时只处理/报告一次。`worker_status` 仍提供当前全量状态。
+`worker_status` 是 Router 的路由工具之一，不派发工作。它查询本 Router Session 派发的任务（包括派到其他项目的任务），先按项目分组，项目内再按 `queued`、`running`、`delivered`、`cancelled`、`failed` 分组，返回 Task ID、标题、项目路径、模式、Worker Session、存储状态，以及失败任务保存的 `failure` 原因（失败后继续并完成的任务不再显示旧原因）；传 `taskId` 只查一个任务。`branch_status` 是独立的只读工具：按项目列出任务所在 Git 项目的 worker 分支和 worktree，给出分支名、对应任务 ID、tip、worktree 路径、是否已合入 base、worktree 是否干净，非 Git 项目不列。`remove_worker_branches` 是独立的删除工具，只在用户明确要求时删除 worker 分支和干净 Worktree。任务被停止、排队中的 Worker 开始、Worker 回合失败时，插件向 Router 注入 `source.kind = superagent-lite-worker-status` 的通知；通知不打开新回合、不算新输入，但按输入类型区分处置：开始/取消通知无需动作（用户停止的 cancelled 不自动重开），失败通知带 `status=failed`、`requiresAction`、`taskId`、`failure` 等结构化字段，Router 需先用 `worker_status` 确认任务状态，能恢复且无需新用户决定/授权时用 `continue_worker` 恢复同一任务，否则明确告诉用户发生了什么，不能只回「已知悉」；同一失败同时有原生 stop 通知和插件通知时只处理/报告一次。`worker_status` 仍提供当前全量状态。
 
 ## 记忆提示词与注入
 

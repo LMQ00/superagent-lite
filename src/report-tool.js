@@ -88,6 +88,7 @@ export function createReportTool(ctx, agent, taskId, admit, onReported, verifyCh
         report: { message: text, at: new Date().toISOString() },
         finishedAt: new Date().toISOString(),
         stopReason: 'completed',
+        failure: undefined,
       })
       onReported?.()
       return `Report delivered to the router for ${taskId}. This task ends without a branch, commit, review, or pull request.`
