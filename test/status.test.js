@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PANEL_STATUSES, panelStatus, reviewIndex } from '../src/status.js'
+import { PANEL_STATUSES, panelFailure, panelStatus, reviewIndex } from '../src/status.js'
 
 const task = overrides => ({ mode: 'change', status: 'awaiting-merge', ...overrides })
 
 test('the panel exposes exactly the six ordered statuses', () => {
   assert.deepEqual(PANEL_STATUSES, ['unmerged', 'running', 'unreviewed', 'completed', 'failed', 'answer'])
+})
+
+test('a failure reason is only visible while the panel status is failed', () => {
+  assert.equal(panelFailure('failed', 'turn failed'), 'turn failed')
+  for (const status of ['unmerged', 'running', 'unreviewed', 'completed', 'answer']) {
+    assert.equal(panelFailure(status, 'turn failed'), undefined, status)
+  }
+  assert.equal(panelFailure('failed', undefined), undefined)
+  assert.equal(panelFailure('failed', ''), undefined)
 })
 
 test('a reviewed unmerged head is unmerged, even when the stored record says failed or blocked', () => {

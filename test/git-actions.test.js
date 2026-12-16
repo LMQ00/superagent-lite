@@ -512,10 +512,32 @@ test('a report task reopened by a follow-up stays running in the panel view', as
   assert.deepEqual(store.updates, [])
 })
 
+test('a failed task that resumed or completed no longer exposes its old failure', async () => {
+  const facts = await setupRepo()
+  const resumed = recordFor(facts, { id: '1'.repeat(16), status: 'resuming', failure: 'provider timed out' })
+  const completed = recordFor(facts, {
+    id: '2'.repeat(16), status: 'awaiting-merge', failure: 'provider timed out',
+    worktree: undefined, branchDeletedAt: '2026-01-01T00:00:00.000Z',
+  })
+  const failed = recordFor(facts, {
+    id: '3'.repeat(16), status: 'failed', failure: 'still failed', review: undefined, worktree: undefined,
+  })
+  const records = [resumed, completed, failed]
+  const store = taskStore(records)
+  const views = await managerFor(store).list(records, signal)
+  assert.equal(views.get(resumed.id).status, 'running')
+  assert.equal(views.get(resumed.id).failure, undefined)
+  assert.equal(views.get(completed.id).status, 'completed')
+  assert.equal(views.get(completed.id).failure, undefined)
+  assert.equal(views.get(failed.id).status, 'failed')
+  assert.equal(views.get(failed.id).failure, 'still failed')
+  assert.deepEqual(store.updates, [])
+})
+
 test('a closed pull request is failed and a merged pull request is completed', async () => {
   const facts = await setupRepo()
   const closed = recordFor(facts, { id: 'e'.repeat(16), prUrl, status: 'awaiting-ci' })
-  const merged = recordFor(facts, { id: 'f'.repeat(16), prUrl, status: 'awaiting-ci' })
+  const merged = recordFor(facts, { id: 'f'.repeat(16), prUrl, status: 'awaiting-ci', failure: 'stale failure' })
   const ghClosed = async args => {
     assert.equal(args[0], 'pr')
     assert.equal(args[1], 'view')
@@ -539,6 +561,7 @@ test('a closed pull request is failed and a merged pull request is completed', a
   const mergedStore = taskStore([merged])
   const mergedView = (await managerFor(mergedStore, { gh: mergedGh }).list([merged], signal)).get(merged.id)
   assert.equal(mergedView.status, 'completed')
+  assert.equal(mergedView.failure, undefined)
   assert.deepEqual(mergedStore.updates, [])
   assert.equal((await mergedStore.readTask(merged.id)).status, 'awaiting-ci')
 })

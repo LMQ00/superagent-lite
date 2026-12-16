@@ -54,7 +54,7 @@ flowchart LR
 | Project | Task 工作的项目根：Git 仓库或普通目录。 | 派发时由 `project` 参数给出绝对路径，它就是面板项目筛选使用的项目根，可以指定 Router 当前目录之外的项目；Git 仓库派发时必须有分支被检出，checkout 的未提交改动会在派发前自动 stash 并把文件清单写进工具结果（忽略文件和 `.agents/worktrees/` 下的插件工作树保持不动），Task 保存项目根、基础分支和基础 commit；非 Git 目录保存项目根并标记 `git: false`，不要求分支或 commit。面板删除任务记录前把项目根写入项目登记，因此分支标签页的项目和对象不依赖任务记录仍然存在；删除分支或 Worktree 也不会删除任务记录或项目。目录后来变成 Git 仓库时，继续/恢复或排队启动的任务会重新读取 Git 事实并切换为 Git 模式（`src/dispatch.js:240-275`、`src/project-store.js`、`src/git-mode.js`）。 |
 | Project checkout | Project 的主工作区，位于任何 Worktree 之外。 | report 任务在这里检查并可在 `./tmp` 下写临时文件（worker 启动时自动创建缺失的 `./tmp`，另可使用 checkout 之外的只读检索工具；知识库写入落在 memory 存储，不修改 checkout）；本地合并只在这里写入；非 Git 项目没有 Worktree，change worker 也直接在这里修改（`src/report-tool.js:64-82`、`src/launch-queue.js:168-172`、`src/merge.js:72-98`、`index.js`）。 |
 | Worker Session | 执行一个 Task 的 DSH Session，运行 `superagent-lite-worker` 预设。 | 从项目根启动；Git 项目除 `create_worktree`、只读的 `knowledge_query` / `knowledge_get` 和 `message_router` 外的工具要求工作目录在分配的 Worktree；知识库读取工具由插件 `apply` 注册到应用级，所有角色（包括不使用本插件的预设）都可见，`create_worktree` 等 Worker 工具仍在 Worker 活跃时注册；非 Git 项目工作目录直接是项目根，不注册可用的 `create_worktree`；非 Git 任务在项目变成 Git 仓库并被继续后，活着的 Worker 也会重新放行 `create_worktree` 并要求先进入 Worktree；subagent 结束时冻结，工具按模式和任务注册，冻结由工具守卫拒绝所有调用；report 任务在 `report_task` 交付后也立即冻结，同一任务的 follow-up 开始新 step 时解冻并重新打开 Task；面板停止会中断当前执行但不删除 Session（`index.js:132-393`、`src/git-mode.js`、`src/worker-control.js:5-20`）。 |
-| Worktree | worktree 服务为一个 Git Task 创建的隔离检出。 | 一个 Git Task 一个 Worktree，位于 `<project>/.agents/worktrees`，名字为 `sl-<worktreeName>-<Task ID 前 12 位>`；`worktreeName` 是 1–4 个英文小写短词；文件与其他 Task 分开；它不是操作系统安全边界；非 Git 项目没有 Worktree。worktree 服务行使用与官方 forge/tool-worktree bundle 相同的 id `worktree`，DSH 按 id 去重，只注册一个 `worktrees` 服务。面板的「分支 / worktree」标签页只列这些 Worktree 和 `sl-*` 分支，可按项目筛选，允许安装 owner 单独删除工作树、单独删除分支、一次删除工作树和分支，或一键删除当前项目里的全部对象（Host 拒绝的行保留）（`cordis.patch.yml:1-7`、`src/worktree-tool.js:42-46`、`src/branches-panel.js:15-72`、`src/git-actions.js:677-823`、`src/merge.js:218-289`）。 |
+| Worktree | worktree 服务为一个 Git Task 创建的隔离检出。 | 一个 Git Task 一个 Worktree，位于 `<project>/.agents/worktrees`，名字为 `sl-<worktreeName>-<Task ID 前 12 位>`；`worktreeName` 是 1–4 个英文小写短词；文件与其他 Task 分开；它不是操作系统安全边界；非 Git 项目没有 Worktree。worktree 服务行使用与官方 forge/tool-worktree bundle 相同的 id `worktree`，DSH 按 id 去重，只注册一个 `worktrees` 服务。面板的「分支 / worktree」标签页只列这些 Worktree 和 `sl-*` 分支，可按项目筛选，允许安装 owner 单独删除工作树、单独删除分支、一次删除工作树和分支，或一键删除当前项目里的全部对象（Host 拒绝的行保留）（`cordis.patch.yml:1-7`、`src/worktree-tool.js:42-46`、`src/branches-panel.js:15-72`、`src/git-actions.js:679-825`、`src/merge.js:218-289`）。 |
 
 
 | Worker branch | Worktree 所在的分支。 | 仅 Git 项目有；分支名取自 worktree 服务的返回值并写入 `task.worktree.branch`；只有审查过的 HEAD 会被合并或发布（`src/worktree-tool.js:41-57`、`src/git-actions.js:221-224`）。 |
@@ -62,7 +62,7 @@ flowchart LR
 | Report | Worker 通过 `message_router` 发给 Router 的最终结论。 | 1–4,000 字符；只发一次，不发过程进度；可附带 worker 当前目录下的本地图片，图片作为消息内容跟在文本后；报告文本本身不设置 Task 状态，插件在报告送达后把 review 已通过的 change Task 落为 `awaiting-merge`，随后的 memory 收尾不再改变它（`src/message-router.js:20-36`、`src/message-router.js:4-41`）。 |
 | Follow-up | 对同一未发布 Task 的补充或修正。 | 只有目标 Deliverable 相同时用 `continue_worker`；续派消息先原样复制用户本轮要求，再补 worker 需要的上下文；记录在 `task.followUps`；用户输入里的文件路径和图片由插件自动附加到续派消息并记录在该条 follow-up 上，发送失败时回滚记录、不留下半条消息；每次投递前核对记录里的 worker 分支，分支已合入 base 或已删除（包括手工删除且没有 `branchDeletedAt`）时直接报错、不投递、不改记录，worker 仍在运行或没有 approved review 也照样核对；恢复已结束的 Task 时记录的 Worktree 已不存在同样拒绝；`queued`/`starting` 时先记录为待启动 follow-up，Worker 启动后按顺序在 dispatch 消息之后送达，Agent 已创建时直接投递；已经交付过报告的 report 任务同样可以追加，running 时当场解冻 worker，下一个 step 把 `completed` 重新打开为 `running`，结束的 worker 先恢复为 `resuming`（`src/continue.js:165-196`、`src/continue.js:397-420`、`src/continue.js:479-503`、`src/continue.js:508-539`、`src/launch-queue.js:212-219`、`index.js:132-157`）。 |
 | Worker 管理工具（Management tool） | Router 对已派发 Worker 的两个工具：`continue_worker` 和 `stop_worker`。 | 只操作本 Router Session 的 Task，不按 Router 当前目录过滤；`continue_worker` 追加要求，`stop_worker` 直接终止当前执行并把记录写成 `cancelled`，面板把该记录按失败显示；两者都不创建 Task 或 Worktree，`stop_worker` 不删除 worker 分支或 Worktree（`src/continue.js:422-542`、`src/worker-stop.js:39-74`）。 |
-| Worker status | Router 查询本会话 Worker 和 Task 状态的工具与后台通知。 | `worker_status` 返回本 Router Session 派发的任务（包括它派到其他项目的任务），按项目分组，项目内再按 `queued`、`running`、`delivered`、`cancelled`、`failed` 分组，并给出 Task ID、标题、项目路径、模式、Worker Session 和保存的 `failure` 原因。停止后的 Task 保留 `cancelled` 记录；任务停止、排队 Worker 开始和 Worker 回合失败会向 Router 注入背景通知，失败通知带任务记录里的失败原因，不打开新回合、不算新输入（`src/worker-status.js:34-73`、`src/worker-status.js:137-173`、`src/task-store.js`、`src/launch-queue.js`、`index.js:434-439`、`index.js:459-463`）。 |
+| Worker status | Router 查询本会话 Worker 和 Task 状态的工具与后台通知。 | `worker_status` 返回本 Router Session 派发的任务（包括它派到其他项目的任务），按项目分组，项目内再按 `queued`、`running`、`delivered`、`cancelled`、`failed` 分组，并给出 Task ID、标题、项目路径、模式、Worker Session，失败任务还给出保存的 `failure` 原因（失败后继续并完成的任务不再显示旧原因）。停止后的 Task 保留 `cancelled` 记录；任务停止、排队 Worker 开始和 Worker 回合失败会向 Router 注入背景通知，失败通知带任务记录里的失败原因，不打开新回合、不算新输入（`src/worker-status.js:34-73`、`src/worker-status.js:137-173`、`src/task-store.js`、`src/launch-queue.js`、`index.js:434-439`、`index.js:459-463`）。 |
 | Branch status | Router 只读查询项目 worker 分支和 worktree 的独立工具。 | `branch_status` 按项目列出本 Router Session 任务所在 Git 项目的 worker 分支和 worktree：分支名、对应 Task ID、tip、worktree 路径、是否已合入 base、worktree 是否干净；非 Git 项目不列。只运行只读 git 命令，不写任务记录、不访问 `gh`（`src/branch-status.js`、`src/merge.js`）。 |
 | 只报告任务（Report-only task） | `mode=report` 的 Task，只做诊断、分析、查找、编译、构建或只读检查，可联网检索和读取网页。 | 不建 Worktree、不提交、不审查；结束时调用 `report_task`，可附带本地图片；交付后 worker 被冻结，同一任务追加 follow-up 时解冻并把任务重新打开，再次用 `report_task` 交付；只允许在项目 checkout 的 `./tmp` 下写临时文件（worker 启动时自动创建）；知识库写入与 memory 角色权限相同，可新增、纠正或删除条目，有用的可复用结论应在交付前写入，Git 项目的 checkout 除这些未跟踪临时文件外必须保持原样，非 Git 项目没有 git 事实，但交付前会与启动时拍下的项目根快照比对（忽略 `./tmp`）。worker 按仓库 `AGENTS.md` 的约定执行，但该约定不扩大只读授权（`index.js:295-320`、`src/report-tool.js:57-82`、`src/worker-prompt.js:112-145`、`src/tmp-write.js:1-185`）。 |
 | Git action | 面板发起的 `merge`、`publish`、`review` 或 `delete-branch`；用户直接指示的合并或 PR 由 router 派发 `mode=merge` 的 merge worker 记录意图，再由插件执行。 | 合并只在用户明确授权后执行，始终是把 reviewed HEAD 合入所选本地分支的本地合并，不需要 `gh`；merge worker 合入的是它自己的 reviewed merge commit，这些目标分支的提交因此进入 base branch；回退请求的 reviewed 分支里带有撤销目标分支 merge commit 的 revert 提交，合入后同样进入 base branch。PR 请求按用户指定的仓库逐个分支推送 reviewed HEAD 并用 `gh` 打开 PR，一个分支一个 PR，不把多个分支合并成一个分支。`publish` 是面板入口，需要用户点击、`gh` 账号和所选 GitHub remote，推送 reviewed HEAD 并创建或复用 Pull request；`review` 从 Worker Session 启动独立审查；`delete-branch` 删除仍是 worker 分支的分支及其干净 Worktree，已合并、已发布和未合并的分支都可删除，运行中、工作树脏或被其他 Worktree 检出时拒绝；用户直接要求清理时由 router 的 `remove_worker_branches` 走同一组删除路径，不建 Task。合并与发送 PR 共用状态、审查和 HEAD 校验（`src/delivery.js:38-53`），发送 PR 只额外要求 GitHub 账号与 remote；合并、发送 PR 和删除分支要求 full access，合并与发送 PR 还要求未移动的 reviewed HEAD（`src/git-actions.js:152-156`、`src/merge.js:164-213`、`src/remove-tool.js:27-94`）。 |
@@ -76,7 +76,7 @@ flowchart LR
 | 原始归档（Raw archive） | Worker 完整回合的原始记录和 memory 读取的会话记录。 | 每个 `turn/end` 把一轮事件存到 `~/.dsh/superagent-lite/task/archive/<hash>.json`，带 Session 序号和轮内 `reference` 编号；memory 触发时再把完整会话写成 `task/archive/sessions/<sha256(Session ID)>.md`，路径随触发消息交给 memory；都由 Host 写入，其他模型工具没有专用读取入口，Git 与非 Git 项目走同一位置。归档总占用受面板固定档位上限约束，超限时按最旧优先清理，运行中或未完成任务相关的归档保留；「一键清理」立即清理已完成、已取消任务和无任务记录的归档（`src/memory.js`、`src/memory-store.js`、`src/archive-cleanup.js`、`src/settings-panel.js`）。 |
 | Role message | 角色消息、子代理状态通知和插件系统提醒在聊天里的卡片。 | 角色间消息（`agent-message`，含派发任务、worker 报告、follow-up、reviewer 审查请求和 memory 蒸馏请求）、子代理结束通知（`subagent-settled`）和插件自有通知（`superagent-lite-*`，当前是派发守卫提醒）在应用 Host 补丁后统一渲染为任务消息卡片，包括被 steer 进运行中回合的消息；没有补丁时按普通用户消息或上下文行显示。npm Host 升级覆盖包后，插件启动时会自动补打两个补丁并在 Host 日志要求再重启一次；桌面版和只读安装无法写入补丁，项目任务面板会显示只读提示。`0.2.3-alpha.1`、`0.3.0-rc.1` 和 `0.3.0-rc.2` 的子代理已原生记录初始任务，只补客户端。覆盖版本为 `0.2.2-rc.1` 到 `0.2.3-alpha.1`、`0.3.0-rc.1` 及 `0.3.0-rc.2`；DSH-go 仍手动应用。审查和记忆 helper 的结果通过工具结果返回，不是会话消息（`docs/HOST-PATCH.md`、`docs/HOST-PATCH-AGENT-MESSAGE.md`、`src/host-patch.js`）。 |
 | Worker 设置 | 面板「设置」标签页保存的 worker 默认值和并发上限。 | 只允许安装 owner 读写；worker 模型留空时跟随 DSH 默认模型；并发上限约束新启动的 worker，超出的 Task 排队且可停止；review 不占 worker 名额，但和 worker 一起计入 Host 的 `maxActiveSubagents`，Host 名额满时 Task 也退回排队；设置只影响之后启动的 worker（`src/worker-settings.js`、`src/settings-panel.js`、`src/launch-queue.js`、`src/subagent-capacity.js`）。 |
-| Panel | Web 侧的「项目任务」面板。 | 只允许安装 owner 读取和删除记忆；任务列表是唯一状态分类来源，面板状态由任务、分支和审查事实推导，可按六个面板状态分组过滤并单独筛出排队中的 Task；合并、发送 PR、审查、删除分支、停止任务和删除任务记录都是任务行内的动作；任务行可勾选后批量删除，也可以按当前状态筛选和项目范围一键删除任务记录（选「全部」时删当前所选项目、未选择项目时为全部项目里的全部任务，选其他状态时只删该状态的任务；Host 拒绝的行保留）；面板只读任务；「设置」标签页用底部同一个「保存」按钮保存 worker 模型、并发上限、存档上限和 Dream 设置（全局自动间隔、黑名单/白名单模式与名单内容）；Dream 区顶部是间隔、名单和模式三个控件，中间是可滚动的整理日志终端，底部「手动整理项目」在选择界面勾选一个或多个项目后立即整理；「记忆系统」标签页可本地搜索、按记忆字段/Skill/知识条目筛选并展示记忆、全局/项目 skill 和全局/项目知识库，卡片可折叠、长内容可展开，并允许 owner 删除单条记忆字段、memory 管理的 skill 或知识条目；「分支 / worktree」标签页只列本插件创建的 Worktree 和 `sl-*` 分支，沿用任务已有状态推导（分支 tip 已合入基础分支时显示已完成），可按项目筛选，并允许 owner 单独删除 Worktree、单独删除分支、一次删除 Worktree 和分支，或一键删除当前项目里的全部对象（Host 拒绝的行保留）（`src/board.js:16-166`、`src/status.js:14-51`、`src/memory-panel.js`、`src/branches-panel.js:15-72`、`client.js:586-2432`）。 |
+| Panel | Web 侧的「项目任务」面板。 | 只允许安装 owner 读取和删除记忆；任务列表是唯一状态分类来源，面板状态由任务、分支和审查事实推导，可按六个面板状态分组过滤并单独筛出排队中的 Task；合并、发送 PR、审查、删除分支、停止任务和删除任务记录都是任务行内的动作；任务行可勾选后批量删除，也可以按当前状态筛选和项目范围一键删除任务记录（选「全部」时删当前所选项目、未选择项目时为全部项目里的全部任务，选其他状态时只删该状态的任务；Host 拒绝的行保留）；面板只读任务；「设置」标签页用底部同一个「保存」按钮保存 worker 模型、并发上限、存档上限和 Dream 设置（全局自动间隔、黑名单/白名单模式与名单内容）；Dream 区顶部是间隔、名单和模式三个控件，中间是可滚动的整理日志终端，底部「手动整理项目」在选择界面勾选一个或多个项目后立即整理；「记忆系统」标签页可本地搜索、按记忆字段/Skill/知识条目筛选并展示记忆、全局/项目 skill 和全局/项目知识库，卡片可折叠、长内容可展开，并允许 owner 删除单条记忆字段、memory 管理的 skill 或知识条目；「分支 / worktree」标签页只列本插件创建的 Worktree 和 `sl-*` 分支，沿用任务已有状态推导（分支 tip 已合入基础分支时显示已完成），可按项目筛选，并允许 owner 单独删除 Worktree、单独删除分支、一次删除 Worktree 和分支，或一键删除当前项目里的全部对象（Host 拒绝的行保留）（`src/board.js:16-167`、`src/status.js:20-57`、`src/memory-panel.js`、`src/branches-panel.js:15-72`、`client.js:586-2432`）。 |
 
 ## 聚合
 
@@ -98,7 +98,7 @@ Task 是唯一聚合根。它持有：
 | `followUps` | 追加要求条目，含 `id`、`text`、`at` |
 | `report` | 只报告任务的结论与时间 |
 | `prUrl`、`prState` | 已发布 Pull request 的地址与状态 |
-| `failure` | 最近一次派发、Worker 回合或交付错误；Worker 回合错误含 `turn/end` 的错误消息与错误码 |
+| `failure` | 最近一次派发、Worker 回合或交付错误；Worker 回合错误含 `turn/end` 的错误消息与错误码；失败任务经 `continue_worker` 继续执行到非失败状态或成功完成后清除，面板和状态视图只在当前仍为失败时显示 |
 | `stopReason`、`finishedAt`、`createdAt`、`updatedAt` | 结束原因与时间；`updatedAt` 是列表排序键和失联判据，只读刷新不会改它，无字段变化的 transition 也不刷新 |
 
 Router Session、Worker Session、Reviewer 和 memory 角色都是 DSH Session，不是 Task 字段；Task 只保存它们的 ID。GitHub、`gh` 和 worktree 服务是外部系统，通过 Host 服务与 Git 命令接入，不进入领域模型。
@@ -132,7 +132,7 @@ Router Session、Worker Session、Reviewer 和 memory 角色都是 DSH Session�
 
 ## 枚举值
 
-Task 记录只保存一个生命周期状态。下表的生命周期值都有写入路径；`unconfirmed` 不是状态，而是面板给失联的运行中 Task 加的标签。六个面板状态是另一套在读取时推导的枚举（`src/status.js:14-51`）：Git 项目的 change 任务在 review 通过并向 Router 报告后就显示未合并，同一回合随后的 memory 收尾不影响显示；被 follow-up 重新打开的 report 任务显示运行中。
+Task 记录只保存一个生命周期状态。下表的生命周期值都有写入路径；`unconfirmed` 不是状态，而是面板给失联的运行中 Task 加的标签。六个面板状态是另一套在读取时推导的枚举（`src/status.js:20-57`）：Git 项目的 change 任务在 review 通过并向 Router 报告后就显示未合并，同一回合随后的 memory 收尾不影响显示；被 follow-up 重新打开的 report 任务显示运行中。
 
 | 组 | 取值 | 含义 |
 | --- | --- | --- |
@@ -142,18 +142,18 @@ Task 记录只保存一个生命周期状态。下表的生命周期值都有写
 
 | 工作 | `resuming` | 已结束或在恢复中的 Task 被 follow-up 重新打开（`src/continue.js:508-516`） |
 | 审查 | `review-required` | Worker 结束时没有通过的审查，或审查后 HEAD 又移动（`index.js:478-506`） |
-| 交付 | `awaiting-merge` | 审查通过后 worker 向 Router 报告时写入（merge 任务在回合结束时写入），等待用户授权的交付动作；失联的 `running` 记录在 Review 通过、分支存在且 Worktree HEAD 仍等于 reviewed HEAD 时也回收到这里（`index.js:515`、`src/git-actions.js:356-387`、`src/launch-queue.js:54-134`） |
+| 交付 | `awaiting-merge` | 审查通过后 worker 向 Router 报告时写入（merge 任务在回合结束时写入），等待用户授权的交付动作；失联的 `running` 记录在 Review 通过、分支存在且 Worktree HEAD 仍等于 reviewed HEAD 时也回收到这里（`index.js:515`、`src/git-actions.js:357-388`、`src/launch-queue.js:54-134`） |
 | 交付 | `merging` | 面板或命令触发的本地合并已开始（`src/merge.js:108-112`） |
-| 交付 | `publishing` | 发送 PR 的路径已开始（`src/git-actions.js:557-561`） |
+| 交付 | `publishing` | 发送 PR 的路径已开始（`src/git-actions.js:559-563`） |
 | 交付 | `awaiting-ci` | reviewed HEAD 的 PR 已打开；面板读取时用 `gh` 读取 PR 事实并只在显示层推导状态（`src/github.js:64-99`、`src/git-actions.js:206-241`） |
-| 交付 | `merged` | 提交已进入基础分支：本地合并、外部合并 PR，或面板读取时确认已包含在基础分支（推导只用于显示，不写回记录）（`src/merge.js:128-130`、`src/git-actions.js:374-387`） |
-| 交付 | `delivery-blocked` | 发送或合并失败，或精确匹配的 PR 被关闭（`index.js:517-519`、`src/git-actions.js:550-555`、`src/merge.js:124-125`） |
-| 结束 | `completed` | 只报告任务通过 `report_task` 交付了结论（同一任务的 follow-up 可以把它重新打开为 `running` 再交付），或非 Git 的 change 任务在审查通过后结束（`src/report-tool.js:86-91`、`src/continue.js:140-143`、`index.js`） |
+| 交付 | `merged` | 提交已进入基础分支：本地合并、外部合并 PR，或面板读取时确认已包含在基础分支（推导只用于显示，不写回记录）（`src/merge.js:128-130`、`src/git-actions.js:375-388`） |
+| 交付 | `delivery-blocked` | 发送或合并失败，或精确匹配的 PR 被关闭（`index.js:517-519`、`src/git-actions.js:552-557`、`src/merge.js:124-125`） |
+| 结束 | `completed` | 只报告任务通过 `report_task` 交付了结论（同一任务的 follow-up 可以把它重新打开为 `running` 再交付），或非 Git 的 change 任务在审查通过后结束（`src/report-tool.js:86-92`、`src/continue.js:140-143`、`index.js`） |
 | 结束 | `failed` | 派发、Worker 回合或 follow-up 发送失败，或失联的 `starting`/`running`/`resuming` 被启动扫描或队列回收且没有可交付的 reviewed HEAD；Worker 回合的错误原因写入 `failure` 并随状态通知交给 Router（`src/dispatch.js:399-416`、`index.js:434-439`、`index.js:442-524`、`src/worker-status.js:34-61`、`src/continue.js:504-539`、`src/launch-queue.js:54-134`） |
 | 结束 | `cancelled` | Router 用 `stop_worker` 或安装 owner 在面板停止运行中、排队中或报告后 worker 仍在收尾的 Task；worker 被中断，并发名额立即释放，记录保留并在面板按「失败」分组显示（`src/worker-stop.js:7-36`、`src/worker-stop.js:39-74`、`src/task-store.js:127-149`） |
 
 
-删除 worker 分支不新增生命周期状态：Task 保留原状态，只记录 `branchDeletedAt` 并清空 `worktree`；面板把非失败的此类 Task 显示为已完成，失败 Task 保持失败（显示为推导值，不写回记录）（`src/merge.js:164-213`、`src/git-actions.js:348-354`）。
+删除 worker 分支不新增生命周期状态：Task 保留原状态，只记录 `branchDeletedAt` 并清空 `worktree`；面板把非失败的此类 Task 显示为已完成，失败 Task 保持失败（显示为推导值，不写回记录）（`src/merge.js:164-213`、`src/git-actions.js:349-355`）。
 
 面板字典还识别 `ready`、`merge-queued`、`merge-conflict`、`interrupted`、`cancelled` 这些文案；新的停止路径写入 `cancelled` 终态并保留活动记录，面板把它归入「失败」分组并加「已取消」标签。它不同于 `failed`（worker/回合失败）和 `delivery-blocked`/`merge-conflict`（自动交付阻塞），表示用户主动停止，不会自动恢复。旧版本排队取消留下的 `cancelled` 墓碑仍可被同一项目 Router 的 `worker_status` 查询，但面板不显示（`client.js:53-54`、`src/status.js:10-12`、`src/task-store.js`）。
 
@@ -167,7 +167,7 @@ Task 记录只保存一个生命周期状态。下表的生命周期值都有写
 | `running` / 运行中 | Worker、排队中的 Worker 或交付动作正在进行 |
 | `unreviewed` / 未审查 | worker 分支有提交，但当前 HEAD 没有通过的审查 |
 | `completed` / 已完成 | reviewed HEAD 已合并，或 Worker 结束时没有可交付的提交 |
-| `failed` / 失败 | Worker 回合、交付动作或 Task 失败；带「已取消」标签的行表示用户停止，不是失败 |
+| `failed` / 失败 | Worker 回合、交付动作或 Task 失败；带「已取消」标签的行表示用户停止，不是失败；失败原因只在这个状态显示，失败后继续执行并完成的行不再显示 |
 | `answer` / 仅回答 | report 任务交回了报告 |
 
 派发模式有四个值；`change`、`report` 和 `merge` 创建 Task，`answer` 不产生 Task。删除 worker 分支和 worktree 由独立工具 `remove_worker_branches` 处理，也不是派发模式。
@@ -190,7 +190,7 @@ Task 记录只保存一个生命周期状态。下表的生命周期值都有写
 | 模型判断：提问还是任务 | 提问能由当前对话或已有知识直接回答、无需核实时走 `mode=answer`；需要查仓库、运行命令或核实事实的问题归为 report 任务，和明确要求做某件事的输入一样派 worker（`src/router-prompt.js:6`、`src/router-prompt.js:6`、`src/dispatch.js:286`）。 |
 
 | 同一业务的补充在业务面板添新业务，再派 worker | 实现用 `continue_worker` 继续同一个未发布 Task，不新增第二行；不同业务目标或已发布的 Task 新建 Task 和 Worker，已交付报告的 report 任务例外，仍可追加同一任务（`src/continue.js:425`、`src/continue.js:422-542`、`src/continue.js:140-143`）。 |
-| Worker 处理完毕，结果返回 Router，能力冻结，业务算已完成 | change worker 在报告时若 review 已通过就落为 `awaiting-merge`；未通过审查的保持运行中，回合结束才落为 `review-required`；subagent/end 再收尾为 `failed`、`delivery-blocked` 等，review 通过且 HEAD 仍匹配时保持 `awaiting-merge`；merge worker 的合并或 PR 意图在审查通过且 worker 结束后由插件执行，分别落为 `merged` 或 `awaiting-ci`；只有 report 任务在 `report_task` 后到 `completed` 并冻结 worker，同一任务被追加 follow-up 时解冻并重新打开，完成后再次 `report_task`（`index.js:442-524`、`src/delivery-runner.js:9-21`、`src/report-tool.js:86-93`、`src/continue.js:140-143`）。 |
+| Worker 处理完毕，结果返回 Router，能力冻结，业务算已完成 | change worker 在报告时若 review 已通过就落为 `awaiting-merge`；未通过审查的保持运行中，回合结束才落为 `review-required`；subagent/end 再收尾为 `failed`、`delivery-blocked` 等，review 通过且 HEAD 仍匹配时保持 `awaiting-merge`；merge worker 的合并或 PR 意图在审查通过且 worker 结束后由插件执行，分别落为 `merged` 或 `awaiting-ci`；只有 report 任务在 `report_task` 后到 `completed` 并冻结 worker，同一任务被追加 follow-up 时解冻并重新打开，完成后再次 `report_task`（`index.js:442-524`、`src/delivery-runner.js:9-21`、`src/report-tool.js:86-94`、`src/continue.js:140-143`）。 |
 | Router 按项目分派工作 | 每个 Task 用派发参数 `project` 的绝对路径固定自己的项目根；同一个 Router Session 可以给多个项目派工，面板与 `worker_status` 都能按项目区分，`branch_status` 还为每个 Git 项目列出 worker 分支和 worktree 事实，项目归属直接来自该路径，不再经过团队名映射（`src/dispatch.js:277-465`、`src/branch-status.js:94-116`）。 |
 
 | Router 只被注入全局记忆 | Router 的运行时上下文只读取全局记忆；router 预设的 skill 根也只保留全局 skill 根，项目 skill 只进入 Worker 和 Reviewer 的 catalog（`src/memory.js`、`router.js`、`cordis.patch.yml`）。 |
