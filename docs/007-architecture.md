@@ -165,7 +165,7 @@ merge worker 的 `request_pull_request` 工具和 PR 投递。工具只接受用
 
 ### `src/git-actions.js`
 
-推导每个 Task 的六个面板状态（Git 的 change 任务在 review 通过并向 Router 报告后即显示未合并，随后的 memory 收尾不影响），采纳同一 commit 由另一个 Task 记录的通过审查，读取本地分支、remote 和 `gh` 账号，并执行面板的 `merge`、`publish`、`review` 和 `delete-branch`。非 Git 任务没有分支，读取时不调用 git/gh，也没有这些交付动作；`delete-branch` 不要求分支已合并，运行中的 Task 禁用；删除后返回与重新读取一致的行视图，供面板就地更新。读取任务列表时每个 Worktree 只执行一条 `git status --porcelain=v2 --branch`（同时得到 HEAD、当前分支和脏状态，`./tmp` 下的未跟踪临时文件不算脏），每个项目用一条 `for-each-ref` 取得 base 分支 tip；它缓存 PR 事实 30 秒且已合并 Task 不再查询 GitHub，把精确 PR 状态只用于显示（读路径不写任务记录），用共用的 `deliverableHead` 检查状态、审查和 HEAD，再检查目标或 remote，按 Task 串行化动作；发送 PR 额外检查 `gh` 账号；状态推导和审查索引在 `src/status.js`。「分支 / worktree」标签页用同一合并判定核对分支 tip 是否已进入任务的 base branch，已合入的分支即使记录仍是 `awaiting-merge` 也显示「已完成」，读取不写回记录（`src/git-actions.js:111-823`）。
+推导每个 Task 的六个面板状态（Git 的 change 任务在 review 通过并向 Router 报告后即显示未合并，随后的 memory 收尾不影响），采纳同一 commit 由另一个 Task 记录的通过审查，读取本地分支、remote 和 `gh` 账号，并执行面板的 `merge`、`publish`、`review` 和 `delete-branch`。非 Git 任务没有分支，读取时不调用 git/gh，也没有这些交付动作；`delete-branch` 不要求分支已合并，运行中的 Task 禁用；删除后返回与重新读取一致的行视图，供面板就地更新。读取任务列表时每个 Worktree 只执行一条 `git status --porcelain=v2 --branch`（同时得到 HEAD、当前分支和脏状态，`./tmp` 下的未跟踪临时文件不算脏），每个项目用一条 `for-each-ref` 取得 base 分支 tip；它缓存 PR 事实 30 秒且已合并 Task 不再查询 GitHub，把精确 PR 状态只用于显示（读路径不写任务记录），失败原因只对当前映射为失败状态的 Task 返回，用共用的 `deliverableHead` 检查状态、审查和 HEAD，再检查目标或 remote，按 Task 串行化动作；发送 PR 额外检查 `gh` 账号；状态推导和审查索引在 `src/status.js`。「分支 / worktree」标签页用同一合并判定核对分支 tip 是否已进入任务的 base branch，已合入的分支即使记录仍是 `awaiting-merge` 也显示「已完成」，读取不写回记录（`src/git-actions.js:111-825`）。
 
 ### `src/github.js`
 
@@ -177,11 +177,11 @@ merge worker 的 `request_pull_request` 工具和 PR 投递。工具只接受用
 
 ### `src/board.js`
 
-提供 `GET /superagent-lite/tasks`、`POST /superagent-lite/tasks`（`action=stop`）、`DELETE /superagent-lite/tasks?taskId=`、`GET /superagent-lite/git?taskId=` 和 `POST /superagent-lite/git`。只允许 owner，投影公开 Task 字段，叠加推导出的面板状态，标记 `unconfirmed`、`stoppable`、`cancelled` 和 `deletable`；任务列表在只读桌面运行时额外返回 `host: { readonly: true, dshDir }`，供面板显示补丁不可用提示；`POST` 停止运行中或排队中的 Task 并返回 `cancelled` 状态，`DELETE` 先停止并等待 worker 离开运行态再删除记录与 worker 会话映射；合并或发布中的 Task 拒绝删除。限制 JSON body 4 KB，校验合并目标或 PR remote，并把动作拒绝映射为 `409`；还提供 JSON body 读取工具（`src/board.js:1-249`）。
+提供 `GET /superagent-lite/tasks`、`POST /superagent-lite/tasks`（`action=stop`）、`DELETE /superagent-lite/tasks?taskId=`、`GET /superagent-lite/git?taskId=` 和 `POST /superagent-lite/git`。只允许 owner，投影公开 Task 字段，叠加推导出的面板状态，标记 `unconfirmed`、`stoppable`、`cancelled` 和 `deletable`；任务列表在只读桌面运行时额外返回 `host: { readonly: true, dshDir }`，供面板显示补丁不可用提示；失败原因只在推导出的面板状态仍为失败时保留，失败后继续完成的行不返回旧原因；`POST` 停止运行中或排队中的 Task 并返回 `cancelled` 状态，`DELETE` 先停止并等待 worker 离开运行态再删除记录与 worker 会话映射；合并或发布中的 Task 拒绝删除。限制 JSON body 4 KB，校验合并目标或 PR remote，并把动作拒绝映射为 `409`；还提供 JSON body 读取工具（`src/board.js:1-250`）。
 
 ### `src/report-tool.js`
 
-结束 report 任务：检查活跃 Worker、report 模式、没有 Worktree，Git 项目还要求记录的基础 commit 仍是 HEAD 的祖先（同项目其他任务在检查期间推进 base branch 后仍可完成，HEAD 被改写或切到不相关历史时拒绝）、checkout 除 `./tmp` 下的未跟踪临时文件外未变；非 Git 项目跳过 git 校验，但比对 worker 启动时拍下的项目根文件快照（忽略 `./tmp`），新增、删除或改动文件时拒绝，未变才把结论和证据发给 Router 并写入 `completed`（`src/report-tool.js:4-96`、`src/tmp-write.js:24-185`）。
+结束 report 任务：检查活跃 Worker、report 模式、没有 Worktree，Git 项目还要求记录的基础 commit 仍是 HEAD 的祖先（同项目其他任务在检查期间推进 base branch 后仍可完成，HEAD 被改写或切到不相关历史时拒绝）、checkout 除 `./tmp` 下的未跟踪临时文件外未变；非 Git 项目跳过 git 校验，但比对 worker 启动时拍下的项目根文件快照（忽略 `./tmp`），新增、删除或改动文件时拒绝，未变才把结论和证据发给 Router 并写入 `completed`、清除旧 `failure`（`src/report-tool.js:4-97`、`src/tmp-write.js:24-185`）。
 
 ### `src/message-router.js`
 
@@ -203,7 +203,7 @@ merge worker 的 `request_pull_request` 工具和 PR 投递。工具只接受用
 - `src/helper-guard.js` 是唯一 helper 计数器和只读 guard 安装者（`src/helper-guard.js`）。
 - `src/memory-store.js` 是唯一记忆、知识、skill 文件和归档存储模块；`src/memory.js` 是唯一记忆提示词、提取流程和知识工具模块；`src/memory-consolidator.js` 是唯一跨任务记忆整理模块，`src/memory-consolidator-panel.js` 是它唯一的 HTTP 入口。
 - `src/github.js` 和 `src/merge.js` 是面板的交付写路径；`src/merge-tool.js` 是 merge worker 的目标分支合入与意图记录路径，`src/pull-request.js` 是 merge worker 按分支逐个开 PR 的路径，`src/delivery-runner.js` 在审查通过后分发这两种投递；授权 Worker 的 shell 落地由 `index.js` 的 guard 经 `src/landing.js` 检查（`src/github.js:64-100`、`src/merge.js:74-153`、`src/merge-tool.js:19-178`、`src/pull-request.js:147-207`、`src/delivery-runner.js:1-21`、`src/landing.js:435-466`）。
-- `src/status.js` 是唯一把存储状态、Git 事实和审查记录变成面板状态的地方（`src/status.js:8-66`）。
+- `src/status.js` 是唯一把存储状态、Git 事实和审查记录变成面板状态的地方，`panelFailure` 保证失败原因只在面板状态为 `failed` 时可见（`src/status.js:8-72`）。
 
 ### 状态写者
 
@@ -336,7 +336,7 @@ merge worker 的 `request_pull_request` 工具和 PR 投递。工具只接受用
 | `test/review.test.js` | Reviewer 提示词的第一行角色、`## Requirements (the verdict standard)` 原始需求与 follow-ups、`Always` 段、`## Tool examples`、不带 diff、无证据裁决被拒、读改动文件算证据、`./tmp` 下的临时文件不影响 HEAD 校验，以及非 Git 工作区审查。 |
 | `test/router-prompt.test.js` | 路由提醒只是中性的兜底提醒（`Routing reminder for this turn:`），含每任务路由、状态/删除工具、worker 报告与失败通知处置；dispatch 工具描述讲机制、参数描述保留原样复制请求与上下文补充约束；每轮时间标记在同一轮内稳定且跨轮变化（同一毫秒内的两轮也不相同），以及由 `router.js` 以必需运行时上下文注册。 |
 | `test/routing-rule.test.js` | Router persona 按输入类型给动作、显式列出直接调用的插件工具和调用示例，工具描述讲机制与返回、参数描述补字段约束（含 report 不能 land 与 operation 的 pull-request 取值），persona 的 mode=merge 与示例明确 operation=merge/revert/pull-request；`continue_worker`、`stop_worker`、状态/删除工具与运行时兜底提醒的断言。 |
-| `test/status.test.js` | 六个面板状态、优先级、非 Git 任务审查通过即完成、被 follow-up 重新打开的 report 任务显示运行中，以及审查索引。 |
+| `test/status.test.js` | 六个面板状态、优先级、失败原因只在失败状态可见、非 Git 任务审查通过即完成、被 follow-up 重新打开的 report 任务显示运行中，以及审查索引。 |
 | `test/stop-tool.test.js` | `stop_worker` 的管理工具描述、停止运行中/排队中的 Task、中断 worker 并释放名额、面板按失败显示、重复停止幂等、已结束 Task 报错、跨 Router Session/项目和非法 ID 拒绝。 |
 | `test/task-store.test.js` | Task 记录私有写入、Session 反查、删除记录与映射、停止为 `cancelled` 终态与幂等、写入进程的 `ownerPid` 归属与无变化不抢占、路径形 ID 拒绝。 |
 | `test/project-store.test.js` | 项目根去重并持久化到 `projects.json`、并发写入不丢项目、拒绝相对路径与空路径、缺失或损坏文件按空登记读取且下一次写入可恢复。 |

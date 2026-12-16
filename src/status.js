@@ -11,6 +11,12 @@ const RUNNING = new Set(['queued', 'starting', 'running', 'resuming', 'publishin
 const STOPPED = new Set(['cancelled', 'interrupted', 'merge-conflict'])
 const FAILED = new Set(['failed', 'delivery-blocked', 'merge-conflict', 'interrupted', 'cancelled'])
 
+// A failure reason only describes a Task that is still failed. Once a
+// continued Task moves on or succeeds, the stored reason is stale and hidden.
+export function panelFailure(status, failure) {
+  return status === 'failed' && typeof failure === 'string' && failure ? failure : undefined
+}
+
 export function panelStatus(task, facts = {}) {
   const status = task?.status
   if (typeof status !== 'string') return 'failed'

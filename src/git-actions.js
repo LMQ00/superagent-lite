@@ -9,7 +9,7 @@ import {
 } from './delivery.js'
 import { runReview, worktreeHead } from './review.js'
 import { listProjects } from './project-store.js'
-import { panelStatus, reviewIndex, reviewKey } from './status.js'
+import { panelFailure, panelStatus, reviewIndex, reviewKey } from './status.js'
 
 export { pullRequestUrl }
 
@@ -339,9 +339,10 @@ export function createGitManager(ctx, dependencies = {}) {
     if (task.mode === 'report' || task.report) {
       const live = RUNNING_STATUSES.includes(task.status)
       const delivered = !live && (Boolean(task.report) || (task.mode === 'report' && DELIVERY_PHASE_STATUSES.includes(task.status)))
+      const status = panelStatus({ ...task, status: delivered ? 'completed' : task.status })
       return {
-        status: panelStatus({ ...task, status: delivered ? 'completed' : task.status }),
-        failure: delivered ? undefined : task.failure,
+        status,
+        failure: panelFailure(status, task.failure),
         git: undefined,
       }
     }
@@ -351,7 +352,7 @@ export function createGitManager(ctx, dependencies = {}) {
       // the row settles as completed unless the Task had already failed.
       const status = task.branchDeletedAt && task.mode !== 'report' && !FAILED_STATUSES.includes(task.status)
         ? 'completed' : panelStatus(task)
-      return { status, failure: task.failure, git: undefined }
+      return { status, failure: panelFailure(status, task.failure), git: undefined }
     }
     const facts = await worktreeFacts(task, signal)
     const head = facts?.head
@@ -414,9 +415,10 @@ export function createGitManager(ctx, dependencies = {}) {
     const running = RUNNING_STATUSES.includes(settled.status)
     const canDelete = !running && !task.branchDeletedAt
     const deleteReason = running ? 'The task is still running; wait for it to finish before deleting the branch' : undefined
+    const status = panelStatus(settled, { merged, reviewed, hasCommits, closed, branch: true })
     return {
-      status: panelStatus(settled, { merged, reviewed, hasCommits, closed, branch: true }),
-      failure: settled.failure,
+      status,
+      failure: panelFailure(status, settled.failure),
       git: {
         branch,
         baseBranch: task.baseBranch,

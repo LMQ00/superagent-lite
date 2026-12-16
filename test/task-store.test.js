@@ -54,7 +54,7 @@ test('task store stops a queued or running task into the cancelled terminal stat
   const store = createTaskStore(root)
   try {
     const queued = { id: '0123456789abcdef', workerSessionId: 'worker-1', status: 'queued', parentSessionId: 'router' }
-    const running = { id: 'fedcba9876543210', workerSessionId: 'worker-2', status: 'running' }
+    const running = { id: 'fedcba9876543210', workerSessionId: 'worker-2', status: 'running', failure: 'provider timed out' }
     const finished = { id: 'aabbccddeeff0011', status: 'completed' }
     assert.equal(await store.createTask(queued), true)
     assert.equal(await store.createTask(running), true)
@@ -75,6 +75,7 @@ test('task store stops a queued or running task into the cancelled terminal stat
     const stoppedRunning = await store.stopTask(running.id)
     assert.equal(stoppedRunning.stopped, true)
     assert.equal((await store.readTask(running.id)).status, 'cancelled')
+    assert.equal((await store.readTask(running.id)).failure, undefined)
     assert.equal((await store.readTask(finished.id)).status, 'completed')
     await assert.rejects(store.stopTask(finished.id), /already finished/)
 
