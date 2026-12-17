@@ -5,8 +5,8 @@ records the initial child prompt with a non-`user` message source. That covers t
 `dispatch_worker` task, the worker's review request (`src/review.js`) and the
 worker's memory distillation request (`src/memory.js`). DSH `0.2.2-rc.1` through
 `0.2.2-rc.5` hard-code that source in `@deepseek-ai/dsh-subagent`, so the
-installed copy needs one of the patches below. `0.2.3-alpha.1`, `0.3.0-rc.1` and
-`0.3.0-rc.2` already record that source. This note is the application and rollback guide; the diffs are
+installed copy needs one of the patches below. `0.2.3-alpha.1`, `0.3.0-rc.1`,
+`0.3.0-rc.2` and `0.3.0-rc.3` already record that source. This note is the application and rollback guide; the diffs are
 [`scripts/dsh-subagent-0.2.2-prompt-source.patch`](../scripts/dsh-subagent-0.2.2-prompt-source.patch)
 for `0.2.2-rc.2` through `0.2.2-rc.5` and
 [`scripts/dsh-subagent-0.2.2-rc.1-prompt-source.patch`](../scripts/dsh-subagent-0.2.2-rc.1-prompt-source.patch)
@@ -16,7 +16,7 @@ for `0.2.2-rc.1`.
 
 - DSH CLI: `@deepseek-ai/dsh` **0.2.2-rc.1** through **0.2.2-rc.5**
   (`dsh --version`), all inside the plugin's `engines.dsh` range
-  `>=0.2.2-rc.1 <=0.2.3-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2`.
+  `>=0.2.2-rc.1 <=0.2.3-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.3`.
 - Patched package: `@deepseek-ai/dsh-subagent` **0.2.2-rc.1** through
   **0.2.2-rc.5**, installed as
   `<dsh-package>/node_modules/@deepseek-ai/dsh-subagent`, a hoisted sibling in
@@ -30,7 +30,7 @@ for `0.2.2-rc.1`.
   `request.promptSource`. Use the bundle-only
   `dsh-subagent-0.2.2-rc.1-prompt-source.patch` and the rc.1 request shape in
   `src/subagent-start.js`.
-- DSH **0.2.3-alpha.1**, **0.3.0-rc.1** and **0.3.0-rc.2** publish a different
+- DSH **0.2.3-alpha.1**, **0.3.0-rc.1**, **0.3.0-rc.2** and **0.3.0-rc.3** publish a different
   `dsh-subagent`: the local-child path calls `createAgentMessage` and passes
   `{ source: task.source }`, so the initial task is already an `agent-message`.
   Do not apply either diff to them; the startup reconciler reports `native` and
@@ -38,7 +38,7 @@ for `0.2.2-rc.1`.
 - Any other DSH version must re-check the diff (`patch --dry-run`) before
   applying; line numbers and the bundle layout may differ. In particular, do not
   apply either diff to `0.2.2-alpha.3`, `0.2.3-alpha.2` through `0.3.0-alpha.1`,
-  `0.3.0-rc.3`, or the DSH-go Host, which pin other subagent packages.
+  `0.3.0-rc.4`, or the DSH-go Host, which pin other subagent packages.
 
 ## What the patches change
 
@@ -68,21 +68,21 @@ On `0.2.2-rc.1` through `0.2.2-rc.5`, with
 header is the existing `收到任务消息` label and the collapsible body carries the
 full prompt, without the `Agent <name> sent a message:` prefix that `sendMessage`
 adds. The dispatch names the router as the sender; the review and memory requests
-name the worker that started the helper. On `0.2.3-alpha.1`, `0.3.0-rc.1` and `0.3.0-rc.2` the manager builds
+name the worker that started the helper. On `0.2.3-alpha.1`, `0.3.0-rc.1`, `0.3.0-rc.2` and `0.3.0-rc.3` the manager builds
 the same `agent-message` source through `createAgentMessage`, which adds that
 prefix itself: the card is identical, and the child prompt text gains the
-prefix. The plugin still passes `promptSource`; `0.2.3-alpha.1`, `0.3.0-rc.1`
-and `0.3.0-rc.2` ignore the extra field.
+prefix. The plugin still passes `promptSource`; `0.2.3-alpha.1`, `0.3.0-rc.1`,
+`0.3.0-rc.2` and `0.3.0-rc.3` ignore the extra field.
 
 ## Related client patch
 
 The separate agent-message task-card patch supports the same range:
-`0.2.2-rc.2` through `0.2.2-rc.5`, `0.2.3-alpha.1`, `0.3.0-rc.1` and
-`0.3.0-rc.2` share a source-and-bundle target, `0.2.2-rc.1` uses a bundle-only
+`0.2.2-rc.2` through `0.2.2-rc.5`, `0.2.3-alpha.1`, `0.3.0-rc.1`,
+`0.3.0-rc.2` and `0.3.0-rc.3` share a source-and-bundle target, `0.2.2-rc.1` uses a bundle-only
 target, and the DSH-go Host with its pinned `0.2.2-rc.1` engine stays manual;
 see [HOST-PATCH-AGENT-MESSAGE](HOST-PATCH-AGENT-MESSAGE.md). This subagent
 source patch covers `0.2.2-rc.1` through `0.2.2-rc.5`; `0.2.3-alpha.1`,
-`0.3.0-rc.1` and `0.3.0-rc.2` are native and do not need it.
+`0.3.0-rc.1`, `0.3.0-rc.2` and `0.3.0-rc.3` are native and do not need it.
 
 ## Apply
 
@@ -111,7 +111,7 @@ version, compares every snippet first, refuses a snippet that is missing or not
 unique, and writes all five (rc.2–rc.5) or three (rc.1) files only after every
 comparison succeeded. It patches `0.2.2-rc.1` through `0.2.2-rc.5` when the
 bundle does not already carry `promptSource`, reports `native` and writes
-nothing on `0.2.3-alpha.1`, `0.3.0-rc.1` and `0.3.0-rc.2`, and logs
+nothing on `0.2.3-alpha.1`, `0.3.0-rc.1`, `0.3.0-rc.2` and `0.3.0-rc.3`, and logs
 `superagent-lite host patch: applied ...; restart DSH to load it`. Because the
 first start has already imported the old manager, that log means one more DSH
 start is needed. Desktop DSH keeps its runtime in a read-only `app.asar`; the
