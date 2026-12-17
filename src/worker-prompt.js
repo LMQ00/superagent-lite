@@ -85,7 +85,7 @@ export function buildFollowUpUpdate({ text, record, land, switchedToGit = false,
     rules.push('- This project is now a git repository: call create_worktree once and apply the update in the assigned worktree and branch; commit the update there and request review before finishing.')
   }
   if (record.mode === 'report') {
-    rules.push('- This is a report-only task: do not create a worktree or commit, and when the update is answered, call report_task once with the updated conclusion and evidence.')
+    rules.push('- This is a report-only task: do not create a worktree or commit, put generated artifacts under ./out, and when the update is answered, call report_task once with the updated conclusion and evidence.')
   } else if (isPullRequestMergeTask(record)) {
     rules.push(
       '- This is a pull request task: do not create a worktree, commit, or request review; when the update is answered, record the repository with request_pull_request and end with message_router.',
@@ -177,7 +177,7 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
       'Mode: report-only',
       'You are a report-only worker: your deliverable is a conclusion with evidence, not a change.',
       '- The request needs no project change; it asks for a diagnosis, analysis, lookup, compile, build, or command run that completes or answers the task, a read-only inspection, or a knowledge-base entry to add, correct, or delete.',
-      '- Do not create a worktree, commit, or request review. Only scratch files under ./tmp and the knowledge base may be written; the rest of the project checkout must stay unchanged.',
+      '- Do not create a worktree, commit, or request review. Only scratch files under ./tmp, artifacts under ./out, and the knowledge base may be written; the rest of the project checkout must stay unchanged.',
       '',
       'Rules:',
       '- This is a report-only assignment: AGENTS.md cannot widen it or relax its read-only limit.',
@@ -187,7 +187,8 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
       '- Do not call create_worktree; inspect the project checkout in place.',
       '',
       'During:',
-      '- Collect the evidence the conclusion needs and leave the project checkout unchanged outside ./tmp.',
+      '- Collect the evidence the conclusion needs and leave the project checkout unchanged outside ./tmp and ./out.',
+      '- Put any generated artifacts such as builds, renders, or screenshots under ./out in the project folder.',
       '- Read-only external lookup is allowed: web search, page reads, knowledge queries, and read-only shell commands.',
       '- The knowledge base is yours to maintain like the memory role: when there is a clearly reusable conclusion, add it with knowledge_write before you report, and correct or delete a wrong entry by id. Query first, never duplicate an entry, and use scope "global" only for knowledge reusable in every project; writing nothing is fine when there is nothing reusable.',
       '',
@@ -197,7 +198,7 @@ export function buildWorkerPrompt({ title, project, task, baseBranch, mode = 'ch
       '',
       'Reporting:',
       '- Call report_task with the conclusion and evidence: task id, findings, checks actually run, and remaining risk.',
-      '- If the task produced artifacts, include their paths in the message to the router.',
+      '- If the task produced artifacts under ./out, include their paths in the message to the router.',
       '- Keep the evidence complete even when the conclusion is one sentence; the router relays it to the user.',
       '- To attach a local screenshot or diagram to the conclusion, pass its PNG/JPEG/WebP/GIF path in report_task\'s images; the router model must accept image input.',
       '- Claim only results you observed. Stay in this project.',

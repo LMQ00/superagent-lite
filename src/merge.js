@@ -2,10 +2,10 @@ import { updateTask } from './task-store.js'
 import { runCommand } from './process.js'
 import { assertStillDeliverable, deliverableHead } from './delivery.js'
 import { worktreeHead } from './review.js'
-import { isUntrackedTmpChange } from './tmp-write.js'
+import { isUntrackedScratchChange } from './tmp-write.js'
 
 function dirtyTargetLine(line) {
-  return line && line !== '?? .agents/worktrees/.gitignore' && !isUntrackedTmpChange(line)
+  return line && line !== '?? .agents/worktrees/.gitignore' && !isUntrackedScratchChange(line)
 }
 
 // One `git status --porcelain=v2 --branch` read replaces the separate
@@ -16,7 +16,7 @@ export function parseStatusV2(output) {
   let head
   let branch
   let dirty = false
-  let tmpScratch = false
+  let scratchFiles = false
   for (const line of output.split('\n')) {
     if (line.startsWith('# ')) {
       if (line.startsWith('# branch.oid ')) {
@@ -27,23 +27,24 @@ export function parseStatusV2(output) {
         if (value && value !== '(detached)') branch = value
       }
     } else if (line && line !== '? .agents/worktrees/.gitignore') {
-      if (isUntrackedTmpChange(line)) tmpScratch = true
+      if (isUntrackedScratchChange(line)) scratchFiles = true
       else dirty = true
     }
   }
-  return { head, branch, dirty, tmpScratch }
+  return { head, branch, dirty, scratchFiles }
 }
 
-// Untracked scratch under ./tmp does not make a worktree dirty, but git still
-// refuses to remove a worktree that contains untracked files.
-async function clearTmpScratch(ctx, path, signal) {
-  await runCommand(ctx, ['clean', '-fd', '--', 'tmp'], path, signal).catch(error => {
-    throw new Error(`Could not clear untracked scratch files under ./tmp in the worktree at ${path}: ${error.message}`)
+// Untracked scratch under ./tmp or artifacts under ./out do not make a
+// worktree dirty, but git still refuses to remove a worktree that contains
+// untracked files.
+async function clearScratchFiles(ctx, path, signal) {
+  await runCommand(ctx, ['clean', '-fd', '--', 'tmp', 'out'], path, signal).catch(error => {
+    throw new Error(`Could not clear untracked scratch or artifact files under ./tmp or ./out in the worktree at ${path}: ${error.message}`)
   })
 }
 
 async function removeWorktree(ctx, git, path, facts, signal) {
-  if (facts.tmpScratch) await clearTmpScratch(ctx, path, signal)
+  if (facts.scratchFiles) await clearScratchFiles(ctx, path, signal)
   await git(['worktree', 'remove', path]).catch(error => {
     throw new Error(`Could not remove the worker worktree at ${path}: ${error.message}`)
   })

@@ -98,6 +98,8 @@ test('an untracked tmp scratch file does not block a merge', async () => {
   git(facts.repo, ['branch', target])
   await mkdir(join(facts.worktree, 'tmp'), { recursive: true })
   await writeFile(join(facts.worktree, 'tmp', 'review.txt'), 'scratch\n')
+  await mkdir(join(facts.worktree, 'out'), { recursive: true })
+  await writeFile(join(facts.worktree, 'out', 'result.txt'), 'artifact\n')
   const { id, agent } = await taskFor('1000000000000004', facts, [target])
   const tool = createMergeTool(ctx, agent, id)
   assert.match(
