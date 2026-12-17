@@ -7,7 +7,7 @@ import { mergedBranchCommit, tipMergedInto } from './merge.js'
 import { runCommand } from './process.js'
 import { validateDispatchArguments } from './validation.js'
 import { attachmentPathLines, collectUserAttachments } from './input-attachments.js'
-import { isUntrackedTmpChange } from './tmp-write.js'
+import { isUntrackedScratchChange } from './tmp-write.js'
 import { isPullRequestMergeTask } from './worker-prompt.js'
 
 const TASK_ID = /^[a-f0-9]{16}$/
@@ -264,7 +264,7 @@ async function stashCheckout(ctx, projectRoot, taskId, signal) {
     const dirty = await runCommand(ctx, ['status', '--porcelain', '--untracked-files=all'], projectRoot, signal)
     const lines = dirty.split('\n').filter(Boolean)
     const changes = lines.filter(line => !line.slice(3).startsWith(`${PLUGIN_WORKTREE_DIR}/`))
-    if (!changes.some(line => !isUntrackedTmpChange(line))) return undefined
+    if (!changes.some(line => !isUntrackedScratchChange(line))) return undefined
     await runCommand(ctx, [
       'stash', 'push', '--include-untracked',
       '-m', `superagent-lite dispatch ${taskId}`,
@@ -285,7 +285,7 @@ description: 'Start one worker for one new task, or append a merge, revert, or p
       type: 'object',
       additionalProperties: false,
       properties: {
-        mode: { type: 'string', enum: ['change', 'report', 'answer', 'merge'], description: 'Required. change: only when project files must change; report: any other task that needs a worker without changing project files—a question that needs the repository checked, a command run, or a fact verified, or an explicit request to investigate, diagnose, compile, build, or run a command—checked read-only, with scratch files under ./tmp allowed and web search, page reads, and read-only commands permitted, returning a conclusion; the worker may also write the knowledge base, and a request to add, correct, or delete knowledge-base entries is report work too; answer: answer directly without a worker or task when the input is not a task—a concern, comment, evaluation, statement of information, or a question this conversation or your knowledge already answers without verification; ask one clarifying question only when needed; merge: after the user authorizes landing, request merging delivered branches, reverting branches already merged into the base, or opening pull requests; a compatible running merge task receives the request, otherwise the plugin starts a new merge worker. The operation is recorded and the plugin performs delivery after review.' },
+        mode: { type: 'string', enum: ['change', 'report', 'answer', 'merge'], description: 'Required. change: only when project files must change; report: any other task that needs a worker without changing project files—a question that needs the repository checked, a command run, or a fact verified, or an explicit request to investigate, diagnose, compile, build, or run a command—checked read-only, with scratch files under ./tmp and artifacts under ./out allowed and web search, page reads, and read-only commands permitted, returning a conclusion; the worker may also write the knowledge base, and a request to add, correct, or delete knowledge-base entries is report work too; answer: answer directly without a worker or task when the input is not a task—a concern, comment, evaluation, statement of information, or a question this conversation or your knowledge already answers without verification; ask one clarifying question only when needed; merge: after the user authorizes landing, request merging delivered branches, reverting branches already merged into the base, or opening pull requests; a compatible running merge task receives the request, otherwise the plugin starts a new merge worker. The operation is recorded and the plugin performs delivery after review.' },
         title: { type: 'string', description: 'Required for mode=change, report, or merge: short task title, 1-120 characters.' },
         worktreeName: { type: 'string', description: 'For mode=change or merge, required: the worker branch and worktree name: 1–4 short English words in lowercase kebab-case, at most 32 characters, e.g. fix-plan-color. Translate Chinese titles into English; no Chinese, pinyin, or generic names.' },
         project: { type: 'string', description: 'For mode=change, report, or merge, required: the project root as an absolute path, exactly the value the project task panel uses to filter projects. The worker belongs to this project, so its memory, skills, and knowledge are scoped to it; another project than the Router directory is allowed. For mode=answer it must be omitted.' },

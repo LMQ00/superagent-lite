@@ -99,7 +99,7 @@ test('worker persona keeps only shared boundaries and compacts the role table', 
   const block = config.slice(config.indexOf('## Roles'), config.indexOf('## Knowledge'))
   assert.match(block, /## Roles\n +The first line of every message that triggers you names your role\./)
   assert.match(block, /- change worker: writes only project files in the assigned worktree or project folder; plugin tools create_worktree, review_worker_commit, message_router, knowledge_query, knowledge_get\./)
-  assert.match(block, /- report worker: writes only scratch files under \.\/tmp and the knowledge base; plugin tools report_task, knowledge_query, knowledge_get, knowledge_write\./)
+  assert.match(block, /- report worker: writes only scratch files under \.\/tmp, artifacts under \.\/out, and the knowledge base; plugin tools report_task, knowledge_query, knowledge_get, knowledge_write\./)
   assert.match(block, /- merge worker: writes only project files in the assigned worktree; plugin tools create_worktree, merge_branch, revert_branch, request_merge, request_pull_request, review_worker_commit, message_router, knowledge_query, knowledge_get\./)
   assert.match(block, /- reviewer: writes only files under \.\/tmp, no knowledge base and no branch, ref, history, or index change; plugin tools submit_review, knowledge_query, knowledge_get\./)
   assert.match(block, /- memory role: writes no files at all, only its structured output and knowledge entries with knowledge_write; plugin tools knowledge_query, knowledge_get, knowledge_write, skill, structured_output\./)

@@ -207,6 +207,7 @@ test('the reviewer guard only refuses write/edit tools outside ./tmp', () => {
   assert.equal(check({ name: 'write', arguments: { file_path: 'tmp/note.txt' } }), undefined)
   assert.equal(check({ name: 'edit', arguments: { file_path: '/repo/tmp/nested/x.js' } }), undefined)
   assert.match(check({ name: 'write', arguments: { file_path: '/repo/src/app.js' } }), /may only write files under \.\/tmp/)
+  assert.match(check({ name: 'write', arguments: { file_path: '/repo/out/result.txt' } }), /may only write files under \.\/tmp/)
   assert.match(check({ name: 'edit', arguments: { file_path: '/repo/tmp/../src/app.js' } }), /may only write files under \.\/tmp/)
   assert.match(check({ name: 'write', arguments: { file_path: '/tmp/other.txt' } }), /may only write files under \.\/tmp/)
   assert.match(check({ name: 'apply_patch', arguments: { input: '*** Begin Patch\n*** Add File: tmp/x.js\n+x\n*** End Patch' } }), /may only write files under \.\/tmp/)
@@ -236,6 +237,7 @@ test('the reviewer guard refuses obvious shell writes outside ./tmp', () => {
   }
   const { check } = registerReviewer(scope)
   assert.match(check({ name: 'bash', arguments: { command: 'echo x > notes.txt' } }), /outside \.\/tmp/)
+  assert.match(check({ name: 'bash', arguments: { command: 'echo x > out/result.txt' } }), /outside \.\/tmp/)
   assert.match(check({ name: 'bash', arguments: { command: 'rm -rf src' } }), /outside \.\/tmp/)
   assert.match(check({ name: 'bash', arguments: { command: "bash -lc 'rm -rf src'" } }), /outside \.\/tmp/)
   assert.match(check({ name: 'bash', arguments: { command: 'cp -t /etc x' } }), /outside \.\/tmp/)

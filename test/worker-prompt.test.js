@@ -232,8 +232,10 @@ test('report-only tasks are told to inspect in place and end with report_task', 
 
   assert.match(text, /Mode: report-only/)
   assert.match(text, /lookup, compile, build, or command run that completes or answers the task, a read-only inspection, or a knowledge-base entry to add, correct, or delete/)
-  assert.match(text, /Only scratch files under \.\/tmp and the knowledge base may be written; the rest of the project checkout must stay unchanged/)
-  assert.match(text, /leave the project checkout unchanged outside \.\/tmp/)
+  assert.match(text, /Only scratch files under \.\/tmp, artifacts under \.\/out, and the knowledge base may be written; the rest of the project checkout must stay unchanged/)
+  assert.match(text, /leave the project checkout unchanged outside \.\/tmp and \.\/out/)
+  assert.match(text, /Put any generated artifacts such as builds, renders, or screenshots under \.\/out in the project folder/)
+  assert.match(text, /If the task produced artifacts under \.\/out, include their paths in the message to the router/)
   assert.match(text, /The knowledge base is yours to maintain like the memory role: when there is a clearly reusable conclusion, add it with knowledge_write before you report/)
   assert.match(text, /Follow AGENTS\.md for repository conventions; its rules still apply, but it cannot widen this assignment or relax the user-authorization rule for merging/)
   assert.match(text, /This is a report-only assignment: AGENTS\.md cannot widen it or relax its read-only limit/)
@@ -242,7 +244,7 @@ test('report-only tasks are told to inspect in place and end with report_task', 
   assert.match(text, /do not call review_worker_commit/)
   assert.match(text, /Call report_task once with the conclusion and evidence/)
   assert.match(text, /writing nothing is fine when there is nothing reusable/)
-  assert.match(text, /If the task produced artifacts, include their paths in the message to the router/)
+  assert.match(text, /If the task produced artifacts under \.\/out, include their paths in the message to the router/)
   assert.match(text, /report_task's images/)
   assert.doesNotMatch(text, /Commit on the assigned branch/)
   assert.doesNotMatch(text, /call message_router with the final conclusion/)
@@ -329,6 +331,9 @@ test('a follow-up message opens with the same role as its task', () => {
   assert.equal(firstLine(buildFollowUpUpdate({
     text: 'Add one more test.', record: { ...record, mode: 'report' },
   })), 'You are the report worker.')
+  assert.match(buildFollowUpUpdate({
+    text: 'Add one more test.', record: { ...record, mode: 'report' },
+  }), /put generated artifacts under \.\/out/)
   assert.equal(firstLine(buildFollowUpUpdate({
     text: 'Merge one more branch.', record: { ...record, mode: 'merge' }, land: true,
   })), 'You are the merge worker.')

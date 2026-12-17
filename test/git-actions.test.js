@@ -301,12 +301,16 @@ test('a dirty project checkout disables merge and explains why', async () => {
   assert.equal(clean.git.canMerge, true)
 })
 
-test('an untracked tmp scratch folder does not make the checkout or worktree dirty', async () => {
+test('an untracked tmp or out folder does not make the checkout or worktree dirty', async () => {
   const facts = await setupRepo()
   await mkdir(join(facts.repo, 'tmp'), { recursive: true })
   await writeFile(join(facts.repo, 'tmp', 'scratch.txt'), 'scratch\n')
+  await mkdir(join(facts.repo, 'out'), { recursive: true })
+  await writeFile(join(facts.repo, 'out', 'result.txt'), 'artifact\n')
   await mkdir(join(facts.worktree, 'tmp'), { recursive: true })
   await writeFile(join(facts.worktree, 'tmp', 'review.txt'), 'scratch\n')
+  await mkdir(join(facts.worktree, 'out'), { recursive: true })
+  await writeFile(join(facts.worktree, 'out', 'result.txt'), 'artifact\n')
   const record = recordFor(facts)
   const view = (await managerFor(taskStore([record])).list([record], signal)).get(taskId)
   assert.equal(view.git.uncommitted, false)
@@ -314,12 +318,14 @@ test('an untracked tmp scratch folder does not make the checkout or worktree dir
   assert.equal(view.git.mergeReason, undefined)
 })
 
-test('deleting a worker branch ignores untracked tmp files left by the reviewer', async () => {
+test('deleting a worker branch ignores untracked tmp and out files left by the reviewer', async () => {
   const facts = await setupRepo()
   const record = recordFor(facts)
   const store = taskStore([record])
   await mkdir(join(facts.worktree, 'tmp'), { recursive: true })
   await writeFile(join(facts.worktree, 'tmp', 'review.txt'), 'scratch\n')
+  await mkdir(join(facts.worktree, 'out'), { recursive: true })
+  await writeFile(join(facts.worktree, 'out', 'result.txt'), 'artifact\n')
   const removed = await managerFor(store).perform(taskId, 'delete-branch', {}, signal)
   assert.equal(removed.deleted, true)
   await assert.rejects(git(['rev-parse', '--verify', 'refs/heads/sl-feature'], facts.repo))

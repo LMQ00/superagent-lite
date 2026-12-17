@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { taskForSession, updateTask } from './task-store.js'
 import { runCommand } from './process.js'
 import { imageBlocks, imagesParameter } from './message-images.js'
-import { isUntrackedTmpChange } from './tmp-write.js'
+import { isUntrackedScratchChange } from './tmp-write.js'
 
 export const reportToolName = 'report_task'
 
@@ -13,7 +13,7 @@ export async function snapshotWorkspace(root) {
   async function walk(directory, prefix) {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const relative = prefix ? `${prefix}/${entry.name}` : entry.name
-      if (relative === 'tmp') continue
+      if (relative === 'tmp' || relative === 'out') continue
       const full = join(directory, entry.name)
       if (entry.isDirectory()) await walk(full, relative)
       else if (entry.isSymbolicLink()) snapshot.set(relative, `link:${await readlink(full)}`)
@@ -43,7 +43,7 @@ export async function assertWorkspaceUnchanged(root, snapshot) {
 export function createReportTool(ctx, agent, taskId, admit, onReported, verifyCheckout) {
   return {
     name: reportToolName,
-    description: 'Finish a report-only task: send the router the conclusion and evidence of a diagnosis, analysis, lookup, compile, build, command run, or read-only inspection. Use it instead of creating a worktree, committing, or requesting review; it ends the task without a branch, commit, review, or pull request.\n\nTo attach a local screenshot or diagram, pass its PNG/JPEG/WebP/GIF path in images; the router model must accept image input, and a path cannot be a URL or a GUI upload.',
+    description: 'Finish a report-only task: send the router the conclusion and evidence of a diagnosis, analysis, lookup, compile, build, command run, or read-only inspection. Use it instead of creating a worktree, committing, or requesting review; it ends the task without a branch, commit, review, or pull request. Put generated artifacts under ./out in the project folder and include their paths in the report.\n\nTo attach a local screenshot or diagram, pass its PNG/JPEG/WebP/GIF path in images; the router model must accept image input, and a path cannot be a URL or a GUI upload.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -74,7 +74,7 @@ export function createReportTool(ctx, agent, taskId, admit, onReported, verifyCh
           }
         }
         const dirty = await runCommand(ctx, ['status', '--porcelain', '--untracked-files=all'], task.projectRoot, exec.signal)
-        if (dirty.split('\n').some(line => line && line !== '?? .agents/worktrees/.gitignore' && !isUntrackedTmpChange(line))) {
+        if (dirty.split('\n').some(line => line && line !== '?? .agents/worktrees/.gitignore' && !isUntrackedScratchChange(line))) {
           throw new Error('Report-only tasks must leave the project checkout unchanged')
         }
       } else if (verifyCheckout) {

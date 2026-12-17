@@ -142,10 +142,12 @@ test('a clean checkout starts no stash and reports no stashed files', async () =
   assert.doesNotMatch(tool.output.render({}, result)[0].text, /Stashed uncommitted changes/)
 })
 
-test('untracked scratch files under tmp do not trigger a stash', async () => {
+test('untracked scratch files under tmp and artifacts under out do not trigger a stash', async () => {
   const { repo } = await repoFixture('scratch-only')
   await mkdir(join(repo, 'tmp'))
   await writeFile(join(repo, 'tmp', 'scratch.txt'), 'scratch\n')
+  await mkdir(join(repo, 'out'))
+  await writeFile(join(repo, 'out', 'result.txt'), 'artifact\n')
 
   const { ctx } = context(repo)
   const request = dispatchArgs(repo, 'scratch')
@@ -153,9 +155,10 @@ test('untracked scratch files under tmp do not trigger a stash', async () => {
 
   assert.equal(result.delegated, true)
   assert.equal(result.stashedFiles, undefined)
-  assert.equal(status(repo), '?? tmp/scratch.txt')
+  assert.equal(status(repo), '?? out/result.txt\n?? tmp/scratch.txt')
   assert.equal(git(repo, ['stash', 'list']).stdout.trim(), '')
   await stat(join(repo, 'tmp', 'scratch.txt'))
+  await stat(join(repo, 'out', 'result.txt'))
 })
 
 test('a tracked file under tmp still triggers the stash', async () => {

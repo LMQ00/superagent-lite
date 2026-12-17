@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { after } from 'node:test'
@@ -140,11 +140,15 @@ test('a report-only task completes through report_task without a branch, commit,
   assert.equal(guard({ name: 'job_list' }), undefined)
   assert.match(guard({ name: 'bash', arguments: { command: 'git push origin main' } }), /Landing is not authorized/)
   assert.match(guard({ name: 'bash', arguments: { command: 'git merge HEAD' } }), /Landing is not authorized/)
-  assert.match(guard({ name: 'bash', arguments: { command: 'echo x > notes.txt' } }), /may write only under \.\/tmp/)
-  assert.match(guard({ name: 'bash', arguments: { command: 'rm -rf src' } }), /may write only under \.\/tmp/)
-  assert.match(guard({ name: 'bash', arguments: { command: "bash -lc 'rm -rf src'" } }), /may write only under \.\/tmp/)
-  assert.match(guard({ name: 'bash', arguments: { command: 'cp -t /etc x' } }), /may write only under \.\/tmp/)
+  assert.match(guard({ name: 'bash', arguments: { command: 'echo x > notes.txt' } }), /may write only under \.\/tmp or \.\/out/)
+  assert.match(guard({ name: 'bash', arguments: { command: 'rm -rf src' } }), /may write only under \.\/tmp or \.\/out/)
+  assert.match(guard({ name: 'bash', arguments: { command: "bash -lc 'rm -rf src'" } }), /may write only under \.\/tmp or \.\/out/)
+  assert.match(guard({ name: 'bash', arguments: { command: 'cp -t /etc x' } }), /may write only under \.\/tmp or \.\/out/)
   assert.equal(guard({ name: 'bash', arguments: { command: 'echo x > tmp/note.txt' } }), undefined)
+  assert.equal(guard({ name: 'bash', arguments: { command: 'echo x > out/result.txt' } }), undefined)
+  assert.equal(guard({ name: 'bash', arguments: { command: 'mkdir -p out/nested' } }), undefined)
+  assert.equal(guard({ name: 'bash', arguments: { command: 'cp -t out x' } }), undefined)
+  assert.match(guard({ name: 'bash', arguments: { command: 'echo x > out/../notes.txt' } }), /may write only under \.\/tmp or \.\/out/)
   assert.equal(guard({ name: 'bash', arguments: { command: 'git status' } }), undefined)
   for (const command of [
     'git branch', 'git branch -r', 'git branch -vv', 'git branch -l', 'git branch --sort refname',
@@ -156,8 +160,11 @@ test('a report-only task completes through report_task without a branch, commit,
   assert.match(guard({ name: 'edit' }), /Report-only tasks/)
   assert.equal(guard({ name: 'write', arguments: { file_path: join(repo, 'tmp', 'scratch.txt') } }), undefined)
   assert.equal(guard({ name: 'edit', arguments: { file_path: join(repo, 'tmp', 'nested', 'x.js') } }), undefined)
+  assert.equal(guard({ name: 'write', arguments: { file_path: join(repo, 'out', 'result.txt') } }), undefined)
+  assert.equal(guard({ name: 'edit', arguments: { file_path: join(repo, 'out', 'nested', 'x.js') } }), undefined)
   assert.match(guard({ name: 'write', arguments: { file_path: join(repo, 'notes.txt') } }), /Report-only tasks/)
   assert.match(guard({ name: 'write', arguments: { file_path: join(repo, 'tmp', '..', 'notes.txt') } }), /Report-only tasks/)
+  assert.match(guard({ name: 'write', arguments: { file_path: join(repo, 'out', '..', 'notes.txt') } }), /Report-only tasks/)
   assert.match(guard({ name: 'apply_patch' }), /Report-only tasks/)
   assert.match(guard({ name: 'create_worktree' }), /Report-only tasks/)
   // DSH 0.3.0 registers a tool without a per-step condition, so a mode that
@@ -341,6 +348,45 @@ test('a report-only task may write scratch files under ./tmp', async () => {
   assert.equal((await readTask(taskId)).status, 'completed')
   assert.equal(git(repo, ['rev-parse', 'HEAD']), baseCommit)
   assert.equal(git(repo, ['status', '--porcelain', '--untracked-files=all']), '?? tmp/scratch.txt')
+})
+
+test('a report-only task may write artifacts under ./out', async () => {
+  const { repo, baseCommit } = await createRepo('report-out')
+  const env = harness(repo)
+  await apply(env.ctx)
+  const taskId = '0123456789abcdf1'
+  await createRunningTask({ id: taskId, workerSessionId: 'worker-out', repo, baseCommit, mode: 'report' })
+  const { worker, registered } = await createWorker(env.agents, 'worker-out')
+  await env.listeners.get('agent/created')({ agent: worker })
+
+  await mkdir(join(repo, 'out'), { recursive: true })
+  await writeFile(join(repo, 'out', 'result.txt'), 'artifact\n')
+  const result = await registered.get('report_task').tool.execute(
+    { report: '结论：产物放在 ./out。' },
+    { agent: worker, signal: new AbortController().signal },
+  )
+  assert.match(result, /Report delivered/)
+  assert.equal((await readTask(taskId)).status, 'completed')
+  assert.equal(git(repo, ['rev-parse', 'HEAD']), baseCommit)
+  assert.equal(git(repo, ['status', '--porcelain', '--untracked-files=all']), '?? out/result.txt')
+})
+
+test('report out artifacts do not block the next dispatch', async () => {
+  const { repo } = await createRepo('report-out-dispatch')
+  const env = harness(repo)
+  await apply(env.ctx)
+  await mkdir(join(repo, 'out'), { recursive: true })
+  await writeFile(join(repo, 'out', 'result.txt'), 'artifact\n')
+
+  const dispatch = createDispatchTool(env.ctx)
+  const result = await dispatch.execute(
+    { mode: 'change', project: repo, worktreeName: 'after-report-out', title: 'Next change', task: 'Change notes.' },
+    { agent: { id: 'router', session: { id: 'router' } }, callId: 'out-call', signal: new AbortController().signal },
+  )
+  assert.equal(result.delegated, true)
+  assert.equal(result.stashedFiles, undefined)
+  assert.equal(await readFile(join(repo, 'out', 'result.txt'), 'utf8'), 'artifact\n')
+  assert.equal((await stat(join(repo, 'out', 'result.txt'))).isFile(), true)
 })
 
 test('report tmp scratch does not block the next dispatch', async () => {

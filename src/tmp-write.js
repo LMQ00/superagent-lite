@@ -2,13 +2,22 @@ import { mkdir } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
 import { gitWriteSubcommandFromArgs } from './review-scope.js'
 
-// Report and review roles may write scratch files under ./tmp only; every other
-// path in the checkout or worktree stays off limits.
-export function isTmpWrite(root, file) {
+function isFolderWrite(root, file, folder) {
   if (typeof root !== 'string' || !root || typeof file !== 'string' || !file) return false
-  const tmp = resolve(root, 'tmp')
+  const base = resolve(root, folder)
   const target = resolve(root, file)
-  return target === tmp || target.startsWith(`${tmp}${sep}`)
+  return target === base || target.startsWith(`${base}${sep}`)
+}
+
+// Report and review roles may write scratch files under ./tmp; report workers
+// may also keep generated artifacts under ./out. Every other path in the
+// checkout or worktree stays off limits.
+export function isTmpWrite(root, file) {
+  return isFolderWrite(root, file, 'tmp')
+}
+
+export function isReportWrite(root, file) {
+  return isFolderWrite(root, file, 'tmp') || isFolderWrite(root, file, 'out')
 }
 
 // The worker or reviewer starts with ./tmp already present, so a report or
@@ -18,11 +27,17 @@ export function ensureTmpFolder(root) {
   return mkdir(resolve(root, 'tmp'), { recursive: true })
 }
 
-// `git status --porcelain` reports untracked scratch files under tmp as
-// `?? tmp/...`, and `--porcelain=v2` as `? tmp/...`. Tracked files there still
-// count as changes.
-export function isUntrackedTmpChange(line) {
-  return /^\?\?? "?tmp\//.test(line)
+// A report worker also starts with ./out present for its generated artifacts.
+export function ensureOutFolder(root) {
+  if (typeof root !== 'string' || !root) return Promise.resolve()
+  return mkdir(resolve(root, 'out'), { recursive: true })
+}
+
+// `git status --porcelain` reports untracked scratch or artifact files under
+// tmp and out as `?? tmp/...` or `?? out/...`, and `--porcelain=v2` as
+// `? tmp/...` or `? out/...`. Tracked files there still count as changes.
+export function isUntrackedScratchChange(line) {
+  return /^\?\?? "?(?:tmp|out)\//.test(line)
 }
 
 const SHELL_WRITERS = new Set([
@@ -90,11 +105,15 @@ function optionArgs(args) {
   return args.filter(arg => !arg.startsWith('-'))
 }
 
-function insideTmp(root, target) {
+function insideWritable(root, target, allowOut) {
   if (!target) return true
   if (target.startsWith('&') || /^\/dev\/(?:null|stdout|stderr|tty)$/.test(target)) return true
   if (target === '-') return true
-  return isTmpWrite(root, target)
+  return allowOut ? isReportWrite(root, target) : isTmpWrite(root, target)
+}
+
+function writableLabel(allowOut) {
+  return allowOut ? './tmp or ./out' : './tmp'
 }
 
 function copyDestination(args) {
@@ -109,34 +128,34 @@ function copyDestination(args) {
   return operands.at(-1)
 }
 
-function commandWriteDenial(name, args, root, depth) {
+function commandWriteDenial(name, args, root, depth, allowOut) {
   if (SHELLS.has(name)) {
     const index = args.findIndex(arg =>
       arg === '-c' || /^\/[cC]$/.test(arg) || /^-[A-Za-z]*c[A-Za-z]*$/.test(arg) ||
       /^-(?:command)$/i.test(arg))
-    if (index >= 0 && args[index + 1]) return checkCommandWords(args[index + 1], root, depth + 1)
+    if (index >= 0 && args[index + 1]) return checkCommandWords(args[index + 1], root, depth + 1, allowOut)
     return undefined
   }
   if (SHELL_WRITERS.has(name) || SHELL_MOVERS.has(name)) {
     for (const target of optionArgs(args)) {
-      if (!insideTmp(root, target)) return `${name} writes outside ./tmp: ${target}`
+      if (!insideWritable(root, target, allowOut)) return `${name} writes outside ${writableLabel(allowOut)}: ${target}`
     }
     return undefined
   }
   if (SHELL_COPIERS.has(name)) {
     const destination = copyDestination(args)
-    if (destination && !insideTmp(root, destination)) return `${name} writes outside ./tmp: ${destination}`
+    if (destination && !insideWritable(root, destination, allowOut)) return `${name} writes outside ${writableLabel(allowOut)}: ${destination}`
     return undefined
   }
   if (SHELL_MULTI_WRITERS.has(name)) {
     for (const target of optionArgs(args)) {
-      if (!insideTmp(root, target)) return `${name} writes outside ./tmp: ${target}`
+      if (!insideWritable(root, target, allowOut)) return `${name} writes outside ${writableLabel(allowOut)}: ${target}`
     }
     return undefined
   }
   if (name === 'dd') {
     for (const arg of args) {
-      if (arg.startsWith('of=') && !insideTmp(root, arg.slice(3))) return `dd writes outside ./tmp: ${arg.slice(3)}`
+      if (arg.startsWith('of=') && !insideWritable(root, arg.slice(3), allowOut)) return `dd writes outside ${writableLabel(allowOut)}: ${arg.slice(3)}`
     }
     return undefined
   }
@@ -148,7 +167,7 @@ function commandWriteDenial(name, args, root, depth) {
   return undefined
 }
 
-function checkCommandWords(command, root, depth = 0) {
+function checkCommandWords(command, root, depth = 0, allowOut = false) {
   if (depth > 3) return undefined
   const tokens = shellTokens(command)
   const segments = [[]]
@@ -162,7 +181,7 @@ function checkCommandWords(command, root, depth = 0) {
       const token = segment[index]
       if (token === '>' || token === '>>') {
         const target = segment[index + 1]
-        if (!insideTmp(root, target)) return `shell redirection writes outside ./tmp: ${target ?? ''}`
+        if (!insideWritable(root, target, allowOut)) return `shell redirection writes outside ${writableLabel(allowOut)}: ${target ?? ''}`
         index += 1
         continue
       }
@@ -171,15 +190,16 @@ function checkCommandWords(command, root, depth = 0) {
     let start = 0
     while (start < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[start]) || SHELL_WRAPPERS.has(words[start]))) start += 1
     if (start >= words.length) continue
-    const denial = commandWriteDenial(words[start], words.slice(start + 1), root, depth)
+    const denial = commandWriteDenial(words[start], words.slice(start + 1), root, depth, allowOut)
     if (denial) return denial
   }
   return undefined
 }
 
 // A conservative tripwire for report and reviewer shell commands: obvious writes
-// outside ./tmp are refused, while read-only and build/test commands pass.
-export function shellWriteDenial(command, root) {
+// outside the allowed folders are refused, while read-only and build/test
+// commands pass. Report workers pass allowOut so artifacts may go to ./out.
+export function shellWriteDenial(command, root, { allowOut = false } = {}) {
   if (typeof command !== 'string' || !command.trim() || typeof root !== 'string' || !root) return undefined
-  return checkCommandWords(command, root)
+  return checkCommandWords(command, root, 0, allowOut)
 }

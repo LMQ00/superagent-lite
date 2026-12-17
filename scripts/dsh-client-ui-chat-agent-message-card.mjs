@@ -20,12 +20,13 @@
  * compact context row. No delivery semantics change.
  *
  * Supported installs:
- *   - dsh 0.3.0-rc.2, 0.3.0-rc.1, 0.2.3-alpha.1 and 0.2.2-rc.2 through
- *     0.2.2-rc.5: source files plus the minified `lib/client.js` bundle. The
- *     two patched source files and every patched bundle snippet are identical
- *     in these releases, so they share one target; alpha.1 and rc.1 change the
- *     rest of the Chat package (rc.1 imports the Session surface from
- *     `dsh-session/types`), and rc.2 only changes a comment in tool.ts.
+ *   - dsh 0.3.0-rc.3, 0.3.0-rc.2, 0.3.0-rc.1, 0.2.3-alpha.1 and 0.2.2-rc.2
+ *     through 0.2.2-rc.5: source files plus the minified `lib/client.js`
+ *     bundle. The two patched source files and every patched bundle snippet
+ *     are identical in these releases, so they share one target; alpha.1 and
+ *     rc.1 change the rest of the Chat package (rc.1 imports the Session
+ *     surface from `dsh-session/types`), rc.2 only changes a comment in
+ *     tool.ts, and rc.3 only changes package.json.
  *   - dsh 0.2.2-rc.1: the shipped `lib/client.js` bundle only (no `src/`).
  *   - DSH-go Host: the DSH 0.2.2-rc.1 bundle in the DSH-go PRoot rootfs or its
  *     build prefix. DSH-go's own engine patches are left untouched.
@@ -207,10 +208,11 @@ const PUBLISHED_TARGETS = {
  * client, so all four share the rc.3 target. alpha.1 and rc.1 ship changed Chat
  * sources and bundle, but the two patched source files and every patch snippet
  * are unchanged, so they share that target too; rc.1's changed Session import
- * is outside every patched snippet, and rc.2 only edits comments. The
- * 0.2.2-rc.1 release keeps the bundle-only layout.
+ * is outside every patched snippet, rc.2 only edits comments, and rc.3 only
+ * changes package.json. The 0.2.2-rc.1 release keeps the bundle-only layout.
  */
 export const TARGETS = {
+  '0.3.0-rc.3': PUBLISHED_TARGETS['0.2.2-rc.3'],
   '0.3.0-rc.2': PUBLISHED_TARGETS['0.2.2-rc.3'],
   '0.3.0-rc.1': PUBLISHED_TARGETS['0.2.2-rc.3'],
   '0.2.3-alpha.1': PUBLISHED_TARGETS['0.2.2-rc.3'],

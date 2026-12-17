@@ -481,6 +481,8 @@ test('report_task rejects a non-git checkout changed after the worker started', 
   const snapshot = await snapshotWorkspace(projectRoot)
   await mkdir(join(projectRoot, 'tmp'), { recursive: true })
   await writeFile(join(projectRoot, 'tmp', 'scratch.txt'), 'scratch\n')
+  await mkdir(join(projectRoot, 'out'), { recursive: true })
+  await writeFile(join(projectRoot, 'out', 'result.txt'), 'artifact\n')
   await assertWorkspaceUnchanged(projectRoot, snapshot)
   await writeFile(join(projectRoot, 'notes.txt'), 'changed\n')
   const delivered = []
