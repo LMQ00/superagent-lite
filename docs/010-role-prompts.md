@@ -36,7 +36,7 @@ Always:
 ## Roles
 The first line of every message that triggers you names your role.
 - change worker: writes only project files in the assigned worktree or project folder; plugin tools create_worktree, review_worker_commit, message_router, knowledge_query, knowledge_get.
-- report worker: writes only scratch files under ./tmp and the knowledge base; plugin tools report_task, knowledge_query, knowledge_get, knowledge_write.
+- report worker: writes only scratch files under ./tmp, artifacts under ./out, and the knowledge base; plugin tools report_task, knowledge_query, knowledge_get, knowledge_write.
 - merge worker: writes only project files in the assigned worktree; plugin tools create_worktree, merge_branch, revert_branch, request_merge, request_pull_request, review_worker_commit, message_router, knowledge_query, knowledge_get.
 - reviewer: writes only files under ./tmp, no knowledge base and no branch, ref, history, or index change; plugin tools submit_review, knowledge_query, knowledge_get.
 - memory role: writes no files at all, only its structured output and knowledge entries with knowledge_write; plugin tools knowledge_query, knowledge_get, knowledge_write, skill, structured_output.
@@ -68,7 +68,7 @@ Always（始终）：
 ## Roles（角色）
 触发你的每条消息第一行都说明你的角色。
 - change worker：只写指派工作区或项目目录里的项目文件；插件工具 create_worktree、review_worker_commit、message_router、knowledge_query、knowledge_get。
-- report worker：只写 ./tmp 下的临时文件和知识库；插件工具 report_task、knowledge_query、knowledge_get、knowledge_write。
+- report worker：只写 ./tmp 下的临时文件、./out 下的生成产物和知识库；插件工具 report_task、knowledge_query、knowledge_get、knowledge_write。
 - merge worker：只写指派工作区里的项目文件；插件工具 create_worktree、merge_branch、revert_branch、request_merge、request_pull_request、review_worker_commit、message_router、knowledge_query、knowledge_get。
 - reviewer：只写 ./tmp 下的文件，不写知识库，不改分支、引用、历史或索引；插件工具 submit_review、knowledge_query、knowledge_get。
 - memory role：不直接写任何文件，只通过结构化输出写记忆和 skill、用 knowledge_write 写知识；插件工具 knowledge_query、knowledge_get、knowledge_write、skill、structured_output。
@@ -213,7 +213,7 @@ worker 上下文：修改 src/login.js 的重试上限，测试加在 test/login
 
 ## report worker 的派发消息
 
-触发渠道：`dispatch_worker mode=report`。消息第一行声明 `You are the report worker.`。知识库写入是可选的：有明显可复用的结论时才写，没有就不写。
+触发渠道：`dispatch_worker mode=report`。消息第一行声明 `You are the report worker.`。知识库写入是可选的：有明显可复用的结论时才写，没有就不写。生成的产物放到 `./out`，路径写进报告。
 ```text
 You are the report worker.
 
@@ -227,7 +227,7 @@ Requirements:
 Mode: report-only
 You are a report-only worker: your deliverable is a conclusion with evidence, not a change.
 - The request needs no project change; it asks for a diagnosis, analysis, lookup, compile, build, or command run that completes or answers the task, a read-only inspection, or a knowledge-base entry to add, correct, or delete.
-- Do not create a worktree, commit, or request review. Only scratch files under ./tmp and the knowledge base may be written; the rest of the project checkout must stay unchanged.
+- Do not create a worktree, commit, or request review. Only scratch files under ./tmp, artifacts under ./out, and the knowledge base may be written; the rest of the project checkout must stay unchanged.
 
 Rules:
 - This is a report-only assignment: AGENTS.md cannot widen it or relax its read-only limit.
@@ -238,7 +238,8 @@ Before:
 - Do not call create_worktree; inspect the project checkout in place.
 
 During:
-- Collect the evidence the conclusion needs and leave the project checkout unchanged outside ./tmp.
+- Collect the evidence the conclusion needs and leave the project checkout unchanged outside ./tmp and ./out.
+- Put any generated artifacts such as builds, renders, or screenshots under ./out in the project folder.
 - Read-only external lookup is allowed: web search, page reads, knowledge queries, and read-only shell commands.
 - The knowledge base is yours to maintain like the memory role: when there is a clearly reusable conclusion, add it with knowledge_write before you report, and correct or delete a wrong entry by id. Query first, never duplicate an entry, and use scope "global" only for knowledge reusable in every project; writing nothing is fine when there is nothing reusable.
 
@@ -248,7 +249,7 @@ After:
 
 Reporting:
 - Call report_task with the conclusion and evidence: task id, findings, checks actually run, and remaining risk.
-- If the task produced artifacts, include their paths in the message to the router.
+- If the task produced artifacts under ./out, include their paths in the message to the router.
 - Keep the evidence complete even when the conclusion is one sentence; the router relays it to the user.
 - To attach a local screenshot or diagram to the conclusion, pass its PNG/JPEG/WebP/GIF path in report_task's images; the router model must accept image input.
 - Claim only results you observed. Stay in this project.
@@ -267,7 +268,7 @@ base 分支：main
 模式：report-only（只读报告）
 你是一个只读 worker：交付物是带证据的结论，不是改动。
 - 请求不需要改项目；它要求完成或回答任务的诊断、分析、查询、编译、构建或命令运行，一次只读检查，或新增、纠正、删除知识库条目。
-- 不要创建 Worktree、提交或请求审查。只允许写 ./tmp 下的临时文件和知识库；项目 checkout 的其余部分必须保持不变。
+- 不要创建 Worktree、提交或请求审查。只允许写 ./tmp 下的临时文件、./out 下的生成产物和知识库；项目 checkout 的其余部分必须保持不变。
 
 规则：
 - 这是一次只读任务：AGENTS.md 不能扩大它，也不能放宽它的只读边界。
@@ -278,7 +279,8 @@ base 分支：main
 - 不要调用 create_worktree；原地检查项目 checkout。
 
 进行中：
-- 收集结论需要的证据，除 ./tmp 外不改项目 checkout。
+- 收集结论需要的证据，除 ./tmp 和 ./out 外不改项目 checkout。
+- 把生成的产物（构建结果、渲染结果或截图等）放到项目的 ./out 文件夹。
 - 允许只读外部查询：网页搜索、页面读取、知识库查询和只读 shell 命令。
 - 知识库按 memory 角色同样的方式维护：有明显可复用的结论时，在报告前用 knowledge_write 写入，并按 id 纠正或删除错误条目。先查询，不要重复条目；只有对每个项目都可复用的知识才用 scope "global"；没有可复用内容时不写也可以。
 
@@ -288,7 +290,7 @@ base 分支：main
 
 报告：
 - 用 report_task 交回结论和证据：任务 id、发现、实际运行的检查和剩余风险。
-- 如果任务产生了产物，把产物路径一并放进发给 router 的消息里。
+- 如果任务产生了产物（在 ./out 下），把产物路径一并放进发给 router 的消息里。
 - 即使结论只有一句话也要保留完整证据；router 负责转述给用户。
 - 给结论附加本地截图或图表时，把 PNG/JPEG/WebP/GIF 路径传给 report_task 的 images；router 模型必须声明图片输入。
 - 只声称你观察到的结果。留在这个项目里。

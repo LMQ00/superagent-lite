@@ -122,7 +122,7 @@ test('a reported change task keeps its slot while the worker still runs the memo
   assert.equal(occupiedSlots(ctx, [{ status: 'awaiting-merge', workerSessionId: 'dead' }]), 0)
 })
 
-test('starting a worker creates the project tmp folder', async () => {
+test('starting a report worker creates the project tmp and out folders', async () => {
   const project = join(home, 'tmp-project')
   await mkdir(project)
   const queued = task({ status: 'queued', mode: 'report', git: false, projectRoot: project })
@@ -132,6 +132,7 @@ test('starting a worker creates the project tmp folder', async () => {
 
   assert.equal((await readTask(queued.id)).status, 'starting')
   assert.equal((await stat(join(project, 'tmp'))).isDirectory(), true)
+  assert.equal((await stat(join(project, 'out'))).isDirectory(), true)
 })
 
 test('pumping reclaims a stuck resuming task and gives its slot to the queue', async () => {

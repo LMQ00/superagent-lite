@@ -3,7 +3,7 @@ import { clearHelperExpectation, expectHelper, takeHelperEvidence } from './help
 import { setLandingReview } from './landing.js'
 import { memoryPromptForProject } from './memory.js'
 import { createReviewScope } from './review-scope.js'
-import { isUntrackedTmpChange, ensureTmpFolder } from './tmp-write.js'
+import { isUntrackedScratchChange, ensureTmpFolder } from './tmp-write.js'
 import { runCommand } from './process.js'
 import { fileBlocksFromReferences, imageBlocks, imageBlocksFromReferences, imagesParameter } from './message-images.js'
 import { attachmentPathLines, taskAttachments } from './input-attachments.js'
@@ -53,7 +53,7 @@ export async function worktreeHead(ctx, task, signal) {
     throw new Error('Worker is no longer on its assigned worktree branch')
   }
   const dirty = await runCommand(ctx, ['status', '--porcelain', '--untracked-files=all'], path, signal)
-  if (dirty.split('\n').some(line => line && !isUntrackedTmpChange(line))) {
+  if (dirty.split('\n').some(line => line && !isUntrackedScratchChange(line))) {
     throw new Error('Commit or remove uncommitted changes before requesting review')
   }
   return runCommand(ctx, ['rev-parse', '--verify', 'HEAD^{commit}'], path, signal)

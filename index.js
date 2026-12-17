@@ -16,7 +16,7 @@ import { createDispatchGuard } from './src/turn-guard.js'
 import { createMessageRouterTool } from './src/message-router.js'
 import { assertWorkspaceUnchanged, createReportTool, reportToolName, snapshotWorkspace } from './src/report-tool.js'
 import { forgetWorkerReopen, registerWorkerReopen } from './src/worker-reopen.js'
-import { isTmpWrite, shellWriteDenial } from './src/tmp-write.js'
+import { isReportWrite, shellWriteDenial } from './src/tmp-write.js'
 import { createSettingsPanelHandler } from './src/settings-panel.js'
 import { completionProjectedTasks } from './src/archive-cleanup.js'
 import { createMemoryPanelHandler } from './src/memory-panel.js'
@@ -298,16 +298,16 @@ export async function apply(ctx) {
         if (name === 'bash' || name === 'pwsh') {
           const denial = landingDenial(input)
           if (denial) return denial
-          const writeDenial = shellWriteDenial(input?.command, task.projectRoot)
-          if (writeDenial) return `Report-only tasks may write only under ./tmp: ${writeDenial}`
+          const writeDenial = shellWriteDenial(input?.command, task.projectRoot, { allowOut: true })
+          if (writeDenial) return `Report-only tasks may write only under ./tmp or ./out: ${writeDenial}`
         }
         if (name === 'report_task' || externalReadTools.has(name) ||
             (inspectingProject() && inspectionTools.has(name))) return
-        if ((name === 'write' || name === 'edit') && isTmpWrite(task.projectRoot, input?.file_path)) return
+        if ((name === 'write' || name === 'edit') && isReportWrite(task.projectRoot, input?.file_path)) return
         // The knowledge base is the memory store, not the checkout, so a report
         // worker may keep reusable findings without changing project files.
         if (name === 'knowledge_write') return
-        return 'Report-only tasks inspect the checkout and external sources read-only, may write only under ./tmp and to the knowledge base, and end with report_task.'
+        return 'Report-only tasks inspect the checkout and external sources read-only, may write only under ./tmp or ./out and to the knowledge base, and end with report_task.'
       }
       if (name !== 'create_worktree' && !preWorktreeTools.has(name) && !inCheckout()) {
         return 'Create the assigned project worktree before using any other tool.'
