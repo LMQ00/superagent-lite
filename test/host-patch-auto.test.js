@@ -209,7 +209,7 @@ test('0.2.3-alpha.1 reconciles the Chat card patch and leaves its native subagen
   assert.doesNotMatch(warnings[0], /subagent/)
 })
 
-for (const version of ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3']) {
+for (const version of ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4']) {
   test(`${version} reconciles the Chat card patch and leaves its native subagent alone`, async (t) => {
     const { dshDir, subagentDir } = await makeHost(t, {
       dshVersion: version,
@@ -267,7 +267,7 @@ test('the real subagent package is patched or reported native from nested or hoi
     return
   }
   const version = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8')).version
-  if (version === '0.2.3-alpha.1' || version === '0.3.0-rc.1' || version === '0.3.0-rc.2' || version === '0.3.0-rc.3') {
+  if (version === '0.2.3-alpha.1' || version === '0.3.0-rc.1' || version === '0.3.0-rc.2' || version === '0.3.0-rc.3' || version === '0.3.0-rc.4') {
     assert.deepEqual(await reconcileSubagentPromptSource({ dshDir: anchor }), { state: 'native', version })
     return
   }
