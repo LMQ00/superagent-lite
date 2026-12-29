@@ -19,14 +19,16 @@
  * (`runtime-context`, `skill-catalog`, `working-directory`, ...) keeps its
  * compact context row. No delivery semantics change.
  *
- * Supported installs:
- *   - dsh 0.3.0-rc.4, 0.3.0-rc.3, 0.3.0-rc.2, 0.3.0-rc.1, 0.2.3-alpha.1 and 0.2.2-rc.2
+* Supported installs:
+ *   - dsh 0.4.0-rc.1, 0.4.0-alpha.3, 0.4.0-alpha.2, 0.4.0-alpha.1, 0.3.0-rc.5,
+ *     0.3.0-rc.4, 0.3.0-rc.3, 0.3.0-rc.2, 0.3.0-rc.1, 0.2.3-alpha.1 and 0.2.2-rc.2
  *     through 0.2.2-rc.5: source files plus the minified `lib/client.js`
  *     bundle. The two patched source files and every patched bundle snippet
  *     are identical in these releases, so they share one target; alpha.1 and
  *     rc.1 change the rest of the Chat package (rc.1 imports the Session
  *     surface from `dsh-session/types`), rc.2 only changes a comment in
- *     tool.ts, and rc.3 and rc.4 only change package.json.
+ *     tool.ts, rc.3 and rc.4 only change package.json, and the 0.4.0 releases
+ *     change surrounding Chat code outside every patched snippet.
  *   - dsh 0.2.2-rc.1: the shipped `lib/client.js` bundle only (no `src/`).
  *   - DSH-go Host: the DSH 0.2.2-rc.1 bundle in the DSH-go PRoot rootfs or its
  *     build prefix. DSH-go's own engine patches are left untouched.
@@ -212,6 +214,11 @@ const PUBLISHED_TARGETS = {
  * only change package.json. The 0.2.2-rc.1 release keeps the bundle-only layout.
  */
 export const TARGETS = {
+  '0.4.0-rc.1': PUBLISHED_TARGETS['0.2.2-rc.3'],
+  '0.4.0-alpha.3': PUBLISHED_TARGETS['0.2.2-rc.3'],
+  '0.4.0-alpha.2': PUBLISHED_TARGETS['0.2.2-rc.3'],
+  '0.4.0-alpha.1': PUBLISHED_TARGETS['0.2.2-rc.3'],
+  '0.3.0-rc.5': PUBLISHED_TARGETS['0.2.2-rc.3'],
   '0.3.0-rc.4': PUBLISHED_TARGETS['0.2.2-rc.3'],
   '0.3.0-rc.3': PUBLISHED_TARGETS['0.2.2-rc.3'],
   '0.3.0-rc.2': PUBLISHED_TARGETS['0.2.2-rc.3'],
